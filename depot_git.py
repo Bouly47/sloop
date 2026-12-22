@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Sloop : une interface locale simple pour enregistrer et envoyer son travail.
 
+Créé par Nordily (Alain Boily). © 2026 Nordily.
+
 Lancer :  double-clic sur Sloop.pyw (sans terminal)
 Requis :  Python 3.8+ et Git 2.26+. Aucun paquet à installer.
 """
@@ -26,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1039,6 +1041,70 @@ def contenu(dossier):
                 yield f
 
 
+def nom_libre(dossier, nom):
+    """« rapport.pdf », puis « rapport (2).pdf »… : une copie n'écrase jamais un fichier existant."""
+    cible = Path(dossier, nom)
+    if not os.path.lexists(cible):
+        return cible
+    racine, ext = (nom, "") if Path(dossier, nom).is_dir() else os.path.splitext(nom)
+    i = 2
+    while os.path.lexists(Path(dossier, "%s (%d)%s" % (racine, i, ext))):
+        i += 1
+    return Path(dossier, "%s (%d)%s" % (racine, i, ext))
+
+
+def exporter(repo, chemins, dest):
+    """Copie des fichiers et dossiers du projet, tels qu'ils sont maintenant, dans un dossier choisi."""
+    dest = Path(sans_option(dest, "Dossier")).expanduser()
+    if not dest.is_dir():
+        raise Erreur("Ce dossier n'existe pas : " + str(dest))
+    racine = Path(repo).resolve()
+    if dest.resolve() == racine or racine in dest.resolve().parents:
+        raise Erreur("Choisissez un dossier en dehors du projet.")
+    choisis = [c for c in dict.fromkeys(chemins or []) if c]
+    choisis = [c for c in choisis if not any(c.startswith(a + "/") for a in choisis)]
+    if not choisis:
+        raise Erreur("Choisissez au moins un fichier ou un dossier.")
+    tous = suivis(repo)
+    copies, absents, noms = 0, [], []
+    for c in choisis:
+        dedans = [f for f in tous if f == c or f.startswith(c + "/")]
+        if not dedans or relatif(repo, Path(repo, c)) is None:
+            raise Erreur("Cet élément n'est plus dans le projet : " + c)
+        presents = [f for f in dedans if Path(repo, f).is_file()]
+        absents += [f for f in dedans if f not in presents]
+        if not presents:
+            continue
+        nom = c.rsplit("/", 1)[-1]
+        if dedans == [c]:
+            cible = nom_libre(dest, nom)
+            shutil.copy2(Path(repo, c), cible)
+        else:
+            cible = nom_libre(dest, nom)
+            for f in presents:
+                d = cible / f[len(c) + 1:]
+                d.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(Path(repo, f), d)
+        copies += len(presents)
+        noms.append(cible.name)
+    if not copies:
+        raise Erreur("Ces fichiers ne sont plus sur votre ordinateur. Récupérez-les d'abord avec « Récupérer des fichiers disparus ».")
+    montrer(dest)
+    return {"copied": copies, "dest": str(dest), "names": noms, "missing": absents}
+
+
+def montrer(dossier):
+    """Ouvre le dossier dans l'Explorateur (ou le Finder) pour voir les copies."""
+    try:
+        if os.name == "nt":
+            os.startfile(str(dossier))
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(dossier)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass  # la copie est faite ; le message indique où elle se trouve
+
+
 def importer(repo, chemins, remplacer, beaucoup):
     """Sélectionne des fichiers ou dossiers du projet ; copie dans le projet ceux qui viennent d'ailleurs."""
     sources = [Path(sans_option(c, "Chemin")).expanduser() for c in chemins]
@@ -1274,6 +1340,8 @@ def api(action, d):
         return {"diff": voir(repo, d.get("path"))}
     if action == "tracked":
         return {"tracked": details_suivis(repo)}
+    if action == "export":
+        return exporter(repo, d.get("paths") or [], d.get("dest"))
     if action == "view":
         return {"text": apercu(repo, d.get("path"))}
     if action == "github":
@@ -1419,7 +1487,8 @@ option{background:var(--panel);color:var(--ink)}
 .file .fname{flex:1;min-width:0;padding:8px 0;overflow-wrap:anywhere}.file button{border:0;background:none;padding:8px 0;flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
 .file .act{flex:none;color:var(--mute);font-size:13px;padding:8px 2px}.file .act:hover{color:var(--accent);text-decoration:underline}
 #hidden{padding:10px 12px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}#hidden button{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline}
-#project{flex:1;min-height:0;display:flex;padding:12px 20px 20px}
+#project{flex:1;min-height:0;display:flex;padding:12px 20px 8px}
+#par{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 20px 7px;font-size:12px;color:var(--mute)}#par svg{width:16px;height:16px;color:var(--ink)}
 .xp{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .xp svg{flex:none;display:block}.xbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
 .xbar button{padding:5px 10px}.xbar .nav{border-color:transparent;background:none;width:34px;padding:5px 0}.xbar .nav:hover:not(:disabled){background:var(--sel);border-color:transparent}
@@ -1497,11 +1566,12 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <div id="project" hidden></div>
 <div class="box" id="history" hidden></div>
 </main>
+<footer id="par"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M11 52V15H20.5L38 37V52H34.5L20.5 34.3V52z" fill="currentColor"/><path d="M36 52V33L56 9.5L46 52z" fill="#ffcb3d"/><path d="M36 52V33L56 9.5L40.5 52z" fill="#e3a21a"/></svg><span>Sloop __VERSION__ © 2026 Nordily</span></footer>
 <dialog id="dlg"><form id="form"><h3></h3><div id="fields"></div><div class="end"><button type="button" id="cancel">Annuler</button><button class="main" id="ok"></button></div></form></dialog>
 <dialog id="ex"><h3>Choisir des fichiers ou des dossiers</h3><div id="exh"></div>
 <div class="end"><button id="exno">Annuler</button><button class="main" id="exok">Ajouter</button></div></dialog>
 <dialog id="ld"><h3>Récupérer des fichiers disparus</h3><p id="lp"></p><div class="box" id="ll"></div>
-<div class="end"><button id="lall">Tout sélectionner</button><span style="flex:1"></span><button id="lno">Annuler</button><button class="main" id="lok">Récupérer</button></div></dialog>
+<div class="end"><button id="lall">Tout sélectionner</button><span style="flex:1"></span><button id="lno">Annuler</button><button class="main" id="lok">Récupérer ces fichiers</button></div></dialog>
 <dialog id="cd"><h3></h3><p id="cp"></p><div id="cu" hidden><p></p><button>Tout mettre sur cette branche</button></div><div class="box" id="cl"></div>
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout sélectionner</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vno">Fermer</button></div></dialog>
@@ -1701,7 +1771,7 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
 /* Fichiers du dépôt, présentés en dossiers */
 const mk=(id,c,t)=>{const b=el("button",c,t);b.id=id;b.type="button";return b};
 const PSTATE={modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",nouveau:"Nouveau",conflit:"Conflit"};
-const PX=Explorer($("project"),{state:true,empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
+const PX=Explorer($("project"),{state:true,empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("cpy","","Enregistrer une copie"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
   load:async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/")))path=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"";
     const st=new Map(S.files.map(f=>[f.path,PSTATE[f.state]])),pre=path?path+"/":"",m=new Map(),tops=new Set();
     for(const f of T){const top=f.path.indexOf("/");if(top>0)tops.add(f.path.slice(0,top));if(!f.path.startsWith(pre))continue;const rest=f.path.slice(pre.length),i=rest.indexOf("/"),s=st.get(f.path);
@@ -1711,9 +1781,12 @@ const PX=Explorer($("project"),{state:true,empty:"Aucun fichier dans ce dépôt 
     return{path,parent:path?parts.slice(0,-1).join("/"):null,entries:[...m.values()],crumbs:[{name:base(repo),path:""},...parts.map((n,i)=>({name:n,path:parts.slice(0,i+1).join("/")}))],
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
-function tcount(){if(!$("untrack"))return;const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
+function tcount(){if(!$("untrack"))return;const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy;$("cpy").disabled=!n||!!busy}
 async function loadTracked(){const r=repo;try{const t=(await api("tracked",{repo:r})).tracked;if(r!==repo)return;T=t;for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
 $("vno").onclick=()=>$("view").close();
+$("cpy").onclick=()=>run(async()=>{const l=[...PX.sel.keys()],d=(await api("browse",{mode:"folder"})).paths[0];if(!d)return;
+  const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);
+  say((r.copied>1?r.copied+" fichiers copiés":"1 fichier copié")+" dans :\n"+r.dest+(r.names.length<4?"\n("+r.names.join(", ")+")":"")+(r.missing.length?"\n"+r.missing.length+" absent(s) de votre ordinateur, non copié(s).":""))});
 $("ren").onclick=()=>{const e=[...PX.sel.values()][0];dialog(e.dir?"Renommer le dossier":"Renommer le fichier","Renommer",[["to","Nouveau nom",e.path,""]],async d=>{await act("rename",{path:e.path,to:d.to},"C'est renommé. Enregistrez ce changement dans l'onglet « Changements ».");PX.sel.clear()})};
 function choose(l,opts){const c=$("choice");c.querySelector("h3").textContent=l.length>1?"Supprimer "+l.length+" fichiers":"Supprimer 1 fichier";
   c.querySelector("p").textContent=l.slice(0,12).join("\n")+(l.length>12?"\n… et "+(l.length-12)+" autres":"");
@@ -1767,7 +1840,7 @@ let L=[],lsel=new Set();
 function lost(){$("lp").textContent=L.length?"Ces fichiers ne sont plus dans le projet, mais Git en garde une copie. Cochez ceux que vous voulez retrouver.":"Aucun fichier disparu dans l'historique de cette branche. Vérifiez aussi les autres branches.";$("ll").hidden=!L.length;
   $("ll").replaceChildren(...L.slice(0,1000).map(f=>{const r=el("label","file"),c=el("input"),n=el("span","fname",f.path);c.type="checkbox";c.checked=lsel.has(f.path);c.onchange=()=>{c.checked?lsel.add(f.path):lsel.delete(f.path);lcount()};
     n.append(el("small","",f.pending?"Supprimé de l'ordinateur, encore dans le dépôt":"Supprimé du dépôt le "+f.date+" : "+f.subject));r.append(c,icon({name:f.path}),n);return r}));lcount()}
-function lcount(){const n=lsel.size;$("lok").disabled=!n;$("lok").textContent="Récupérer"+(n?" ("+n+")":"");$("lall").disabled=!L.length;$("lall").textContent=n&&n===L.length?"Tout désélectionner":"Tout sélectionner"}
+function lcount(){const n=lsel.size;$("lok").disabled=!n;$("lok").textContent="Récupérer ces fichiers"+(n?" ("+n+")":"");$("lall").disabled=!L.length;$("lall").textContent=n&&n===L.length?"Tout désélectionner":"Tout sélectionner"}
 $("lall").onclick=()=>{lsel=new Set(lsel.size===L.length?[]:L.map(f=>f.path));lost()};$("lno").onclick=()=>$("ld").close();
 $("lost").onclick=()=>run(async()=>{L=(await api("lost",{repo})).lost;lsel.clear();lost();$("ld").showModal()});
 $("lok").onclick=()=>{const l=[...lsel];$("ld").close();run(async()=>{const r=await api("restore",{repo,paths:l});if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();
@@ -1870,6 +1943,7 @@ ANGLAIS = [l.split("⇒") for l in r"""
 Changer de dépôt⇒Switch repository
 Branche⇒Branch
 Récupérer⇒Pull
+Récupérer ces fichiers⇒Recover
 Envoyer⇒Push
 Vérifier le serveur⇒Check server
 Actualiser⇒Refresh
@@ -2009,6 +2083,12 @@ Vider la sélection⇒Clear selection
 Détails⇒Details
 Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».⇒No files in this repository yet. Add files, then save them in the “Changes” tab.
 Renommer⇒Rename
+Enregistrer une copie⇒Save a copy
+Choisissez un dossier en dehors du projet.⇒Choose a folder outside the project.
+Choisissez au moins un fichier ou un dossier.⇒Choose at least one file or folder.
+Cet élément n'est plus dans le projet : ⇒This item is no longer in the project: 
+Ces fichiers ne sont plus sur votre ordinateur. Récupérez-les d'abord avec « Récupérer des fichiers disparus ».⇒These files are no longer on your computer. First recover them with “Recover missing files”.
+Ce dossier n'existe pas : ⇒This folder does not exist: 
 À jour⇒Up to date
 Renommer le dossier⇒Rename folder
 Renommer le fichier⇒Rename file
@@ -2330,6 +2410,8 @@ La connexion vient du programme « GitHub CLI ». Pour vous déconnecter, tapez 
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
+    ('" fichiers copiés"', '" files copied"'), ('"1 fichier copié"', '"1 file copied"'),
+    ('" dans :\\n"', '" to:\\n"'), ('" absent(s) de votre ordinateur, non copié(s)."', '" missing from your computer, not copied."'),
     ('" sélectionné"+(n>1?"s":"")', '" selected"'),
     ('" copié"+(r.copied>1?"s":"")', '" copied"'),
     ('", donc pas envoyé"+(k>1?"s":"")', '", so not pushed"'),
@@ -2386,7 +2468,7 @@ def page():
             p = p.replace(fr, en)
         for fr, en in ANGLAIS:
             p = p.replace('"' + fr + '"', '"' + en + '"').replace(">" + fr + "<", ">" + en + "<")
-    return p.replace("__LANG__", langue()).replace("__TOKEN__", TOKEN)
+    return p.replace("__LANG__", langue()).replace("__TOKEN__", TOKEN).replace("__VERSION__", VERSION)
 
 
 # ---------- Serveur (accessible uniquement depuis cet ordinateur) ----------
