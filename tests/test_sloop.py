@@ -148,5 +148,17 @@ class Depot(unittest.TestCase):
         self.assertEqual(len(g.BULLES), len({b[0] for b in g.BULLES}))
 
 
+    def test_enregistrer_sur_ordinateur(self):
+        os.environ["SLOOP_SANS_EXPLORATEUR"] = "1"
+        self.ecrire("a.txt")
+        dest = Path(tempfile.mkdtemp())
+        r = g.exporter(str(self.d), ["a.txt"], str(dest))
+        self.assertEqual(r["copied"], 1)
+        g.exporter(str(self.d), ["a.txt"], str(dest))
+        self.assertTrue((dest / "a (2).txt").exists())
+        with self.assertRaises(g.Erreur):
+            g.exporter(str(self.d), ["a.txt"], str(self.d))
+
+
 if __name__ == "__main__":
     unittest.main()
