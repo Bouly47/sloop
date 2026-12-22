@@ -160,5 +160,22 @@ class Depot(unittest.TestCase):
             g.exporter(str(self.d), ["a.txt"], str(self.d))
 
 
+    def test_liens_et_mises_a_jour(self):
+        src = Path(tempfile.mkdtemp())
+        (src / "dos").mkdir()
+        (src / "f.txt").write_text("1")
+        (src / "dos" / "a.txt").write_text("a")
+        g.importer(str(self.d), [str(src / "f.txt"), str(src / "dos")], False, False)
+        self.assertEqual(g.mises_a_jour(str(self.d)), {})
+        (src / "f.txt").write_text("22")
+        (src / "dos" / "b.txt").write_text("b")
+        self.assertEqual(sorted(g.mises_a_jour(str(self.d))), ["dos/b.txt", "f.txt"])
+        self.assertEqual(g.mettre_a_jour(str(self.d), ["f.txt"]), {"exists": ["f.txt"]})
+        r = g.mettre_a_jour(str(self.d), ["f.txt"], True)
+        self.assertEqual(r["copied"], 1)
+        self.assertEqual((self.d / "f.txt").read_text(), "22")
+        self.assertEqual(sorted(g.mises_a_jour(str(self.d))), ["dos/b.txt"])
+
+
 if __name__ == "__main__":
     unittest.main()
