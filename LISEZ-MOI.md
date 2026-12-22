@@ -10,11 +10,11 @@ Créé par **Nordily** (Alain Boily).
 
 ## Installer
 
-Il faut d'abord **Git** : https://git-scm.com
+
 
 Puis téléchargez, dans la page **Releases** de ce dépôt, le fichier de votre système :
 
-| Système | Fichier |
+
 |---|---|
 | Windows | `Sloop-Windows.exe` |
 | Mac récent (puce Apple) | `Sloop-Mac-Apple-Silicon.zip` |
