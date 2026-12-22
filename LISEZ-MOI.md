@@ -6,6 +6,8 @@
 
 Une application simple pour enregistrer ses fichiers et les envoyer sur GitHub, sous Windows, Mac et Linux.
 
+Créé par **Nordily** (Alain Boily).
+
 ## Installer
 
 Il faut d'abord **Git** : https://git-scm.com
@@ -32,8 +34,8 @@ Python n'est pas nécessaire.
 
 ## Modifier et publier une nouvelle version
 
-1. Modifiez `depot_git.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.1"`.
+1. Modifiez `sloop.py`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.5"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.
@@ -41,4 +43,12 @@ Pour relancer la fabrication à la main : onglet **Actions**, « Fabriquer les a
 
 ## Lancer sans fabriquer
 
-Avec Python 3.8 ou plus : `python depot_git.py`
+Avec Python 3.8 ou plus : `python sloop.py`
+
+---
+
+![Nordily](icones/nordily.png)
+
+*Des logiciels qui gardent le cap. / Software that stays on course.*
+
+© 2026 Nordily

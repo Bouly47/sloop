@@ -1,0 +1,152 @@
+"""Tests exécutés sous Windows, Mac et Linux à chaque fabrication."""
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+MAISON = Path(os.path.realpath(tempfile.mkdtemp()))
+os.environ.update(HOME=str(MAISON), USERPROFILE=str(MAISON), DEPOT_GIT_CONFIG=str(MAISON / "config.json"),
+                  GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(MAISON / "gitconfig"))
+(MAISON / "gitconfig").write_text("[user]\nname = Test\nemail = test@exemple.ca\n[init]\ndefaultBranch = main\n", "utf-8")
+sys.path.insert(0, str(RACINE))
+import sloop as g  # noqa: E402
+
+
+def git(dossier, *args):
+    return subprocess.run(["git", *args], cwd=dossier, check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")
+
+
+def vider(chemin):
+    def forcer(f, p, _):
+        os.chmod(p, stat.S_IWRITE)
+        f(p)
+    shutil.rmtree(chemin, onerror=forcer)
+
+
+class Depot(unittest.TestCase):
+    def setUp(self):
+        self.t = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(vider, self.t)
+        git(self.t, "init", "--bare", "-b", "main", "serveur.git")
+        self.d = self.t / "mon projet é"
+        self.d.mkdir()
+        self.r = g.api("add", {"path": str(self.d), "init": True})["repo"]
+        self.a("settings", remote=str(self.t / "serveur.git"))
+
+    def a(self, action, **k):
+        return g.api(action, {"repo": self.r, **k})
+
+    def ecrire(self, nom, texte="x"):
+        p = self.d / nom
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(texte, "utf-8")
+
+    def en_ligne(self):
+        return {x for x in git(self.t / "serveur.git", "ls-tree", "-r", "-z", "--name-only", "main").split("\0") if x}
+
+    def noms(self):
+        return {f["path"]: f["state"] for f in self.a("state")["state"]["files"]}
+
+    def test_chemin(self):
+        self.assertTrue(os.path.samefile(self.r, self.d))
+
+    def test_envoi_partiel(self):
+        self.ecrire("été 1.txt")
+        self.ecrire("autre.txt")
+        r = self.a("commit", paths=["été 1.txt"], message="Premier", push=True)
+        self.assertNotIn("warning", r)
+        self.assertEqual(self.en_ligne(), {"été 1.txt"})
+        self.assertEqual(self.noms(), {"autre.txt": "nouveau"})
+
+    def test_ajout_de_dossiers(self):
+        for n in ("un", "deux"):
+            (self.t / n / "sous").mkdir(parents=True)
+            (self.t / n / "sous" / "f.txt").write_text(n)
+        r = self.a("import", paths=[str(self.t / "un"), str(self.t / "deux")])
+        self.assertEqual(sorted(r["select"]), ["deux/sous/f.txt", "un/sous/f.txt"])
+        self.assertTrue((self.d / "un" / "sous" / "f.txt").is_file())
+
+    def test_fichier_du_projet(self):
+        self.ecrire("docs/a.txt")
+        self.assertEqual(self.a("import", paths=[str(self.d / "docs" / "a.txt")])["select"], ["docs/a.txt"])
+
+    def test_renommer_supprimer_recuperer(self):
+        self.ecrire("a.txt", "contenu")
+        self.a("commit", paths=["a.txt"], message="a")
+        self.a("rename", path="a.txt", to="dossier/b.txt")
+        self.a("commit", paths=["dossier/b.txt"], message="b")
+        r = self.a("trash", paths=["dossier/b.txt"])
+        self.assertEqual(r["trashed"], 1)
+        self.assertTrue((Path(r["trash"]) / "dossier" / "b.txt").is_file())
+        self.a("commit", paths=["dossier/b.txt"], message="suppression")
+        self.a("restore", paths=["dossier/b.txt"])
+        self.assertEqual((self.d / "dossier" / "b.txt").read_text("utf-8"), "contenu")
+
+    def test_synchroniser_demande_avant_de_supprimer(self):
+        self.ecrire("a.txt")
+        self.ecrire("b.txt")
+        self.a("commit", paths=["a.txt", "b.txt"], message="ab", push=True)
+        git(self.t, "clone", str(self.t / "serveur.git"), "copie")
+        git(self.t / "copie", "rm", "a.txt")
+        git(self.t / "copie", "commit", "-m", "retire a")
+        git(self.t / "copie", "push")
+        r = self.a("sync")
+        self.assertEqual(r["confirm"]["local"], ["a.txt"])
+        self.assertTrue((self.d / "a.txt").exists())
+        self.a("resend", paths=["a.txt"])
+        self.assertIn("a.txt", self.en_ligne())
+
+    def test_noms_interdits(self):
+        self.ecrire("a.txt")
+        self.a("commit", paths=["a.txt"], message="a")
+        for n in ("../x", "/x", "C:/x", ".git/x"):
+            with self.assertRaises(g.Erreur):
+                self.a("rename", path="a.txt", to=n)
+        for n in ("a/b", "con", "x."):
+            with self.assertRaises(g.Erreur):
+                g.creer(n, str(self.t))
+
+    def test_explorateur(self):
+        self.ecrire("a.txt")
+        r = self.a("list", path=str(self.d))
+        self.assertEqual([e["name"] for e in r["entries"]], ["a.txt"])
+        self.assertTrue(r["shortcuts"])
+
+    def test_deux_langues(self):
+        g.noter(lang="en")
+        self.addCleanup(g.noter, lang="fr")
+        self.assertIn(">Settings<", g.page())
+        self.assertIn(">Recover<", g.page())
+        self.assertIn("Sloop " + g.VERSION + " © 2026 Nordily", g.page())
+        self.assertEqual(g.traduire({"error": "Dépôt inconnu."})["error"], "Unknown repository.")
+
+
+    def test_espagnol(self):
+        g.noter(lang="es")
+        self.addCleanup(g.noter, lang="fr")
+        p = g.page()
+        self.assertIn(">Ajustes<", p)
+        self.assertIn('<html lang="es">', p)
+        self.assertIn("Guía de Sloop", p)
+        self.assertEqual(g.traduire({"error": "Dépôt inconnu."})["error"], "Repositorio desconocido.")
+        self.assertIn('"Recibir": "Recibir lo que cambió en GitHub', p)
+        self.assertEqual(g.traduire({"error": "GitHub a refusé la demande (code 403). Réessayez plus tard."})["error"],
+                         "GitHub ha rechazado la solicitud (código 403). Vuelva a intentarlo más tarde.")
+
+
+    def test_bulles_et_f1(self):
+        p = g.page()
+        self.assertNotIn("__BULLES__", p)
+        self.assertIn('"Récupérer": "Recevoir ce qui a changé sur GitHub', p)
+        self.assertIn('e.key==="F1"', p)
+        self.assertEqual(len(g.BULLES), len({b[0] for b in g.BULLES}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,7 +3,7 @@ name: Fabriquer les applications
 on:
   push:
     branches: [main, master]
-    paths: ["depot_git.py", "depot_git.spec", "icones/**", "tests/**", ".github/workflows/fabriquer.yml"]
+    paths: ["sloop.py", "sloop.spec", "icones/**", "tests/**", ".github/workflows/fabriquer.yml"]
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
       - name: Fabriquer
         run: |
           python -m pip install pyinstaller
-          python -m PyInstaller --noconfirm --clean depot_git.spec
+          python -m PyInstaller --noconfirm --clean sloop.spec
 
       - name: Essayer l'application fabriquée (Windows)
         if: runner.os == 'Windows'
@@ -88,7 +88,7 @@ jobs:
       - name: Mettre les applications dans la page Releases
         run: |
           gh run download "$GITHUB_RUN_ID" --dir recu
-          version="v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' depot_git.py)"
+          version="v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' sloop.py)"
           if gh release view "$version" >/dev/null 2>&1; then
             gh release upload "$version" recu/*/* --clobber
           else
