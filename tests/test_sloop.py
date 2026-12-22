@@ -175,6 +175,9 @@ class Depot(unittest.TestCase):
         self.assertEqual(r["copied"], 1)
         self.assertEqual((self.d / "f.txt").read_text(), "22")
         self.assertEqual(sorted(g.mises_a_jour(str(self.d))), ["dos/b.txt"])
+        o = g.api("tracked", {"repo": str(self.d)})["origins"]
+        self.assertEqual(o["f.txt"], str((src / "f.txt").resolve()))
+        self.assertEqual(o["dos"], str((src / "dos").resolve()))
 
 
 if __name__ == "__main__":

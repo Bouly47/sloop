@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.10"
+VERSION = "1.3.11"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1459,7 +1459,9 @@ def api(action, d):
     if action == "diff":
         return {"diff": voir(repo, d.get("path"))}
     if action == "tracked":
-        return {"tracked": details_suivis(repo), "updates": sorted(mises_a_jour(repo))}
+        liens = lire_liens(repo)
+        origines = {**liens["dirs"], **{r: i.get("src") for r, i in liens["files"].items()}}
+        return {"tracked": details_suivis(repo), "updates": sorted(mises_a_jour(repo)), "origins": origines}
     if action == "update":
         return mettre_a_jour(repo, d.get("paths") or [], d.get("overwrite"))
     if action == "export":
@@ -1628,6 +1630,7 @@ option{background:var(--panel);color:var(--ink)}
 .xlist{overflow:auto;min-height:0;user-select:none;position:relative;outline-offset:-2px}
 .xhead,.xrow{display:grid;grid-template-columns:22px 22px minmax(140px,1fr) 150px 130px 80px;gap:8px;align-items:center;padding:0 12px}
 .xp.st .xhead,.xp.st .xrow{grid-template-columns:22px 22px minmax(140px,1fr) 80px 150px 130px 80px}
+.xp.st.or .xhead,.xp.st.or .xrow{grid-template-columns:22px 22px minmax(140px,1fr) 80px minmax(110px,.8fr) 140px 120px 70px}.xrow .o{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .xhead{position:sticky;top:0;z-index:1;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px}
 .xhead button{border:0;border-radius:0;background:none;text-align:left;padding:7px 0;color:var(--mute);white-space:nowrap}.xhead button:hover{color:var(--ink)}
 .xrow{min-height:36px;cursor:default;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}.xrow:hover{background:var(--bg)}.xrow[aria-selected=true]{background:var(--sel)}
@@ -1647,7 +1650,7 @@ option{background:var(--panel);color:var(--ink)}
 #view{width:min(820px,94vw)}#view pre{margin:0;max-height:60vh;overflow:auto;background:var(--bg);border-radius:4px;padding:12px;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace}
 .all span{flex:1 1 100%}.all button{padding:5px 10px}button.del:not(:disabled){color:var(--del)}button.del:hover:not(:disabled){border-color:var(--del)}
 #choice p{margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto}#choice .opt{display:block;width:100%;text-align:left;margin-bottom:8px}#choice small{display:block;color:var(--mute);font-weight:400}
-@media(max-width:760px){.xmid{grid-template-columns:minmax(0,1fr)}.xnav{flex-direction:row;border:0;border-bottom:1px solid var(--line)}.xp .xhead,.xp .xrow,.xp.st .xhead,.xp.st .xrow{grid-template-columns:22px 22px minmax(0,1fr)}.xp .m,.xhead button:not(:first-of-type){display:none}#project .xp{height:70vh;flex:1 1 auto}}
+@media(max-width:760px){.xmid{grid-template-columns:minmax(0,1fr)}.xnav{flex-direction:row;border:0;border-bottom:1px solid var(--line)}.xp .xhead,.xp .xrow,.xp.st .xhead,.xp.st .xrow,.xp.st.or .xhead,.xp.st.or .xrow{grid-template-columns:22px 22px minmax(0,1fr)}.xp .m,.xhead button:not(:first-of-type){display:none}#project .xp{height:70vh;flex:1 1 auto}}
 .tag{font-size:12px;color:var(--mute);flex:none}.nouveau{color:var(--add)}.supprime,.conflit{color:var(--del)}.conflit{font-weight:700}
 .alert{display:block;font-size:12px;color:var(--warn)}
 #diff{margin:0;padding:10px 0;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace;min-width:max-content}
@@ -1731,7 +1734,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <script>
 const TOKEN="__TOKEN__",$=i=>document.getElementById(i);
 let S=null,repo=null,sel=new Set(),known=new Set(),cur=null,tab=3,busy=0,T=[];
-let U=new Set();
+let U=new Set(),O={};
 const TAGS={nouveau:"Nouveau",modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",conflit:"Conflit"};
 const base=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -1853,7 +1856,7 @@ function icon(e){const t=document.createElement("template");t.innerHTML=ICON[kin
 let XID=0;
 /* Explorateur commun. o : load(chemin, recherche), open(fichier), change(), edit (adresse modifiable), state (colonne État), tools (boutons) */
 function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let hist=[],pos=-1,key="name",asc=true,big=false,q="",rows=[],cur=-1,anchor=-1,turn=0;
-  const root=el("div","xp"+(o.state?" st":"")),bar=el("div","xbar"),addr=el("div","addr"+(o.edit?" edit":"")),find=el("input","q"),mid=el("div","xmid"),nav=el("nav","xnav"),list=el("div","xlist"),foot=el("div","xfoot");
+  const root=el("div","xp"+(o.state?" st":"")+(o.origin?" or":"")),bar=el("div","xbar"),addr=el("div","addr"+(o.edit?" edit":"")),find=el("input","q"),mid=el("div","xmid"),nav=el("nav","xnav"),list=el("div","xlist"),foot=el("div","xfoot");
   const btn=(t,l,f)=>{const b=el("button","nav",t);b.type="button";b.title=l;b.setAttribute("aria-label",l);b.onclick=f;return b};
   const back=btn("←","Précédent",()=>{if(pos>0)go(hist[--pos],false)}),fwd=btn("→","Suivant",()=>{if(pos<hist.length-1)go(hist[++pos],false)}),up=btn("↑","Dossier parent",()=>{if(x.data&&x.data.parent!=null)go(x.data.parent)});
   const all=el("button","","Tout sélectionner"),view=el("button","","Icônes");all.type=view.type="button";
@@ -1867,13 +1870,13 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
     i.onkeydown=async e=>{if(e.key==="Enter"){e.preventDefault();await go(i.value.trim().replace(/^"|"$/g,""))}else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();crumbs()}};i.onblur=crumbs}}
   function draw(){const d=x.data;crumbs();back.disabled=pos<1;fwd.disabled=pos>=hist.length-1;up.disabled=d.parent==null;const here=d.crumbs[d.crumbs.length-1].name;find.placeholder="Rechercher dans "+here;find.setAttribute("aria-label","Rechercher dans "+here);
     nav.replaceChildren(...d.shortcuts.map(c=>{const b=el("button",c.path===d.path?"on":"");b.type="button";b.title=c.name;b.append(icon({dir:true,drive:/^[A-Z]:$/.test(c.name)}),el("span","",c.name));b.onclick=()=>go(c.path);return b}));rowsDraw()}
-  const val={name:e=>e.name.toLowerCase(),state:e=>e.state||"",mtime:e=>e.mtime||0,type:e=>type(e),size:e=>e.size||0};
+  const val={name:e=>e.name.toLowerCase(),state:e=>e.state||"",origin:e=>(e.origin||"").toLowerCase(),mtime:e=>e.mtime||0,type:e=>type(e),size:e=>e.size||0};
   function rowsDraw(){const s=q.toLowerCase(),cmp=(a,b)=>typeof a==="string"?a.localeCompare(b,"fr",{numeric:true}):a-b;
     const l=x.data.entries.filter(e=>(e.label||e.name).toLowerCase().includes(s)).sort((a,b)=>b.dir-a.dir||(cmp(val[key](a),val[key](b))||0)*(asc?1:-1)||cmp(val.name(a),val.name(b)));
     rows=l.slice(0,2000);x.more=l.length-rows.length;x.visible=l;list.className="xlist"+(big?" big":"");
-    const head=el("div","xhead");head.append(el("span"),el("span"),...[["name","Nom"],...(o.state?[["state","État"]]:[]),["mtime","Modifié le"],["type","Type"],["size","Taille"]].map(([k,t])=>{const b=el("button","",t+(k===key?asc?" ↑":" ↓":""));b.type="button";b.onclick=()=>{asc=k===key?!asc:true;key=k;rowsDraw()};return b}));
-    list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=e.path||e.name;const n=el("span","n",e.label||e.name);
-      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour ».";u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state&&e.state!=="À jour"?"touche":""),e.state||""));
+    const head=el("div","xhead");head.append(el("span"),el("span"),...[["name","Nom"],...(o.state?[["state","État"]]:[]),...(o.origin?[["origin","Origine"]]:[]),["mtime","Modifié le"],["type","Type"],["size","Taille"]].map(([k,t])=>{const b=el("button","",t+(k===key?asc?" ↑":" ↓":""));b.type="button";b.onclick=()=>{asc=k===key?!asc:true;key=k;rowsDraw()};return b}));
+    list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=(e.path||e.name)+(e.origin?"\nVient de : "+e.origin:"");const n=el("span","n",e.label||e.name);
+      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour ».";u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
       r.append(el("span","m",e.mtime?DATE.format(e.mtime*1000):""),el("span","m",type(e)),el("span","m r",size(e.size)));return r}),...(rows.length?[]:[el("p","empty",s?"Aucun résultat.":o.empty&&!x.data.path?o.empty:"Ce dossier est vide.")]));paint()}
   function paint(){for(const r of list.querySelectorAll(".xrow")){const i=+r.dataset.i;r.setAttribute("aria-selected",x.sel.has(rows[i].path));r.classList.toggle("cur",i===cur)}
     if(cur>=0&&rows[cur])list.setAttribute("aria-activedescendant",id+"-"+cur);else list.removeAttribute("aria-activedescendant");
@@ -1905,18 +1908,18 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
 /* Fichiers du dépôt, présentés en dossiers */
 const mk=(id,c,t)=>{const b=el("button",c,t);b.id=id;b.type="button";return b};
 const PSTATE={modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",nouveau:"Nouveau",conflit:"Conflit"};
-const PX=Explorer($("project"),{state:true,empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
+const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
   load:async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/")))path=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"";
     const st=new Map(S.files.map(f=>[f.path,PSTATE[f.state]])),pre=path?path+"/":"",m=new Map(),tops=new Set();
     for(const f of T){const top=f.path.indexOf("/");if(top>0)tops.add(f.path.slice(0,top));if(!f.path.startsWith(pre))continue;const rest=f.path.slice(pre.length),i=rest.indexOf("/"),s=st.get(f.path);
-      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||"À jour",upd:U.has(f.path)});if(q)continue}
-      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour"};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d)d.upd=true}}
+      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||"À jour",upd:U.has(f.path),origin:O[f.path]||""});if(q)continue}
+      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour",origin:O[p]||""};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d)d.upd=true}}
     const parts=path?path.split("/"):[];
     return{path,parent:path?parts.slice(0,-1).join("/"):null,entries:[...m.values()],crumbs:[{name:base(repo),path:""},...parts.map((n,i)=>({name:n,path:parts.slice(0,i+1).join("/")}))],
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
 function tcount(){if(!$("untrack"))return;{const u=$("upd"),ks=[...PX.sel.keys()],k=ks.length?[...U].filter(p=>ks.some(c=>p===c||p.startsWith(c+"/"))).length:U.size;u.hidden=!U.size;u.textContent="Mettre à jour"+(k?" ("+k+")":"");u.disabled=!k||!!busy}const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
-async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
+async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
 $("vno").onclick=()=>$("view").close();
 $("ren").onclick=()=>{const e=[...PX.sel.values()][0];dialog(e.dir?"Renommer le dossier":"Renommer le fichier","Renommer",[["to","Nouveau nom",e.path,""]],async d=>{await act("rename",{path:e.path,to:d.to},"C'est renommé. Enregistrez ce changement dans l'onglet « Changements ».");PX.sel.clear()})};
 function choose(l,opts){const c=$("choice");c.querySelector("h3").textContent=l.length>1?"Supprimer "+l.length+" fichiers":"Supprimer 1 fichier";
@@ -2549,6 +2552,8 @@ Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :
 1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».⇒1 file updated from where it came from. Save it in the “Changes” tab.
  fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».⇒ files updated from where they came from. Save them in the “Changes” tab.
 Aucune mise à jour pour ce choix.⇒No update for this selection.
+Origine⇒Origin
+\nVient de : ⇒\nComes from: 
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3034,6 +3039,8 @@ Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :
 1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».⇒1 archivo puesto al día desde su ubicación original. Guárdelo en la pestaña «Cambios».
  fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».⇒ archivos puestos al día desde su ubicación original. Guárdelos en la pestaña «Cambios».
 Aucune mise à jour pour ce choix.⇒No hay novedades para esta selección.
+Origine⇒Origen
+\nVient de : ⇒\nViene de: 
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3140,6 +3147,7 @@ GUIDE = {
    ("Renommer", "Renomme le fichier ou le dossier coché (un seul à la fois)."),
    ("Supprimer", "Retire les éléments cochés (voir ci-dessous)."),
    ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
+   ("Origine", "Dans la vue Détails : d'où vient un fichier ou un dossier ajouté. En gardant la souris sur un fichier, l'info-bulle affiche aussi « Vient de : » et le chemin complet."),
    ("Vider la sélection", "Décoche tout.")],
   "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé ou Conflit.",
   ["**Retirer du dépôt seulement** : le fichier n'est plus suivi par Git, mais il reste sur votre ordinateur.",
@@ -3248,6 +3256,7 @@ GUIDE = {
    ("Rename", "Renames the ticked file or folder (one at a time)."),
    ("Delete", "Removes the ticked items (see below)."),
    ("Icons / Details", "Large icons, or a list with status, date, type and size."),
+   ("Origin", "In Details view: where an added file or folder comes from. Hovering over a file also shows “Comes from:” and the full path."),
    ("Clear selection", "Unticks everything.")],
   "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed or Conflict.",
   ["**Remove from the repository only**: Git stops tracking the file, but it stays on your computer.",
@@ -3357,6 +3366,7 @@ GUIDE = {
    ("Renombrar", "Cambia el nombre del archivo o carpeta marcado (uno a la vez)."),
    ("Eliminar", "Quita los elementos marcados (ver abajo)."),
    ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
+   ("Origen", "En la vista Detalles: de dónde viene un archivo o una carpeta añadidos. Al pasar el ratón sobre un archivo, la información muestra también «Viene de:» y la ruta completa."),
    ("Vaciar la selección", "Desmarca todo.")],
   "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado o Conflicto.",
   ["**Solo quitar del repositorio**: Git deja de seguir el archivo, pero sigue en su ordenador.",
