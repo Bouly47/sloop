@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.14"
+VERSION = "1.3.22"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1689,13 +1689,13 @@ option{background:var(--panel);color:var(--ink)}
 .strip>button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;height:48px;padding:2px 0 0;color:var(--mute)}
 .strip>button:hover:not([aria-pressed=true]){color:var(--ink);border-bottom-color:var(--line)}
 .strip>button[aria-pressed=true]{color:var(--ink);border-color:var(--brass);font-weight:600}
-.ops{margin-left:auto;display:flex;flex-wrap:wrap;gap:2px;align-items:center}.ops button{border-color:transparent;background:none;height:34px;padding:0 10px}
+.ops{margin:6px 0 6px auto;display:flex;flex-wrap:wrap;gap:2px;align-items:center;border:2px solid #0a2a5c;border-radius:10px;padding:2px 4px 2px 2px;background:var(--panel)}.ops .ghl,.ops .ghl:disabled{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;margin-right:4px;border:0;border-radius:7px;background:#0a2a5c;color:#fff;font-size:13px;font-weight:600;opacity:1;cursor:default}.ops .ghl:not(:disabled){cursor:pointer}.ops .ghl:hover:not(:disabled){background:#163f80}.ops .ghl:focus-visible{outline:2px solid #ffcb3d;outline-offset:2px}.ops .ghl:not(:disabled)::after{content:"";width:13px;height:13px;background:currentColor;opacity:.85;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E") center/contain no-repeat}.ghl::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4.3 4.3 0 0 1-.5 8.5z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4.3 4.3 0 0 1-.5 8.5z'/%3E%3C/svg%3E") center/contain no-repeat}.ops button{border-color:transparent;background:none;height:34px;padding:0 10px}
 .ops button:hover:not(:disabled){background:var(--sel);border-color:transparent}.ops select{field-sizing:content;width:auto;max-width:150px;height:34px;padding:0 8px;margin-right:6px}
 .line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px 0}.line .path{flex:1 1 200px}.line button{height:34px;padding:0 12px}
 #lost,#save,#pick{background:none;border-color:transparent;color:var(--ink);height:34px;padding:0 10px;font-weight:400}#lost:hover:not(:disabled),#save:hover:not(:disabled),#pick:hover:not(:disabled){border-color:transparent;color:var(--ink);background:var(--sel)}
 #abort{color:var(--del)}
 .path{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:1010px){.ops{margin-left:-10px;flex-basis:100%;padding:0 0 8px}.ops select{margin-left:10px}}
+@media(max-width:1010px){.ops{margin:0 0 10px;flex-basis:100%}.ops select{margin-left:10px}}
 @media(max-width:1240px){#rico{display:none}.bar #sync{padding:0 14px}.title{gap:12px}.bar{gap:12px}}
 @media(max-width:1010px){.brand{width:42px}.brand .wm{display:none}}
 .i::before{content:"";display:inline-block;width:16px;height:16px;margin-right:7px;vertical-align:-3px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
@@ -1783,14 +1783,17 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 #pick{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM12 10.5v6M9 13.5h6'/%3E%3C/svg%3E")}
 #ghview{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E")}
 #pull{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7.5 10.8 12 15.3l4.500-4.500M5 20h14'/%3E%3C/svg%3E")}#push{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.500V4.500M7.500 9 12 4.500 16.500 9M5 20h14'/%3E%3C/svg%3E")}#check{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.500c0-1.400 3.600-2.500 8-2.500s8 1.100 8 2.500-3.600 2.500-8 2.500-8-1.100-8-2.500z'/%3E%3Cpath d='M4 6.500v11C4 18.900 7.600 20 12 20M20 6.500V11M15 17l2.300 2.300L21.500 15'/%3E%3C/svg%3E")}#ghlink{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4 4 0 0 0 6 .4l3-3a4.200 4.200 0 0 0-6-6l-1.500 1.500'/%3E%3Cpath d='M14 10a4 4 0 0 0-6-.4l-3 3a4.200 4.200 0 0 0 6 6l1.500-1.500'/%3E%3C/svg%3E")}#refresh{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.500-5.800L20 8.500M20 4v4.500h-4.500'/%3E%3C/svg%3E")}
+
+/* Groupe GitHub : fond bleu marine */
+.ops{background:#0a2a5c;border-color:#0a2a5c}.ops button{color:#fff}.ops button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:transparent}.ops button:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops button:disabled{opacity:.5}.ops .ghl,.ops .ghl:disabled{background:none;opacity:1;height:34px;padding:0 10px;margin-right:6px;font-size:inherit;font-weight:inherit;gap:7px}.ops .ghl:hover:not(:disabled){background:rgba(255,255,255,.14)}.ops select{background-color:#0a2a5c;color:#fff;border-color:rgba(255,255,255,.35)}.ops select:hover{background-color:#163f80}.ops select:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops select option{background:#fff;color:#0a2a5c}
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
-<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
+<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
 <div id="home" hidden><div class="hello"><svg viewBox="0 0 198 64" role="img" aria-label="Sloop"><rect width="64" height="64" rx="14" fill="#0a2a5c"/><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><p>Vos fichiers ont le vent en poupe.</p></div><div class="hhead"><h1>Mes dépôts Git</h1><button id="hrefresh">Actualiser</button><button id="hsync">Synchroniser avec GitHub</button><button class="main" id="addrepo">+ Ajouter un dépôt</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div>
 <input id="hfind" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="hlist"></div></div>
 <div id="tabs" hidden><div class="strip"><button id="t3" aria-pressed="true">Fichiers du projet</button><button id="t1" aria-pressed="false">Changements</button><button id="t2" aria-pressed="false">Historique</button>
-<div class="ops"><button class="i" id="ghview" hidden>Voir sur GitHub</button><select id="branch" aria-label="Branche" title="Branche"></select><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></div>
+<div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><select id="branch" aria-label="Branche" title="Branche"></select><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></div>
 <div class="line"><div class="path" id="path"></div><button id="abort" hidden>Annuler la fusion en cours</button><button class="i" id="save">Enregistrer sur mon ordinateur</button><button class="i" id="lost">Récupérer des fichiers disparus</button><button class="i" id="pick">Ajouter des fichiers ou des dossiers</button></div></div>
 <div id="msg" role="status" hidden><span></span><button aria-label="Fermer le message">✕</button></div>
 <div class="work" id="work" hidden><div class="box"><div class="all"><span id="count"></span><button id="all">Tout sélectionner</button><button class="del" id="del">Supprimer</button></div><div id="files"></div><div id="hidden" hidden><span></span> <button>Remettre</button></div></div>
@@ -1895,7 +1898,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
 function render(s){S=s;const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;if(!on)return;
-  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").hidden=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
+  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
   o.push(new Option("+ Nouvelle branche…","new"));$("branch").replaceChildren(...o);$("branch").value=s.branch?"b:"+s.branch:"";
   $("push").textContent="Envoyer"+(s.ahead?" ("+s.ahead+")":"");$("pull").textContent="Récupérer"+(s.behind?" ("+s.behind+")":"");
@@ -2654,6 +2657,7 @@ Aucune mise à jour pour ce choix.⇒No update for this selection.
 Origine⇒Origin
 \nVient de : ⇒\nComes from: 
 Nouvelle version⇒New version
+Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒These buttons act on your online repository, on GitHub.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3142,6 +3146,7 @@ Aucune mise à jour pour ce choix.⇒No hay novedades para esta selección.
 Origine⇒Origen
 \nVient de : ⇒\nViene de: 
 Nouvelle version⇒Nueva versión
+Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒Estos botones actúan sobre su repositorio en línea, en GitHub.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3215,8 +3220,8 @@ GUIDE = {
   ("Dépôt ouvert · Changer", "Montre le dépôt affiché. « Changer » ouvre la liste de vos dépôts pour en choisir un autre, en ajouter un ou en créer un."),
   ("Synchroniser avec GitHub", "Va chercher les dernières versions de **tous** vos dépôts en une fois, et peut copier sur votre ordinateur les dépôts GitHub que vous n'avez pas encore."),
   ("Lien GitHub", "Relie le dépôt ouvert à un dépôt sur GitHub, vérifie que le lien fonctionne, ou le crée sur GitHub."),
-  ("? (Aide)", "Ouvre ce guide. La touche F1 l'ouvre directement à la bonne section."),
   ("⚙ (Réglages)", "Ouvre les réglages du dépôt ouvert et de votre compte GitHub."),
+  ("? (Aide)", "Ouvre ce guide. La touche F1 l'ouvre directement à la bonne section."),
   ("Français / English / Español", "Change la langue de Sloop : français, anglais ou espagnol.")]]),
  ("Choisir, ajouter ou créer un dépôt", [
   "Cliquez sur **Changer**, à côté du nom du dépôt.",
@@ -3225,16 +3230,17 @@ GUIDE = {
    "**+ Ajouter un dépôt** → **Depuis GitHub ou un autre serveur** : copie sur votre PC un dépôt en ligne, à partir de son adresse.",
    "**+ Ajouter un dépôt** → **Créer un nouveau dépôt** : un projet vide. Cochez **Créer aussi ce dépôt sur GitHub**, puis choisissez **Privé** (vous seul) ou **Public** (tout le monde).",
    "**Retirer ce projet de la liste** : il disparaît de Sloop, mais **aucun fichier n'est effacé**."]]),
- ("La barre des onglets", [[
+ ("La barre des onglets", [
+  "Le cadre bleu marine regroupe les actions sur votre dépôt en ligne, sur GitHub. La ligne du dessous regroupe les actions sur votre ordinateur.", [
   ("Fichiers du projet", "Vos fichiers et dossiers, comme dans l'Explorateur Windows."),
   ("Changements (3)", "Les fichiers modifiés depuis le dernier enregistrement. Le chiffre indique combien."),
   ("Historique", "Tous les enregistrements, avec la date et l'auteur."),
-  ("Voir sur GitHub", "Ouvre la page du dépôt sur GitHub, à la branche en cours, dans votre navigateur. Visible seulement si le dépôt est relié à GitHub."),
+  ("GitHub (nuage)", "Ouvre la page du dépôt sur GitHub, à la branche en cours, dans votre navigateur. Les boutons qui le suivent agissent sur votre dépôt en ligne. Il ne s'ouvre que si le dépôt est relié à GitHub."),
   ("main (liste)", "La branche en cours. Choisissez-en une autre, ou **Nouvelle branche** pour en créer une."),
   ("Récupérer", "Reçoit ce qui a changé sur GitHub pour ce dépôt."),
   ("Envoyer (1)", "Envoie sur GitHub ce qui est enregistré mais pas encore envoyé. Le chiffre indique combien d'enregistrements attendent."),
   ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est."),
-  ("Actualiser", "Relit le dossier, par exemple après un changement fait dans l'Explorateur."),
+  ("Actualiser", "Relit le dépôt et l'état du serveur."),
   ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
   ("Récupérer des fichiers disparus", "Retrouve les fichiers supprimés dont Git garde une copie."),
   ("Ajouter des fichiers ou des dossiers", "Copie dans le projet des fichiers venant d'ailleurs sur votre ordinateur (**Fichier…**, **Dossier…**, ou **Parcourir** puis **Copier dans**). Ils apparaissent ensuite dans « Changements ».")]]),
@@ -3324,8 +3330,8 @@ GUIDE = {
   ("Current repository · Change", "Shows the repository on screen. “Change” opens your list of repositories to pick another, add one or create one."),
   ("Sync with GitHub", "Gets the latest version of **all** your repositories at once, and can copy onto your computer the GitHub repositories you don't have yet."),
   ("GitHub link", "Links the open repository to one on GitHub, checks that the link works, or creates it on GitHub."),
-  ("? (Help)", "Opens this guide. The F1 key opens it straight at the right section."),
   ("⚙ (Settings)", "Opens the settings of the open repository and of your GitHub account."),
+  ("? (Help)", "Opens this guide. The F1 key opens it straight at the right section."),
   ("Français / English / Español", "Changes Sloop's language: French, English or Spanish.")]]),
  ("Pick, add or create a repository", [
   "Click **Change**, next to the repository name.",
@@ -3334,16 +3340,17 @@ GUIDE = {
    "**+ Add a repository** → **From GitHub or another server**: copies an online repository onto your PC from its address.",
    "**+ Add a repository** → **Create a new repository**: an empty project. Tick **Also create this repository on GitHub**, then choose **Private** (only you) or **Public** (everyone).",
    "**Remove this project from the list**: it leaves Sloop, but **no file is erased**."]]),
- ("The tab bar", [[
+ ("The tab bar", [
+  "The navy box groups the actions on your online repository, on GitHub. The row below groups the actions on your computer.", [
   ("Project files", "Your files and folders, just like in Windows Explorer."),
   ("Changes (3)", "Files changed since the last save. The number says how many."),
   ("History", "Every save, with the date and the author."),
-  ("View on GitHub", "Opens the repository's GitHub page, on the current branch, in your browser. Shown only when the repository is linked to GitHub."),
+  ("GitHub (cloud)", "Opens the repository's GitHub page, on the current branch, in your browser. The buttons after it act on your online repository. It only opens when the repository is linked to GitHub."),
   ("main (list)", "The current branch. Pick another, or **New branch** to create one."),
   ("Pull", "Gets what changed on GitHub for this repository."),
   ("Push (1)", "Sends to GitHub what is saved but not pushed yet. The number says how many saves are waiting."),
   ("Check server", "Compares your computer with GitHub and tells you whether everything is there."),
-  ("Refresh", "Reads the folder again, for example after a change made in Explorer."),
+  ("Refresh", "Reads the repository and the server status again."),
   ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
   ("Recover missing files", "Finds deleted files that Git still keeps a copy of."),
   ("Add files or folders", "Copies files from elsewhere on your computer into the project (**File…**, **Folder…**, or **Browse** then **Copy to**). They then show up in “Changes”.")]]),
@@ -3434,8 +3441,8 @@ GUIDE = {
   ("Repositorio abierto · Cambiar", "Muestra el repositorio abierto. «Cambiar» abre la lista de sus repositorios para elegir otro, añadir uno o crear uno."),
   ("Sincronizar con GitHub", "Trae la última versión de **todos** sus repositorios de una vez, y puede copiar a su ordenador los repositorios de GitHub que aún no tiene."),
   ("Vínculo GitHub", "Vincula el repositorio abierto con uno de GitHub, comprueba que el vínculo funciona o lo crea en GitHub."),
-  ("? (Ayuda)", "Abre esta guía. La tecla F1 la abre directamente en la sección adecuada."),
   ("⚙ (Ajustes)", "Abre los ajustes del repositorio abierto y de su cuenta de GitHub."),
+  ("? (Ayuda)", "Abre esta guía. La tecla F1 la abre directamente en la sección adecuada."),
   ("Français / English / Español", "Cambia el idioma de Sloop.")]]),
  ("Elegir, añadir o crear un repositorio", [
   "Haga clic en **Cambiar**, junto al nombre del repositorio.",
@@ -3444,16 +3451,17 @@ GUIDE = {
    "**+ Añadir un repositorio** → **Desde GitHub u otro servidor**: copia a su PC un repositorio en línea a partir de su dirección.",
    "**+ Añadir un repositorio** → **Crear un repositorio nuevo**: un proyecto vacío. Marque **Crear también este repositorio en GitHub** y elija **Privado** (solo usted) o **Público** (todo el mundo).",
    "**Quitar este proyecto de la lista**: desaparece de Sloop, pero **no se borra ningún archivo**."]]),
- ("La barra de pestañas", [[
+ ("La barra de pestañas", [
+  "El recuadro azul marino agrupa las acciones sobre su repositorio en línea, en GitHub. La fila de abajo agrupa las acciones sobre su ordenador.", [
   ("Archivos del proyecto", "Sus archivos y carpetas, como en el Explorador de Windows."),
   ("Cambios (3)", "Los archivos cambiados desde el último guardado. El número indica cuántos."),
   ("Historial", "Todos los guardados, con la fecha y el autor."),
-  ("Ver en GitHub", "Abre la página del repositorio en GitHub, en la rama actual, en su navegador. Solo aparece si el repositorio está vinculado con GitHub."),
+  ("GitHub (nube)", "Abre la página del repositorio en GitHub, en la rama actual, en su navegador. Los botones que lo siguen actúan sobre su repositorio en línea. Solo se abre si el repositorio está vinculado con GitHub."),
   ("main (lista)", "La rama actual. Elija otra, o **Nueva rama** para crear una."),
   ("Recibir", "Recibe lo que cambió en GitHub para este repositorio."),
   ("Enviar (1)", "Envía a GitHub lo que está guardado pero aún no enviado. El número indica cuántos guardados esperan."),
   ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está allí."),
-  ("Actualizar", "Vuelve a leer la carpeta, por ejemplo tras un cambio hecho en el Explorador."),
+  ("Actualizar", "Vuelve a leer el repositorio y el estado del servidor."),
   ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
   ("Recuperar archivos desaparecidos", "Encuentra archivos borrados de los que Git guarda una copia."),
   ("Añadir archivos o carpetas", "Copia al proyecto archivos de otro lugar de su ordenador (**Archivo…**, **Carpeta…**, o **Examinar** y luego **Copiar en**). Después aparecen en «Cambios».")]]),
@@ -3570,6 +3578,7 @@ BULLES = [
  ("Enregistrer seulement", "Enregistrer sur votre ordinateur sans envoyer. Vous enverrez plus tard.", "Save on your computer without pushing. You can push later.", "Guardar en su ordenador sin enviar. Podrá enviar más tarde."),
  ("Récupérer ces fichiers", "Remettre les fichiers cochés dans le projet, au même endroit.", "Put the ticked files back in the project, in the same place.", "Volver a poner los archivos marcados en el proyecto, en el mismo lugar."),
  ("Tout mettre sur cette branche", "Réunir vos fichiers avec la branche que GitHub affiche, puis les envoyer.", "Join your files with the branch GitHub shows, then push them.", "Unir sus archivos con la rama que muestra GitHub y luego enviarlos."),
+ ("GitHub", "Ouvrir la page du dépôt sur GitHub. Les boutons à droite agissent sur votre dépôt en ligne.", "Open the repository page on GitHub. The buttons to the right act on your online repository.", "Abrir la página del repositorio en GitHub. Los botones de la derecha actúan sobre su repositorio en línea."),
  ("Voir sur GitHub", "Ouvrir la page du dépôt dans votre navigateur.", "Open the repository's page in your browser.", "Abrir la página del repositorio en su navegador."),
  ("Créer un nouveau dépôt", "Créer un projet vide, sur votre ordinateur et, si vous voulez, sur GitHub.", "Create an empty project, on your computer and, if you want, on GitHub.", "Crear un proyecto vacío, en su ordenador y, si quiere, en GitHub."),
  ("Depuis mon ordinateur", "Ajouter un dossier qui est déjà sur votre ordinateur.", "Add a folder that is already on your computer.", "Añadir una carpeta que ya está en su ordenador."),

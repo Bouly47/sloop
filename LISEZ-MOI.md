@@ -6,7 +6,17 @@
 
 Une application simple pour enregistrer ses fichiers et les envoyer sur GitHub, sous Windows, Mac et Linux.
 
-Créé par **Nordily** (Alain Boily).
+Créé par **Nordily** (Alain Boily). En français, anglais et espagnol.
+
+## Ce que fait Sloop
+
+- Montre vos projets comme l'Explorateur Windows, avec l'état de chaque fichier.
+- Enregistre et envoie sur GitHub en un bouton ; récupère les changements faits en ligne.
+- Retrouve les fichiers disparus et vérifie que tout est bien sur le serveur.
+- Retient d'où viennent les fichiers ajoutés et signale une **nouvelle version** de l'original,
+  aussi dans le dossier commun et tous ses sous-dossiers ; « Mettre à jour » la copie dans le projet.
+- Enregistre une copie des fichiers cochés où vous voulez sur l'ordinateur.
+- Info-bulles partout, guide intégré (bouton « ? » ou touche **F1**) dans les trois langues.
 
 ## Installer
 
@@ -35,7 +45,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.14"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.22"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.
