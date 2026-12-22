@@ -10,11 +10,11 @@ Créé par **Nordily** (Alain Boily).
 
 ## Installer
 
-
+Il faut d'abord **Git** : https://git-scm.com
 
 Puis téléchargez, dans la page **Releases** de ce dépôt, le fichier de votre système :
 
-
+| Système | Fichier |
 |---|---|
 | Windows | `Sloop-Windows.exe` |
 | Mac récent (puce Apple) | `Sloop-Mac-Apple-Silicon.zip` |
@@ -35,7 +35,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.13"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.14"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.

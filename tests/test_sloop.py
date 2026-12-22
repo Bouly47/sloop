@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -178,6 +179,28 @@ class Depot(unittest.TestCase):
         o = g.api("tracked", {"repo": str(self.d)})["origins"]
         self.assertEqual(o["f.txt"], str((src / "f.txt").resolve()))
         self.assertEqual(o["dos"], str((src / "dos").resolve()))
+
+
+    def test_dossier_commun_plus_recent(self):
+        maison = Path(tempfile.mkdtemp())
+        ancien = os.environ.get("HOME")
+        os.environ["HOME"] = str(maison)
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", ancien) if ancien else os.environ.pop("HOME", None))
+        bureau = maison / "Desktop"
+        v1 = bureau / "Sloop" / "v1" / "sloop"
+        v1.mkdir(parents=True)
+        (v1 / "LISEZ-MOI.md").write_text("1")
+        vieux = time.time() - 100
+        os.utime(v1 / "LISEZ-MOI.md", (vieux, vieux))
+        g.importer(str(self.d), [str(v1 / "LISEZ-MOI.md")], False, False)
+        g._INDEX.clear()
+        v2 = bureau / "Sloop" / "v2" / "sloop"
+        v2.mkdir(parents=True)
+        (v2 / "LISEZ-MOI.md").write_text("2")
+        c = g.dossier_commun(str(self.d))
+        self.assertEqual(c, bureau / "Sloop")
+        g._INDEX.clear()
+        self.assertEqual(g.plus_recents(str(self.d)), {"LISEZ-MOI.md": str(v2 / "LISEZ-MOI.md")})
 
 
 if __name__ == "__main__":

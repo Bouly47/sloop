@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.13"
+VERSION = "1.3.14"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1188,6 +1188,101 @@ def mises_a_jour(repo, noter=True):
             continue
     if change and noter:
         ecrire_liens(repo, liens)
+    for rel, src in plus_recents(repo, liens).items():
+        res[rel] = src  # le plus récent du même nom, n'importe où dans le dossier commun
+    return res
+
+
+_INDEX = {}  # dossier commun -> (heure du balayage, {nom en minuscules: (chemin, mtime_ns)})
+_IGNORES = {".git", "node_modules", "__pycache__", "$recycle.bin", "appdata", ".venv", "venv"}
+
+
+def dossier_commun(repo, liens=None):
+    """Le dossier d'où viennent les fichiers ajoutés, remonté jusque sous le Bureau, Documents, etc.
+    Ex. : Bureau\\Sloop\\Sloop_projet_1.3.11\\sloop -> Bureau\\Sloop. None si on tomberait sur tout le disque."""
+    liens = liens or lire_liens(repo)
+    bases = []
+    for rel, info in liens["files"].items():
+        b = Path(info.get("src") or "")
+        for _ in Path(rel).parts:
+            b = b.parent
+        if str(b) not in ("", "."):
+            bases.append(str(b))
+    bases += [str(Path(s).parent) for s in liens["dirs"].values()]
+    if not bases:
+        return None
+    try:
+        c = Path(os.path.commonpath(bases))
+    except ValueError:
+        return None  # sur plusieurs disques : pas de dossier commun
+    maison = Path.home()
+    arrets = {maison, Path(c.anchor)}
+    for b in [maison] + ([Path(os.environ["OneDrive"])] if os.environ.get("OneDrive") else []):
+        for n in ("Desktop", "Bureau", "Documents", "Downloads", "Téléchargements", "Pictures", "Images"):
+            arrets.add(b / n)
+    while c.parent != c and c.parent not in arrets and c not in arrets:
+        c = c.parent
+    if c == maison or c == Path(c.anchor) or not c.is_dir():
+        return None
+    return c
+
+
+def index_dossier(dossier, repo):
+    """Le fichier le plus récent de chaque nom dans le dossier et tous ses sous-dossiers (gardé 30 s)."""
+    cle = str(dossier)
+    vu = _INDEX.get(cle)
+    if vu and time.time() - vu[0] < 30:
+        return vu[1]
+    projet, res, n = Path(repo).resolve(), {}, 0
+    pile = [str(dossier)]
+    while pile and n < 50000:
+        d = pile.pop()
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    try:
+                        if e.is_symlink():
+                            continue
+                        if e.is_dir():
+                            if e.name.lower() not in _IGNORES and not e.name.startswith(".") and Path(e.path).resolve() != projet:
+                                pile.append(e.path)
+                        elif e.is_file():
+                            n += 1
+                            m = e.stat().st_mtime_ns
+                            k = e.name.lower()
+                            if k not in res or m > res[k][1]:
+                                res[k] = (e.path, m)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    _INDEX[cle] = (time.time(), res)
+    return res
+
+
+def plus_recents(repo, liens=None):
+    """{chemin dans le projet: fichier plus récent du même nom} trouvés dans le dossier commun."""
+    c = dossier_commun(repo, liens)
+    if not c:
+        return {}
+    idx, res = index_dossier(c, repo), {}
+    for rel in set(suivis(repo)) | set((liens or lire_liens(repo))["files"]):
+        cible = Path(repo, rel)
+        trouve = idx.get(cible.name.lower())
+        if not trouve:
+            continue
+        try:
+            st = os.stat(cible)
+        except OSError:
+            continue
+        if cible.is_symlink() or trouve[1] <= st.st_mtime_ns:
+            continue
+        try:
+            if filecmp.cmp(trouve[0], cible, shallow=False):
+                continue
+        except OSError:
+            continue
+        res[rel] = trouve[0]
     return res
 
 
@@ -1461,7 +1556,10 @@ def api(action, d):
     if action == "tracked":
         liens = lire_liens(repo)
         origines = {**liens["dirs"], **{r: i.get("src") for r, i in liens["files"].items()}}
-        return {"tracked": details_suivis(repo), "updates": sorted(mises_a_jour(repo)), "origins": origines}
+        maj = mises_a_jour(repo)
+        commun = dossier_commun(repo, liens)
+        return {"tracked": details_suivis(repo), "updates": sorted(maj), "found": maj, "origins": origines,
+                "watch": str(commun) if commun else ""}
     if action == "update":
         return mettre_a_jour(repo, d.get("paths") or [], d.get("overwrite"))
     if action == "export":
@@ -1735,7 +1833,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <script>
 const TOKEN="__TOKEN__",$=i=>document.getElementById(i);
 let S=null,repo=null,sel=new Set(),known=new Set(),cur=null,tab=3,busy=0,T=[];
-let U=new Set(),O={};
+let U=new Set(),O={},F={};
 const TAGS={nouveau:"Nouveau",modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",conflit:"Conflit"};
 const base=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -1877,7 +1975,7 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
     rows=l.slice(0,2000);x.more=l.length-rows.length;x.visible=l;list.className="xlist"+(big?" big":"");
     const head=el("div","xhead");head.append(el("span"),el("span"),...[["name","Nom"],...(o.state?[["state","État"]]:[]),...(o.origin?[["origin","Origine"]]:[]),["mtime","Modifié le"],["type","Type"],["size","Taille"]].map(([k,t])=>{const b=el("button","",t+(k===key?asc?" ↑":" ↓":""));b.type="button";b.onclick=()=>{asc=k===key?!asc:true;key=k;rowsDraw()};return b}));
     list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=(e.path||e.name)+(e.origin?"\nVient de : "+e.origin:"");const n=el("span","n",e.label||e.name);
-      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour ».";u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state==="Nouvelle version"?"maj":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
+      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour »."+(F[e.path]?"\n"+F[e.path]:"");u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state==="Nouvelle version"?"maj":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
       r.append(el("span","m",e.mtime?DATE.format(e.mtime*1000):""),el("span","m",type(e)),el("span","m r",size(e.size)));return r}),...(rows.length?[]:[el("p","empty",s?"Aucun résultat.":o.empty&&!x.data.path?o.empty:"Ce dossier est vide.")]));paint()}
   function paint(){for(const r of list.querySelectorAll(".xrow")){const i=+r.dataset.i;r.setAttribute("aria-selected",x.sel.has(rows[i].path));r.classList.toggle("cur",i===cur)}
     if(cur>=0&&rows[cur])list.setAttribute("aria-activedescendant",id+"-"+cur);else list.removeAttribute("aria-activedescendant");
@@ -1920,7 +2018,7 @@ const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
 function tcount(){if(!$("untrack"))return;{const u=$("upd"),ks=[...PX.sel.keys()],k=ks.length?[...U].filter(p=>ks.some(c=>p===c||p.startsWith(c+"/"))).length:U.size;u.hidden=!U.size;u.textContent="Mettre à jour"+(k?" ("+k+")":"");u.disabled=!k||!!busy}const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
-async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
+async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};F=rr.found||{};tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
 $("vno").onclick=()=>$("view").close();
 $("ren").onclick=()=>{const e=[...PX.sel.values()][0];dialog(e.dir?"Renommer le dossier":"Renommer le fichier","Renommer",[["to","Nouveau nom",e.path,""]],async d=>{await act("rename",{path:e.path,to:d.to},"C'est renommé. Enregistrez ce changement dans l'onglet « Changements ».");PX.sel.clear()})};
 function choose(l,opts){const c=$("choice");c.querySelector("h3").textContent=l.length>1?"Supprimer "+l.length+" fichiers":"Supprimer 1 fichier";
@@ -3146,7 +3244,7 @@ GUIDE = {
    ("Chemin", "Où vous êtes. Cliquez dans le vide pour taper un chemin."),
    ("Rechercher dans…", "Trouve un fichier par son nom, dans tous les sous-dossiers."),
    ("Tout sélectionner", "Coche tous les fichiers affichés."),
-   ("Mettre à jour", "Apparaît quand un fichier ajouté a changé là d'où il vient (deux flèches bleues à côté de son nom). Copie la nouvelle version dans le projet ; il reste à l'enregistrer dans « Changements »."),
+   ("Mettre à jour", "Apparaît quand un fichier ajouté a changé là d'où il vient (deux flèches bleues à côté de son nom). Copie la nouvelle version dans le projet ; il reste à l'enregistrer dans « Changements ». Sloop cherche aussi, dans le dossier commun d'où viennent vos fichiers (par exemple Bureau\\Sloop) et tous ses sous-dossiers, un fichier du même nom plus récent."),
    ("Renommer", "Renomme le fichier ou le dossier coché (un seul à la fois)."),
    ("Supprimer", "Retire les éléments cochés (voir ci-dessous)."),
    ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
@@ -3255,7 +3353,7 @@ GUIDE = {
    ("Path", "Where you are. Click in the empty space to type a path."),
    ("Search in…", "Finds a file by name, in every subfolder."),
    ("Select all", "Ticks every file shown."),
-   ("Update", "Shows up when an added file changed where it came from (two blue arrows next to its name). Copies the new version into the project; you then save it in “Changes”."),
+   ("Update", "Shows up when an added file changed where it came from (two blue arrows next to its name). Copies the new version into the project; you then save it in “Changes”. Sloop also looks, in the common folder your files come from (for example Desktop\\Sloop) and all its subfolders, for a newer file with the same name."),
    ("Rename", "Renames the ticked file or folder (one at a time)."),
    ("Delete", "Removes the ticked items (see below)."),
    ("Icons / Details", "Large icons, or a list with status, date, type and size."),
@@ -3365,7 +3463,7 @@ GUIDE = {
    ("Ruta", "Dónde está. Haga clic en el espacio vacío para escribir una ruta."),
    ("Buscar en…", "Busca un archivo por su nombre, en todas las subcarpetas."),
    ("Seleccionar todo", "Marca todos los archivos mostrados."),
-   ("Poner al día", "Aparece cuando un archivo añadido cambió en su lugar de origen (dos flechas azules junto a su nombre). Copia la nueva versión al proyecto; luego hay que guardarla en «Cambios»."),
+   ("Poner al día", "Aparece cuando un archivo añadido cambió en su lugar de origen (dos flechas azules junto a su nombre). Copia la nueva versión al proyecto; luego hay que guardarla en «Cambios». Sloop busca también, en la carpeta común de donde vienen sus archivos (por ejemplo Escritorio\\Sloop) y todas sus subcarpetas, un archivo del mismo nombre más reciente."),
    ("Renombrar", "Cambia el nombre del archivo o carpeta marcado (uno a la vez)."),
    ("Eliminar", "Quita los elementos marcados (ver abajo)."),
    ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
