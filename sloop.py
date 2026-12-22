@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.12"
+VERSION = "1.3.13"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1630,7 +1630,7 @@ option{background:var(--panel);color:var(--ink)}
 .xlist{overflow:auto;min-height:0;user-select:none;position:relative;outline-offset:-2px}
 .xhead,.xrow{display:grid;grid-template-columns:22px 22px minmax(140px,1fr) 150px 130px 80px;gap:8px;align-items:center;padding:0 12px}
 .xp.st .xhead,.xp.st .xrow{grid-template-columns:22px 22px minmax(140px,1fr) 80px 150px 130px 80px}
-.xp.st.or .xhead,.xp.st.or .xrow{grid-template-columns:22px 22px minmax(140px,1fr) 80px minmax(110px,.8fr) 140px 120px 70px}.xrow .o{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+.xp.st.or .xhead,.xp.st.or .xrow{grid-template-columns:22px 22px minmax(140px,1fr) 118px minmax(110px,.8fr) 140px 120px 70px}.xrow .o{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .xhead{position:sticky;top:0;z-index:1;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px}
 .xhead button{border:0;border-radius:0;background:none;text-align:left;padding:7px 0;color:var(--mute);white-space:nowrap}.xhead button:hover{color:var(--ink)}
 .xrow{min-height:36px;cursor:default;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}.xrow:hover{background:var(--bg)}.xrow[aria-selected=true]{background:var(--sel)}
@@ -1677,7 +1677,8 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .row{display:flex;gap:8px}.row button{flex:none}.end{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 @media(max-width:760px){body{display:block;height:auto}.bar{grid-template-columns:minmax(0,1fr) auto;height:auto;padding:12px 16px}.bar .title{grid-column:1/-1}.bar #rbtn{max-width:none;flex:1}.bar #sync{grid-column:1/-1}.bar .right{grid-column:1/-1;justify-content:flex-start}.xnav button{align-self:center}#history div{display:block}#home{padding:22px 14px}.repo .go{grid-template-columns:30px minmax(0,1fr)}.repo .info{grid-column:2;text-align:left}.work{grid-template-columns:minmax(0,1fr)}.box{max-height:45vh}.commit{flex-direction:column;align-items:stretch}}
 @media(prefers-reduced-motion:no-preference){button,select,.xrow{transition:background-color .12s,border-color .12s,color .12s}}
-#sync{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 4v4.6h-4.6'/%3E%3Cpath d='M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20v-4.6h4.6'/%3E%3C/svg%3E")}.upd{display:inline-block;flex:none;width:15px;height:15px;margin-right:6px;vertical-align:-2px;background:#1f6feb;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat}
+#sync{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 4v4.6h-4.6'/%3E%3Cpath d='M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20v-4.6h4.6'/%3E%3C/svg%3E")}.xrow .m.maj{color:#1f6feb;font-weight:600}
+.upd{display:inline-block;flex:none;width:15px;height:15px;margin-right:6px;vertical-align:-2px;background:#1f6feb;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat}
 #upd{color:#1f6feb;border-color:#1f6feb;font-weight:600}#upd::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat}
 #save{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v10M7.5 8.5 12 13l4.5-4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4'/%3E%3C/svg%3E")}
 #lost{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}
@@ -1876,7 +1877,7 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
     rows=l.slice(0,2000);x.more=l.length-rows.length;x.visible=l;list.className="xlist"+(big?" big":"");
     const head=el("div","xhead");head.append(el("span"),el("span"),...[["name","Nom"],...(o.state?[["state","État"]]:[]),...(o.origin?[["origin","Origine"]]:[]),["mtime","Modifié le"],["type","Type"],["size","Taille"]].map(([k,t])=>{const b=el("button","",t+(k===key?asc?" ↑":" ↓":""));b.type="button";b.onclick=()=>{asc=k===key?!asc:true;key=k;rowsDraw()};return b}));
     list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=(e.path||e.name)+(e.origin?"\nVient de : "+e.origin:"");const n=el("span","n",e.label||e.name);
-      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour ».";u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
+      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour ».";u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state==="Nouvelle version"?"maj":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
       r.append(el("span","m",e.mtime?DATE.format(e.mtime*1000):""),el("span","m",type(e)),el("span","m r",size(e.size)));return r}),...(rows.length?[]:[el("p","empty",s?"Aucun résultat.":o.empty&&!x.data.path?o.empty:"Ce dossier est vide.")]));paint()}
   function paint(){for(const r of list.querySelectorAll(".xrow")){const i=+r.dataset.i;r.setAttribute("aria-selected",x.sel.has(rows[i].path));r.classList.toggle("cur",i===cur)}
     if(cur>=0&&rows[cur])list.setAttribute("aria-activedescendant",id+"-"+cur);else list.removeAttribute("aria-activedescendant");
@@ -1912,8 +1913,8 @@ const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans
   load:async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/")))path=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"";
     const st=new Map(S.files.map(f=>[f.path,PSTATE[f.state]])),pre=path?path+"/":"",m=new Map(),tops=new Set();
     for(const f of T){const top=f.path.indexOf("/");if(top>0)tops.add(f.path.slice(0,top));if(!f.path.startsWith(pre))continue;const rest=f.path.slice(pre.length),i=rest.indexOf("/"),s=st.get(f.path);
-      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||"À jour",upd:U.has(f.path),origin:O[f.path]||""});if(q)continue}
-      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour",origin:O[p]||""};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d)d.upd=true}}
+      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||(U.has(f.path)?"Nouvelle version":"À jour"),upd:U.has(f.path),origin:O[f.path]||""});if(q)continue}
+      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour",origin:O[p]||""};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;if(d.upd&&d.state==="À jour")d.state="Nouvelle version";m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d){d.upd=true;if(d.state==="À jour")d.state="Nouvelle version"}}}
     const parts=path?path.split("/"):[];
     return{path,parent:path?parts.slice(0,-1).join("/"):null,entries:[...m.values()],crumbs:[{name:base(repo),path:""},...parts.map((n,i)=>({name:n,path:parts.slice(0,i+1).join("/")}))],
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
@@ -2554,6 +2555,7 @@ Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :
 Aucune mise à jour pour ce choix.⇒No update for this selection.
 Origine⇒Origin
 \nVient de : ⇒\nComes from: 
+Nouvelle version⇒New version
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3041,6 +3043,7 @@ Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :
 Aucune mise à jour pour ce choix.⇒No hay novedades para esta selección.
 Origine⇒Origen
 \nVient de : ⇒\nViene de: 
+Nouvelle version⇒Nueva versión
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3149,7 +3152,7 @@ GUIDE = {
    ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
    ("Origine", "Dans la vue Détails : d'où vient un fichier ou un dossier ajouté. En gardant la souris sur un fichier, l'info-bulle affiche aussi « Vient de : » et le chemin complet."),
    ("Vider la sélection", "Décoche tout.")],
-  "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé ou Conflit.",
+  "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé, Conflit, ou Nouvelle version (l'original a changé : voir « Mettre à jour »).",
   ["**Retirer du dépôt seulement** : le fichier n'est plus suivi par Git, mais il reste sur votre ordinateur.",
    "**Supprimer du dépôt et de l'ordinateur** : le fichier va dans la **corbeille de l'application**.",
    "Dans les deux cas, l'ancienne version reste dans l'historique."]]),
@@ -3258,7 +3261,7 @@ GUIDE = {
    ("Icons / Details", "Large icons, or a list with status, date, type and size."),
    ("Origin", "In Details view: where an added file or folder comes from. Hovering over a file also shows “Comes from:” and the full path."),
    ("Clear selection", "Unticks everything.")],
-  "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed or Conflict.",
+  "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed, Conflict, or New version (the original changed: see “Update”).",
   ["**Remove from the repository only**: Git stops tracking the file, but it stays on your computer.",
    "**Delete from the repository and the computer**: the file goes to the **app's own trash**.",
    "Either way, the old version stays in the history."]]),
@@ -3368,7 +3371,7 @@ GUIDE = {
    ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
    ("Origen", "En la vista Detalles: de dónde viene un archivo o una carpeta añadidos. Al pasar el ratón sobre un archivo, la información muestra también «Viene de:» y la ruta completa."),
    ("Vaciar la selección", "Desmarca todo.")],
-  "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado o Conflicto.",
+  "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado, Conflicto, o Nueva versión (el original cambió: vea «Poner al día»).",
   ["**Solo quitar del repositorio**: Git deja de seguir el archivo, pero sigue en su ordenador.",
    "**Eliminar del repositorio y del ordenador**: el archivo va a la **papelera propia de la aplicación**.",
    "En ambos casos, la versión anterior queda en el historial."]]),
