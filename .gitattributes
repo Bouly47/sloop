@@ -1,6 +1,0 @@
-* text=auto
-*.py text eol=lf
-*.yml text eol=lf
-*.ico binary
-*.icns binary
-*.png binary
