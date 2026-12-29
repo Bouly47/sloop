@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -2481,9 +2481,56 @@ def analyser_changements(chemin, morceaux):
     return res
 
 
+def _numeros(morceaux, par=None):
+    """Les numéros des lignes changées (dans le fichier tel qu'il est maintenant), groupés : [[début, fin], …]."""
+    vus = set()
+    for k, morceau in enumerate(morceaux):
+        if par is not None and k not in par:
+            continue
+        l = morceau.rstrip("\n").split("\n")
+        m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)", l[0])
+        if not m:
+            continue
+        n = int(m.group(1))
+        for i, x in enumerate(l[1:]):
+            pris = par is None or i in par[k]
+            if x.startswith("+"):
+                if pris:
+                    vus.add(n)
+                n += 1
+            elif x.startswith("-"):
+                if pris:
+                    vus.add(max(n, 1))
+            elif x.startswith(" ") or x == "":
+                n += 1
+    res = []
+    for v in sorted(vus):
+        if res and v <= res[-1][1] + 1:
+            res[-1][1] = max(res[-1][1], v)
+        else:
+            res.append([v, v])
+    return res
+
+
 def _quoi(repo, d, lignes):
     p, etat = d["path"], d["state"]
-    if d.get("binary") or not _sorte(p):
+    if d.get("binary"):
+        return []
+    if not _sorte(p):
+        if etat in ("modifie", "conflit", "renomme") and a_commit(repo):
+            try:
+                _, m = _morceaux(repo, p)
+                choix = (lignes or {}).get(p) if isinstance(lignes, dict) else None
+                if isinstance(choix, list):
+                    par = {}
+                    for x in choix:
+                        if isinstance(x, list) and len(x) == 2 and all(isinstance(v, int) and v >= 0 for v in x) and x[0] < len(m):
+                            par.setdefault(x[0], set()).add(x[1])
+                    d["at"] = _numeros(m, par)
+                else:
+                    d["at"] = _numeros(m)
+            except (OSError, Erreur):
+                pass
         return []
     try:
         if etat == "nouveau":
@@ -2499,7 +2546,10 @@ def _quoi(repo, d, lignes):
                 for x in choix:
                     if isinstance(x, list) and len(x) == 2 and all(isinstance(v, int) and v >= 0 for v in x) and x[0] < len(m):
                         par.setdefault(x[0], set()).add(x[1])
+                d["at"] = _numeros(m, par)
                 m = [k for k in (_garder_lignes(m[h], par[h]) for h in sorted(par)) if k]
+            else:
+                d["at"] = _numeros(m)
             return analyser_changements(p, m[:400])
     except (OSError, Erreur, re.error):
         pass
@@ -4321,12 +4371,13 @@ function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"
   for(const f of list)cnt[f.state]=(cnt[f.state]||0)+1;
   const head=Object.keys(V).filter(k=>cnt[k]).map((k,i)=>{const v=V[k].trim();return (i?v.toLowerCase():v)+" "+pl(cnt[k]," fichier"," fichiers")}).join(", ");
   const kb=n=>n<1024?pl(n," octet"," octets"):n<1048576?Math.round(n/1024)+" Ko":(n/1048576).toFixed(1).replace(".",",")+" Mo";
-  const lines=list.map(f=>{const parts=f.path.split("/"),name=parts.pop(),dir=parts.join("/"),ty=(t=>t.charAt(0).toLowerCase()+t.slice(1))(type({name})),det=[ty];
+  const lines=list.map(f=>{const parts=f.path.split("/"),name=parts.pop(),dir=parts.join("/"),ty=(t=>/^(Python|JavaScript|TypeScript|PHP|PowerShell|Shell|Windows|JSON|YAML|Excel|Word|Markdown|PDF|CSS|HTML)\b/.test(t)?t:t.charAt(0).toLowerCase()+t.slice(1))(type({name})),det=[ty];
     if(f.state==="renomme"){const o=(f.old||"").split("/").pop();return "- "+"Renomme "+o+" en "+name+(dir?" "+"dans le dossier"+" "+dir:"")+"."}
     if(f.state==="nouveau"){if(f.lines!=null&&!f.binary)det.push(pl(f.lines," ligne"," lignes"));else if(f.size!=null)det.push(kb(f.size))}
+    const at=f.at&&f.at.length?(()=>{const n=f.at.reduce((s,r)=>s+r[1]-r[0]+1,0),v=f.at.slice(0,6).map(r=>r[0]===r[1]?String(r[0]):"%d à %d".replace("%d",r[0]).replace("%d",r[1])),t=v.length>1?v.slice(0,-1).join(", ")+" "+"et"+" "+v[v.length-1]:v[0];return" ("+(n>1?"lignes %s":"ligne %s").replace("%s",t+(f.at.length>6?", …":""))+")"})():"";
     let extra="";if((f.state==="modifie"||f.state==="conflit")&&f.added!=null){const a=[],c=Math.min(f.added,f.removed),ad=f.added-c,rm=f.removed-c;if(c)a.push(pl(c," ligne modifiée"," lignes modifiées"));if(ad)a.push(pl(ad," ligne ajoutée"," lignes ajoutées"));if(rm)a.push(pl(rm," ligne enlevée"," lignes enlevées"));if(a.length)extra=" : "+(a.length>1?a.slice(0,-1).join(", ")+" "+"et"+" "+a[a.length-1]:a[0])}
     else if(f.state==="modifie"&&f.binary)extra=" : "+"nouvelle version du fichier";
-    return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+"."+quoiTxt(f.what)});
+    return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+(extra?at:"")+"."+quoiTxt(f.what)});
   return head+"\n\n"+lines.join("\n")}
 const QW={"table":[["table %s ajoutée","table %s modifiée","table %s enlevée"],["tables %s ajoutées","tables %s modifiées","tables %s enlevées"]],"fonction": [["fonction %s ajoutée", "fonction %s modifiée", "fonction %s enlevée"], ["fonctions %s ajoutées", "fonctions %s modifiées", "fonctions %s enlevées"]], "classe": [["classe %s ajoutée", "classe %s modifiée", "classe %s enlevée"], ["classes %s ajoutées", "classes %s modifiées", "classes %s enlevées"]], "style": [["style %s ajouté", "style %s modifié", "style %s enlevé"], ["styles %s ajoutés", "styles %s modifiés", "styles %s enlevés"]], "id": [["élément %s ajouté", "élément %s modifié", "élément %s enlevé"], ["éléments %s ajoutés", "éléments %s modifiés", "éléments %s enlevés"]], "variable": [["variable %s ajoutée", "variable %s modifiée", "variable %s enlevée"], ["variables %s ajoutées", "variables %s modifiées", "variables %s enlevées"]], "import": [["import %s ajouté", "import %s modifié", "import %s enlevé"], ["imports %s ajoutés", "imports %s modifiés", "imports %s enlevés"]], "cle": [["réglage %s ajouté", "réglage %s modifié", "réglage %s enlevé"], ["réglages %s ajoutés", "réglages %s modifiés", "réglages %s enlevés"]], "titre": [["titre %s ajouté", "titre %s modifié", "titre %s enlevé"], ["titres %s ajoutés", "titres %s modifiés", "titres %s enlevés"]], "cls": [["classe CSS %s ajoutée", "classe CSS %s modifiée", "classe CSS %s enlevée"], ["classes CSS %s ajoutées", "classes CSS %s modifiées", "classes CSS %s enlevées"]]},QN=[["%d commentaire ajouté", "%d commentaire modifié", "%d commentaire enlevé"], ["%d commentaires ajoutés", "%d commentaires modifiés", "%d commentaires enlevés"]];
 function quoiTxt(w){if(!w||!w.length)return"";const g=new Map(),out=[];for(const x of w){const k=x.k+":"+x.a;if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
@@ -5408,6 +5459,9 @@ tables %s enlevées⇒tables %s removed
 Afficher le guide « Pour commencer »⇒Show the “Getting started” guide
 Masquer le guide « Pour commencer »⇒Hide the “Getting started” guide
 Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒The “Getting started” guide is shown. You can hide it with “Hide this guide”.
+%d à %d⇒%d to %d
+ligne %s⇒line %s
+lignes %s⇒lines %s
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -6440,6 +6494,9 @@ tables %s enlevées⇒tablas %s eliminadas
 Afficher le guide « Pour commencer »⇒Mostrar la guía «Para empezar»
 Masquer le guide « Pour commencer »⇒Ocultar la guía «Para empezar»
 Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒La guía «Para empezar» se muestra. Puede ocultarla con «Ocultar esta guía».
+%d à %d⇒%d a %d
+ligne %s⇒línea %s
+lignes %s⇒líneas %s
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -6644,7 +6701,7 @@ GUIDE = {
    ("Annuler ce changement", "Dans « Historique », à côté de chaque enregistrement : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub. L'historique reste intact."),
    ("Chercher dans l'historique", "La case en haut de « Historique » trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."),
    ("Régler ce conflit", "Dans « Changements », un fichier en conflit montre le bouton « Régler ce conflit… ». La fenêtre affiche votre version et la version reçue : « Garder ma version », « Garder la version reçue », « Garder les deux », ou « J'ai corrigé le fichier moi-même »."),
-   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
+   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées et leurs numéros, groupés comme « lignes 1 à 8, 12 »), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
    ("Choisir les lignes", "Dans « Changements », cliquez sur un fichier modifié : chaque ligne montre son numéro, et chaque ligne ajoutée ou enlevée a une case. Le numéro apparaît aussi quand vous ouvrez un fichier dans « Fichiers du projet » et dans « Comparer deux versions ». Décochez celles à garder pour plus tard ; « Toutes les lignes » coche ou décoche tout. Le message proposé compte seulement les lignes cochées, et les autres restent dans « Changements » après l'enregistrement.")],
   "Si un mot de passe est déjà parti sur GitHub, changez-le tout de suite : le retirer ensuite ne suffit pas, car d'autres ont pu le copier."]),
 ]),
@@ -6799,7 +6856,7 @@ GUIDE = {
    ("Undo this change", "In “History”, next to each save: creates a new save that reverses this change, even if it is already on GitHub. The history stays intact."),
    ("Search the history", "The box at the top of “History” finds saves by their message, their author or a file name."),
    ("Resolve this conflict", "In “Changes”, a file in conflict shows the “Resolve this conflict…” button. The window shows your version and the incoming version: “Keep my version”, “Keep the incoming version”, “Keep both”, or “I fixed the file myself”."),
-   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Click “Use this message” to keep it, or write your own."),
+   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed and their numbers, grouped as “lines 1 to 8, 12”), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Click “Use this message” to keep it, or write your own."),
    ("Choose the lines", "In “Changes”, click a changed file: each line shows its number, and each added or removed line has a box. The number also appears when you open a file in “Project files” and in “Compare two versions”. Untick the ones to keep for later; “All lines” ticks or unticks everything. The suggested message counts only the ticked lines, and the others stay in “Changes” after saving.")],
   "If a password has already gone to GitHub, change it right away: removing it afterwards is not enough, because others may have copied it."]),
 ]),
@@ -6955,7 +7012,7 @@ GUIDE = {
    ("Deshacer este cambio", "En «Historial», junto a cada guardado: crea un nuevo guardado que deshace este cambio, aunque ya esté en GitHub. El historial queda intacto."),
    ("Buscar en el historial", "La casilla de arriba de «Historial» encuentra los guardados por su mensaje, su autor o el nombre de un archivo."),
    ("Resolver este conflicto", "En «Cambios», un archivo en conflicto muestra el botón «Resolver este conflicto…». La ventana muestra su versión y la versión recibida: «Conservar mi versión», «Conservar la versión recibida», «Conservar las dos», o «Corregí el archivo yo mismo»."),
-   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
+   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas y sus números, agrupados como «líneas 1 a 8, 12»), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
    ("Elegir las líneas", "En «Cambios», pulse un archivo modificado: cada línea muestra su número, y cada línea añadida o quitada tiene una casilla. El número también aparece al abrir un archivo en «Archivos del proyecto» y en «Comparar dos versiones». Desmarque las que quiera dejar para más tarde; «Todas las líneas» marca o desmarca todo. El mensaje propuesto cuenta solo las líneas marcadas, y las demás se quedan en «Cambios» después de guardar.")],
   "Si una contraseña ya se fue a GitHub, cámbiela enseguida: quitarla después no basta, porque otros pueden haberla copiado."]),
 ]),

@@ -716,5 +716,11 @@ class Depot(unittest.TestCase):
         self.assertEqual(m(("L.md", ["@@ -1 +1 @@\n-## Installer\n+## Installer sur Windows\n"])), [("titre", 3, "Installer", "Installer sur Windows")])
         self.assertEqual(m(("photo.png", ["@@ -1 +1 @@\n-a\n+b\n"])), [])
 
+    def test_v16_numeros_des_lignes(self):
+        h = ["@@ -1,10 +1,10 @@\n a\n-b\n+B\n-c\n+C\n d\n-e\n+E\n f\n g\n h\n+i\n"]
+        self.assertEqual(g._numeros(h), [[2, 3], [5, 5], [9, 9]])
+        self.assertEqual(g._numeros(h, {0: {2, 4}}), [[2, 3]])
+        self.assertEqual(g._numeros(["@@ -5,3 +5,1 @@\n x\n-y\n-z\n"]), [[6, 6]])
+
 if __name__ == "__main__":
     unittest.main()
