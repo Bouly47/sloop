@@ -645,5 +645,42 @@ class Depot(unittest.TestCase):
         self.assertEqual((r["p.txt"]["added"], r["p.txt"]["removed"]), (2, 1))
         self.assertEqual((r["dossier/neuf.txt"]["state"], r["dossier/neuf.txt"]["lines"]), ("nouveau", 3))
 
+    def test_v15_enregistrer_ligne_par_ligne(self):
+        self.enr("p.txt", "".join("ligne %d\n" % i for i in range(1, 11)), "Base")
+        t = "".join("ligne %d\n" % i for i in range(1, 11)).replace("ligne 2\n", "DEUX\n").replace("ligne 3\n", "TROIS\n")
+        self.ecrire("p.txt", t + "fin\n")
+        h = self.a("hunks", path="p.txt")["hunks"]
+        choix = [[k, i] for k, m in enumerate(h) for i, l in enumerate(m.rstrip("\n").split("\n")[1:])
+                 if l.rstrip("\r") in ("-ligne 2", "+DEUX", "+fin")]
+        self.assertEqual(len(choix), 3)
+        self.a("commitparts", path="p.txt", lines=choix, message="Deux et fin")
+        enr = git(self.d, "show", "HEAD:p.txt").replace("\r\n", "\n")
+        self.assertIn("DEUX\n", enr)
+        self.assertIn("ligne 3\n", enr)
+        self.assertNotIn("TROIS", enr)
+        self.assertTrue(enr.endswith("fin\n"))
+        self.assertIn("TROIS", (self.d / "p.txt").read_text())
+        with self.assertRaises(g.Erreur):
+            self.a("commitparts", path="p.txt", lines=[], message="rien")
+
+    def test_v15_changements_ligne_par_ligne(self):
+        base = "".join("ligne %d\n" % i for i in range(1, 11))
+        self.enr("p.txt", base, "Base")
+        self.ecrire("p.txt", base.replace("ligne 2\n", "DEUX\n").replace("ligne 9\n", "NEUF\n"))
+        self.ecrire("neuf.txt", "bonjour\n")
+        h = self.a("hunks", path="p.txt")["hunks"]
+        choix = [[k, i] for k, m in enumerate(h) for i, l in enumerate(m.rstrip("\n").split("\n")[1:])
+                 if l.rstrip("\r") in ("-ligne 2", "+DEUX")]
+        self.a("commit", paths=["p.txt", "neuf.txt"], message="En partie", lines={"p.txt": choix})
+        enr = git(self.d, "show", "HEAD:p.txt").replace("\r\n", "\n")
+        self.assertIn("DEUX", enr)
+        self.assertNotIn("NEUF", enr)
+        self.assertIn("neuf.txt", git(self.d, "ls-files"))
+        etat = {f["path"]: f["state"] for f in self.a("state")["state"]["files"]}
+        self.assertEqual(etat, {"p.txt": "modifie"})
+        self.assertIn("NEUF", (self.d / "p.txt").read_text())
+        self.a("commit", paths=["p.txt"], message="Le reste", lines={})
+        self.assertIn("NEUF", git(self.d, "show", "HEAD:p.txt"))
+
 if __name__ == "__main__":
     unittest.main()
