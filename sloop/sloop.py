@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3586,7 +3586,7 @@ option{background:var(--panel);color:var(--ink)}
 @media(max-width:1240px){#rico{display:none}.bar #sync{padding:0 14px}.title{gap:12px}.bar{gap:12px}}
 @media(max-width:1010px){.brand{width:42px}.brand .wm{display:none}}
 .i::before{content:"";display:inline-block;width:16px;height:16px;margin-right:7px;vertical-align:-3px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
-#busy{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;padding:10px 18px;border-radius:999px;background:#0a2a5c;color:#fff;font-weight:600;box-shadow:0 8px 24px rgba(10,42,92,.3)}#busy[hidden]{display:none}#busys{font-weight:400;opacity:.8}
+#busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:flex;align-items:center;gap:12px;padding:14px 24px;border-radius:999px;font-size:15px;background:#0a2a5c;color:#fff;font-weight:600;box-shadow:0 8px 24px rgba(10,42,92,.3)}#busy[hidden]{display:none}#busys{font-weight:400;opacity:.8}
 .bspin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#ffcb3d;animation:bsp .8s linear infinite}@keyframes bsp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.bspin{animation-duration:2.4s}}
 #msg{margin:12px 20px 0;padding:10px 14px;border-radius:4px;white-space:pre-wrap;overflow:auto;max-height:180px;flex:none;display:flex;gap:12px;justify-content:space-between;overflow-wrap:anywhere}
 #msg.ok{background:var(--addbg);color:var(--add)}#msg.err{background:var(--delbg);color:var(--del)}#msg.info{background:var(--warnbg);color:var(--warn)}
@@ -6502,7 +6502,7 @@ GUIDE = {
    "Sloop s'ouvre dans votre navigateur, mais il travaille seulement sur votre ordinateur. Personne d'autre ne peut y accéder.",
    "Fermer l'onglet du navigateur arrête Sloop.",
    "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : menu **Plus** › « Afficher le guide « Pour commencer » », ou la case en bas de cette aide.",
-   "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue en bas de l'écran dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps."]]),
+   "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue au milieu de la fenêtre dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps."]]),
  ("Les mots à connaître", [[
   ("Dépôt", "Un dossier de projet suivi par Git, par exemple « Site-du-chalet »."),
   ("Enregistrer", "Garder une version de vos fichiers sur votre ordinateur, avec un message qui dit ce que vous avez changé."),
@@ -6657,7 +6657,7 @@ GUIDE = {
    "Sloop opens in your browser, but it only works on your computer. Nobody else can reach it.",
    "Closing the browser tab stops Sloop.",
    "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: **More** menu › “Show the “Getting started” guide”, or the box at the bottom of this help.",
-   "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble at the bottom of the screen says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile."]]),
+   "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble in the middle of the window says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile."]]),
  ("Words to know", [[
   ("Repository", "A project folder tracked by Git, for example “Cabin-website”."),
   ("Save", "Keep a version of your files on your computer, with a message saying what you changed."),
@@ -6813,7 +6813,7 @@ GUIDE = {
    "Sloop se abre en su navegador, pero solo funciona en su ordenador. Nadie más puede acceder.",
    "Cerrar la pestaña del navegador detiene Sloop.",
    "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: menú **Más** › «Mostrar la guía «Para empezar»», o la casilla al pie de esta ayuda.",
-   "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul abajo de la pantalla indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto."]]),
+   "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul en el centro de la ventana indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto."]]),
  ("Palabras clave", [[
   ("Repositorio", "Una carpeta de proyecto seguida por Git, por ejemplo «Web-de-la-cabaña»."),
   ("Guardar", "Conservar una versión de sus archivos en su ordenador, con un mensaje que dice qué cambió."),
