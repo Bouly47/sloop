@@ -49,7 +49,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.32"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.33"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.

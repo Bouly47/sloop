@@ -309,5 +309,44 @@ class Depot(unittest.TestCase):
                 g.garder_colonnes(str(self.d), "sloop-colonnes-eo6", mauvais)
 
 
+    def test_fusion_prend_les_changements_de_github(self):
+        base = Path(tempfile.mkdtemp())
+        srv, a, b = base / "srv.git", base / "A", base / "B"
+        g.git(str(base), "init", "-q", "--bare", str(srv))
+        for d in (a, b):
+            g.git(str(base), "clone", "-q", str(srv), str(d))
+            g.git(str(d), "config", "user.name", "X")
+            g.git(str(d), "config", "user.email", "x@x")
+        (a / "f.txt").write_text("base")
+        g.git(str(a), "switch", "-q", "-c", "master")
+        g.git(str(a), "add", "-A")
+        g.git(str(a), "commit", "-qm", "base")
+        g.git(str(a), "push", "-q", "-u", "origin", "master")
+        g.git(str(a), "switch", "-q", "-c", "idee")
+        g.git(str(b), "pull", "-q", "origin", "master")
+        g.git(str(b), "switch", "-q", "master")
+        (b / "autre.txt").write_text("de B")
+        g.git(str(b), "add", "-A")
+        g.git(str(b), "commit", "-qm", "modif de B")
+        g.git(str(b), "push", "-q", "origin", "master")
+        # Sans « Récupérer » sur master : la fusion va chercher la version de GitHub.
+        r = g.fusionner(str(a), "master")
+        self.assertTrue(r.get("merged") and r.get("online"))
+        self.assertTrue((a / "autre.txt").exists())
+        # Divergé : master de l'ordinateur et master de GitHub ont chacun un enregistrement.
+        g.git(str(a), "switch", "-q", "master")
+        (a / "local.txt").write_text("l")
+        g.git(str(a), "add", "-A")
+        g.git(str(a), "commit", "-qm", "local")
+        g.git(str(a), "switch", "-q", "idee")
+        (b / "encore.txt").write_text("e")
+        g.git(str(b), "add", "-A")
+        g.git(str(b), "commit", "-qm", "encore")
+        g.git(str(b), "push", "-q", "origin", "master")
+        g.fusionner(str(a), "master")
+        self.assertTrue((a / "local.txt").exists() and (a / "encore.txt").exists())
+        self.assertTrue(g.fusionner(str(a), "master").get("uptodate"))
+
+
 if __name__ == "__main__":
     unittest.main()

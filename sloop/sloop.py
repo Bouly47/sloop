@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.32"
+VERSION = "1.3.33"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -919,22 +919,37 @@ def fusionner(repo, nom):
     if any(f["state"] != "nouveau" for f in fichiers(repo)):
         raise Erreur("Enregistrez ou retirez d'abord vos changements en cours : la fusion pourrait les mélanger.")
     nom = _nom_branche(repo, nom)
-    ref = nom if _existe(repo, nom) else None
-    dist = distant(repo)[0]
-    if not ref and dist and git(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/%s/%s" % (dist, nom), check=False)[0] == 0:
-        ref = "%s/%s" % (dist, nom)
-    if not ref:
-        raise Erreur("Cette branche n'existe pas.")
     if nom == actuelle:
         raise Erreur("On ne peut pas fusionner une branche dans elle-même.")
-    if git(repo, "merge-base", "--is-ancestor", ref, "HEAD", check=False)[0] == 0:
-        return {"state": etat(repo), "uptodate": True}
-    code, out, err = git(repo, "merge", "--no-edit", ref, check=False)
-    if code != 0:
-        if en_fusion(repo):
-            return {"state": etat(repo), "conflict": True}
-        raise Erreur(expliquer((err + "\n" + out).strip()))
-    return {"state": etat(repo), "merged": True}
+    dist = distant(repo)[0]
+    # D'abord la dernière version sur GitHub : les changements faits par d'autres sont pris aussi.
+    en_ligne = dist and git(repo, "fetch", dist, check=False)[0] == 0
+    locale = nom if _existe(repo, nom) else None
+    distante = "%s/%s" % (dist, nom) if dist and git(
+        repo, "rev-parse", "--verify", "--quiet", "refs/remotes/%s/%s" % (dist, nom), check=False)[0] == 0 else None
+    dans = lambda a, b: git(repo, "merge-base", "--is-ancestor", a, b, check=False)[0] == 0
+    if locale and distante:
+        if dans(locale, distante):
+            git(repo, "update-ref", "refs/heads/" + nom, distante)  # la branche de l'ordinateur rattrape GitHub
+            refs = [nom]
+        elif dans(distante, locale):
+            refs = [nom]
+        else:
+            refs = [nom, distante]  # chacune a des enregistrements que l'autre n'a pas : on prend les deux
+    elif locale or distante:
+        refs = [locale or distante]
+    else:
+        raise Erreur("Cette branche n'existe pas.")
+    refs = [r for r in refs if not dans(r, "HEAD")]
+    if not refs:
+        return {"state": etat(repo), "uptodate": True, "online": bool(en_ligne)}
+    for ref in refs:
+        code, out, err = git(repo, "merge", "--no-edit", ref, check=False)
+        if code != 0:
+            if en_fusion(repo):
+                return {"state": etat(repo), "conflict": True, "online": bool(en_ligne)}
+            raise Erreur(expliquer((err + "\n" + out).strip()))
+    return {"state": etat(repo), "merged": True, "online": bool(en_ligne)}
 
 
 def renommer_branche(repo, ancien, nouveau):
@@ -2476,9 +2491,9 @@ function brDraw(){const b=BR,cur=b.current||"";$("brcur").textContent="Branche a
   $("brlist").replaceChildren(...out)}
 function brMerge(n,cur){if(!confirm("Fusionner cette branche dans la branche actuelle ?\n\n"+n+"  →  "+cur+"\n\nSes enregistrements seront ajoutés à la branche actuelle. Ensuite, cliquez sur « Envoyer » pour les mettre sur GitHub."))return;$("brd").close();
   run(async()=>{const r=await api("brmerge",{repo,branch:n});render(r.state);
-    if(r.uptodate)say("La branche actuelle contient déjà tout cela : rien à fusionner.");
+    if(r.uptodate)say("La branche actuelle contient déjà tout cela : rien à fusionner."+(r.online?" (Vérifié aussi sur GitHub.)":""));
     else if(r.conflict){if(tab!==1)$("t1").onclick();say("Des fichiers sont en conflit. Corrigez les fichiers marqués « Conflit » dans « Changements », puis enregistrez. Pour tout annuler : « Annuler la fusion en cours ».","err")}
-    else say("La fusion est faite. Cliquez sur « Envoyer » pour la mettre sur GitHub.")})}
+    else say("La fusion est faite. Cliquez sur « Envoyer » pour la mettre sur GitHub."+(r.online?" Les derniers changements de GitHub ont été pris aussi.":S.remote?" GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.":""))})}
 function brRename(n){const t=prompt("Nouveau nom de la branche :",n);if(!t||t.trim()===n)return;run(async()=>{const r=await api("brrename",{repo,branch:n,to:t.trim()});render(r.state);say("La branche est renommée. Le prochain envoi la mettra sur GitHub sous ce nom.");brOpen()})}
 function brDelete(x){if(!confirm("Supprimer cette branche de l'ordinateur ?\n\n"+x.name))return;
   run(async()=>{const remote=!!x.upstream&&confirm("Supprimer aussi cette branche sur GitHub ?\n\n"+x.name);let r=await api("brdelete",{repo,branch:x.name,remote});
@@ -3030,6 +3045,9 @@ Glisser pour changer la largeur. Double-clic : largeur d'origine.⇒Drag to chan
 Répertoire de sauvegarde⇒Backup folder
 Dossier où « Enregistrer sur mon ordinateur » s'ouvre⇒Folder where “Save to my computer” opens
 Valeur non valide.⇒Invalid value.
+ Les derniers changements de GitHub ont été pris aussi.⇒ The latest changes from GitHub were included too.
+ GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.⇒ GitHub could not be reached: only the computer's version was merged.
+ (Vérifié aussi sur GitHub.)⇒ (Also checked on GitHub.)
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3568,6 +3586,9 @@ Glisser pour changer la largeur. Double-clic : largeur d'origine.⇒Arrastre par
 Répertoire de sauvegarde⇒Carpeta de copia de seguridad
 Dossier où « Enregistrer sur mon ordinateur » s'ouvre⇒Carpeta donde se abre «Guardar en mi ordenador»
 Valeur non valide.⇒Valor no válido.
+ Les derniers changements de GitHub ont été pris aussi.⇒ También se incluyeron los últimos cambios de GitHub.
+ GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.⇒ No se pudo contactar con GitHub: solo se fusionó la versión del ordenador.
+ (Vérifié aussi sur GitHub.)⇒ (Comprobado también en GitHub.)
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3736,7 +3757,7 @@ GUIDE = {
  ("Les branches", [
   "Le bouton **Branches**, dans le cadre GitHub à côté de la liste des branches, ouvre la liste de toutes vos branches. La même fenêtre s'ouvre avec « Gérer les branches… » dans la liste.",
   [("Aller sur cette branche", "Affiche les fichiers de cette branche."),
-   ("Fusionner ici", "Ajoute les enregistrements de cette branche à la branche actuelle. Ensuite, « Envoyer » met la fusion sur GitHub."),
+   ("Fusionner ici", "Ajoute les enregistrements de cette branche à la branche actuelle, y compris les derniers changements faits sur GitHub par d'autres personnes : pas besoin de « Récupérer » avant. Ensuite, « Envoyer » met la fusion sur GitHub."),
    ("Renommer", "Change le nom de la branche. Le prochain envoi la met sur GitHub sous ce nom."),
    ("Supprimer", "Supprime la branche de l'ordinateur, et sur GitHub si vous le confirmez. Sloop prévient si des enregistrements seraient perdus."),
    ("Nouvelle branche", "Crée une branche à partir de la branche actuelle."),
@@ -3861,7 +3882,7 @@ GUIDE = {
  ("Branches", [
   "The **Branches** button, in the GitHub box next to the branch list, opens the list of all your branches. “Manage branches…” in the list opens the same window.",
   [("Switch to this branch", "Shows this branch's files."),
-   ("Merge here", "Adds this branch's saves to the current branch. Then “Push” puts the merge on GitHub."),
+   ("Merge here", "Adds this branch's saves to the current branch, including the latest changes made on GitHub by other people: no need to “Pull” first. Then “Push” puts the merge on GitHub."),
    ("Rename", "Changes the branch name. The next push puts it on GitHub under this name."),
    ("Delete", "Deletes the branch from the computer, and on GitHub if you confirm. Sloop warns you if saves would be lost."),
    ("New branch", "Creates a branch from the current branch."),
@@ -3987,7 +4008,7 @@ GUIDE = {
  ("Las ramas", [
   "El botón **Ramas**, en el recuadro de GitHub junto a la lista de ramas, abre la lista de todas sus ramas. «Gestionar ramas…» en la lista abre la misma ventana.",
   [("Ir a esta rama", "Muestra los archivos de esta rama."),
-   ("Fusionar aquí", "Añade los guardados de esta rama a la rama actual. Luego «Enviar» sube la fusión a GitHub."),
+   ("Fusionar aquí", "Añade los guardados de esta rama a la rama actual, incluidos los últimos cambios hechos en GitHub por otras personas: no hace falta «Recibir» antes. Luego «Enviar» sube la fusión a GitHub."),
    ("Renombrar", "Cambia el nombre de la rama. El próximo envío la sube a GitHub con este nombre."),
    ("Eliminar", "Elimina la rama del ordenador, y en GitHub si lo confirma. Sloop avisa si se perderían guardados."),
    ("Nueva rama", "Crea una rama a partir de la rama actual."),
