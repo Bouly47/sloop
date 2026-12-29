@@ -160,6 +160,14 @@ class Depot(unittest.TestCase):
         with self.assertRaises(g.Erreur):
             g.exporter(str(self.d), ["a.txt"], str(self.d))
         self.assertEqual(Path(g.dernier_export(str(self.d))), dest.resolve())
+        # Le répertoire de sauvegarde des Réglages passe avant le dernier dossier utilisé.
+        sauvegarde = Path(tempfile.mkdtemp())
+        g.choisir_sauvegarde(str(self.d), str(sauvegarde))
+        self.assertEqual(Path(g.dernier_export(str(self.d))), sauvegarde.resolve())
+        with self.assertRaises(g.Erreur):
+            g.choisir_sauvegarde(str(self.d), str(self.d))
+        g.choisir_sauvegarde(str(self.d), "")
+        self.assertEqual(Path(g.dernier_export(str(self.d))), dest.resolve())
 
 
     def test_liens_et_mises_a_jour(self):
