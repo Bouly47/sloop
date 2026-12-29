@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.5.3"
+VERSION = "1.5.2"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3291,7 +3291,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .tfiles{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:5px;margin:4px 0}.tfile{display:flex!important;align-items:center;gap:8px;margin:0!important;padding:6px 9px;border-bottom:1px solid var(--line);cursor:pointer}.tfile:last-child{border-bottom:0}.tfp{flex:1;min-width:0;overflow-wrap:anywhere}.tfall{display:flex;gap:14px;margin:2px 0}.tfall .lnk{background:none;border:0;padding:0;height:auto;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:13px}
 .hundo{margin-left:auto}#hsearch{margin:12px 20px 0}#hsearch[hidden]{display:none}#hsearch input{width:100%;box-sizing:border-box;font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:inherit}#pushwarn{margin:10px 0;padding:12px 14px;border-radius:8px;background:var(--delbg);border:1px solid var(--del);color:inherit}#pushwarn[hidden]{display:none}#pushwarn>b{color:var(--del);display:block}#pushwarn p{margin:6px 0;font-size:13.5px}.pwl{max-height:180px;overflow:auto;margin:6px 0}.pwl .trow{border-bottom:1px solid rgba(0,0,0,.08)}.cfbar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 12px;margin:0 0 8px;border-radius:6px;background:var(--delbg);font:14px/1.4 Inter,system-ui,sans-serif;white-space:normal}#cfd{max-width:1100px;width:calc(100vw - 32px)}#cfb{display:grid;grid-template-columns:1fr 1fr;gap:12px}#cfb h4{margin:0 0 6px}.cfcol pre{margin:0;max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre}.cfend{flex-wrap:wrap}@media(max-width:700px){#cfb{grid-template-columns:1fr}}.rotop{display:flex;gap:6px;align-items:center}.rotop .tin{flex:1}.rotop button{flex:none;width:34px;height:32px;padding:0}.ropts{display:flex;flex-wrap:wrap;gap:4px 18px}.rorow.dropped{opacity:.55}.rorow.dropped .tin{text-decoration:line-through}.tparts{max-height:340px;overflow:auto}.tpart{display:block!important;border:1px solid var(--line);border-radius:6px;margin:8px 0!important;overflow:hidden}.tph{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--sel);font-weight:600}.tpart .tdiff{max-height:200px;overflow:auto}
 .msgh{display:flex;justify-content:space-between;align-items:center;gap:10px}.sug{height:auto!important;padding:3px 10px!important;font-size:13px!important;font-weight:500}
-.tpick{display:flex;gap:12px;align-items:center;margin:4px 0}.tpick button{flex:none}.tchosen{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}.tchosen.none{font-weight:400;color:var(--mute)}#pfd{max-width:1000px;width:calc(100vw - 32px)}#pfx{height:min(60vh,520px);display:flex;flex-direction:column}#pfx .xp{flex:1;min-height:0}
+.tpick{display:flex;gap:8px;align-items:center}.tpick .tin{flex:1}.tpick button{flex:none}#pfd{max-width:1000px;width:calc(100vw - 32px)}#pfx{height:min(60vh,520px);display:flex;flex-direction:column}#pfx .xp{flex:1;min-height:0}
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
@@ -3763,14 +3763,14 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
    if(!t.stashes.length)l.append(tempty("Rien n'est mis de côté."));c.append(el("h4","","Mis de côté"),l);box.append(c)}
   /* 3. Comparer deux versions */
   {const c=tcard("tc-cmp","Comparer deux versions d'un fichier","Voyez ligne par ligne ce qui a changé entre deux versions, ou qui a écrit chaque ligne.");
-   const f={value:""},fn=el("span","tchosen","Aucun fichier choisi");const show=()=>{fn.textContent=f.value||"Aucun fichier choisi";fn.classList.toggle("none",!f.value)};show();
+   const f=el("input","tin");f.setAttribute("list","tfiles");f.placeholder="Nom du fichier, ex. : index.html";f.setAttribute("aria-label","Fichier à comparer");const dl=el("datalist");dl.id="tfiles";for(const p of t.tracked.slice(0,3000))dl.append(new Option(p));
    const a=tsel([]),b=tsel([]);a.setAttribute("aria-label","Ancienne version");b.setAttribute("aria-label","Nouvelle version");const w=el("div","tpair");const la=el("label","","Ancienne version"),lb=el("label","","Nouvelle version");la.append(a);lb.append(b);w.append(la,lb);w.hidden=true;
    const bb=el("div","tbtns");bb.hidden=true;
    const fill=async()=>{const p=f.value.trim();TCMP=null;w.hidden=bb.hidden=true;if(!t.tracked.includes(p))return;const r=await api("fileversions",{repo,path:p});TCMP={path:p,...r};const o=r.versions.map(v=>[v.hash,vlab(v)]);a.replaceChildren(...o.map(([k,x])=>new Option(x,k)));b.replaceChildren(...(r.disk?[new Option("Sur le disque, maintenant","")]:[]),...o.map(([k,x])=>new Option(x,k)));a.value=o.length>1&&!r.disk?o[1][0]:o.length?o[0][0]:"";b.value=r.disk?"":o.length?o[0][0]:"";w.hidden=bb.hidden=false};
-   const fb=tb("Choisir un fichier…",()=>pickFile(p=>{f.value=p;show();run(fill)}),"main","Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.");const fr=el("div","tpick");fr.append(fb,fn);
+   f.onchange=()=>run(fill);const fb=tb("Choisir dans les fichiers du projet…",()=>pickFile(p=>{f.value=p;run(fill)}),"","Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.");const fr=el("div","tpick");fr.append(f,fb);
    bb.append(tb("Comparer",()=>run(async()=>{if(!TCMP)return;const r=await api("compare",{repo,path:TCMP.path,a:a.value,b:b.value});tview("Comparer : "+TCMP.path,a.selectedOptions[0].text+"  →  "+b.selectedOptions[0].text,r.diff,null)}),"main"),tb("Qui a écrit chaque ligne",()=>run(async()=>{if(!TCMP)return;const r=await api("blame",{repo,path:TCMP.path,ref:b.value});tview("Qui a écrit chaque ligne : "+TCMP.path,b.selectedOptions[0].text,null,r.lines)})));
-   if(keep&&TCMP){f.value=TCMP.path;show();setTimeout(()=>run(fill),0)}
-   c.append(fr,w,bb);box.append(c)}
+   if(keep&&TCMP){f.value=TCMP.path;setTimeout(()=>run(fill),0)}
+   c.append(fr,dl,w,bb);box.append(c)}
   /* 3b. Enregistrer une partie d'un fichier */
   {const c=tcard("tc-parts","Enregistrer seulement une partie d'un fichier","Un fichier contient plusieurs changements ? Choisissez ceux à enregistrer maintenant. Les autres restent dans « Changements ».");
    const mods=(S.files||[]).filter(f=>f.state==="modifie");
@@ -4776,8 +4776,6 @@ Choisir⇒Choose
 Aucun fichier dans ce dépôt pour l'instant.⇒No files in this repository yet.
 Choisir dans les fichiers du projet…⇒Choose from the project files…
 Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.⇒Open the project files, as in Explorer, and choose the one to compare.
-Aucun fichier choisi⇒No file chosen
-Choisir un fichier…⇒Choose a file…
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -5665,8 +5663,6 @@ Choisir⇒Elegir
 Aucun fichier dans ce dépôt pour l'instant.⇒Aún no hay archivos en este repositorio.
 Choisir dans les fichiers du projet…⇒Elegir en los archivos del proyecto…
 Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.⇒Abrir los archivos del proyecto, como en el Explorador, y elegir el que comparar.
-Aucun fichier choisi⇒Ningún archivo elegido
-Choisir un fichier…⇒Elegir un archivo…
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -5850,7 +5846,7 @@ GUIDE = {
    ("Mettre de côté", "Range vos changements en cours et remet le dossier au dernier enregistrement. Décochez dans la liste les fichiers à garder. « Remettre » les ramène ; « Jeter » les supprime, mais Sloop en garde une copie."),
    ("Annuler cet enregistrement", "Dans le cadre « Corriger le dernier enregistrement » : défait le dernier enregistrement pas encore envoyé. Ses changements reviennent dans « Changements »."),
    ("Enregistrer seulement une partie d'un fichier", "Choisissez un fichier modifié : ses changements s'affichent en parties. Cochez celles à enregistrer maintenant ; les autres restent dans « Changements »."),
-   ("Comparer deux versions d'un fichier", "Cliquez sur « Choisir un fichier… » : les fichiers du projet s'ouvrent comme dans l'Explorateur. Choisissez ensuite deux versions (ou « Sur le disque, maintenant ») puis « Comparer ». Les lignes ajoutées sont en vert, les lignes enlevées en rouge."),
+   ("Comparer deux versions d'un fichier", "Écrivez le nom du fichier (ou « Choisir dans les fichiers du projet… », comme dans l'Explorateur), choisissez deux versions (ou « Sur le disque, maintenant ») puis « Comparer ». Les lignes ajoutées sont en vert, les lignes enlevées en rouge."),
    ("Qui a écrit chaque ligne", "Montre, pour chaque ligne du fichier, qui l'a écrite et quand. Passez la souris sur le nom pour voir le message de l'enregistrement."),
    ("Étiquettes", "Marquent une version importante (ex. : « v1.0 »). « Envoyer » met l'étiquette sur GitHub, où elle sert à créer une « Release »."),
    ("Retrouver un travail perdu", "Liste les copies faites par Sloop et les dernières actions de Git. « Récupérer cette version » remet un état perdu dans une nouvelle branche, sans toucher à la branche actuelle."),
@@ -6001,7 +5997,7 @@ GUIDE = {
    ("Set aside", "Puts your current changes away; untick in the list the files to keep. It brings the folder back to the last save. “Bring back” returns them; “Discard” deletes them, but Sloop keeps a copy."),
    ("Undo this save", "In the “Fix the last save” box: undoes the last save not pushed yet. Its changes go back to “Changes”."),
    ("Save only part of a file", "Choose a modified file: its changes are shown in parts. Tick the ones to save now; the others stay in “Changes”."),
-   ("Compare two versions of a file", "Click “Choose a file…”: the project files open as in Explorer. Then choose two versions (or “On disk, now”) then “Compare”. Added lines are green, removed lines are red."),
+   ("Compare two versions of a file", "Type the file name (or “Choose from the project files…”, as in Explorer), choose two versions (or “On disk, now”) then “Compare”. Added lines are green, removed lines are red."),
    ("Who wrote each line", "Shows, for each line of the file, who wrote it and when. Hover over the name to see the save's message."),
    ("Tags", "Mark an important version (e.g. “v1.0”). “Push” puts the tag on GitHub, where it is used to create a “Release”."),
    ("Recover lost work", "Lists the copies made by Sloop and Git's last actions. “Recover this version” puts a lost state into a new branch, without touching the current branch."),
@@ -6153,7 +6149,7 @@ GUIDE = {
    ("Apartar", "Guarda sus cambios en curso; desmarque en la lista los archivos que quiera conservar. Devuelve la carpeta al último guardado. «Volver a poner» los recupera; «Descartar» los elimina, pero Sloop guarda una copia."),
    ("Deshacer este guardado", "En el recuadro «Corregir el último guardado»: deshace el último guardado aún no enviado. Sus cambios vuelven a «Cambios»."),
    ("Guardar solo una parte de un archivo", "Elija un archivo modificado: sus cambios se muestran en partes. Marque las que guardar ahora; las demás se quedan en «Cambios»."),
-   ("Comparar dos versiones de un archivo", "Pulse «Elegir un archivo…»: los archivos del proyecto se abren como en el Explorador. Luego elija dos versiones (o «En el disco, ahora») y luego «Comparar». Las líneas añadidas están en verde, las quitadas en rojo."),
+   ("Comparar dos versiones de un archivo", "Escriba el nombre del archivo (o «Elegir en los archivos del proyecto…», como en el Explorador), elija dos versiones (o «En el disco, ahora») y luego «Comparar». Las líneas añadidas están en verde, las quitadas en rojo."),
    ("Quién escribió cada línea", "Muestra, para cada línea del archivo, quién la escribió y cuándo. Pase el ratón sobre el nombre para ver el mensaje del guardado."),
    ("Etiquetas", "Marcan una versión importante (p. ej.: «v1.0»). «Enviar» pone la etiqueta en GitHub, donde sirve para crear una «Release»."),
    ("Recuperar un trabajo perdido", "Lista las copias hechas por Sloop y las últimas acciones de Git. «Recuperar esta versión» pone un estado perdido en una rama nueva, sin tocar la rama actual."),
