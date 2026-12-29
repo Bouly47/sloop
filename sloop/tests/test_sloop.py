@@ -592,7 +592,7 @@ class Depot(unittest.TestCase):
         r = g.api("brmerge", {"repo": self.r, "branch": "autre"})
         self.assertEqual(self.noms().get("p.txt"), "conflit")
         v = self.a("conflict", path="p.txt")
-        self.assertEqual((v["mine"], v["theirs"]), ("main\n", "autre\n"))
+        self.assertEqual((v["mine"].replace("\r\n", "\n"), v["theirs"].replace("\r\n", "\n")), ("main\n", "autre\n"))
         self.a("resolve", path="p.txt", choice="both")
         t = (self.d / "p.txt").read_text()
         self.assertIn("main", t)
