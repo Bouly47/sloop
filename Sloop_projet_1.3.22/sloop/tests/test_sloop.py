@@ -492,6 +492,16 @@ class Depot(unittest.TestCase):
         self.assertEqual(r["state"]["branch"], "main")
         self.a("bisectstart", good=premier)
         self.assertEqual(self.a("bisectstop")["state"]["branch"], "main")
+        # Sans le texte de Git (il change selon les versions), Sloop trouve quand même le résultat.
+        git(self.d, "bisect", "start", "HEAD", premier)
+        for _ in range(10):
+            if g._premier_mauvais(self.r, ""):
+                break
+            ok = (self.d / "n.txt").read_text().startswith("bon")
+            git(self.d, "bisect", "good" if ok else "bad")
+        h = g._premier_mauvais(self.r, "")
+        self.assertEqual(git(self.d, "log", "-1", "--format=%s", h).strip(), "Version 6")
+        git(self.d, "bisect", "reset")
 
     def test_outil_sous_projets(self):
         self.enr("a.txt", "1", "Base", push=True)

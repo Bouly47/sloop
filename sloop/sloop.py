@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1601,10 +1601,25 @@ def recherche_etat(repo):
             "current": {"hash": h[0], "short": h[1], "date": h[2], "subject": h[3]} if len(h) == 4 else None}
 
 
-def _suite_recherche(repo, sortie):
+def _premier_mauvais(repo, sortie):
+    """L'enregistrement fautif, s'il est trouvé. On ne se fie pas au texte de Git, qui change selon les versions :
+    on regarde s'il ne reste qu'un seul candidat entre les versions « bonnes » et la « mauvaise »."""
     m = re.search(r"([0-9a-f]{7,64}) is the first bad commit", sortie)
     if m:
-        h = m.group(1)
+        return m.group(1)
+    code, mauvais, _ = git(repo, "rev-parse", "--verify", "-q", "refs/bisect/bad", check=False)
+    if code:
+        return None
+    bons = git(repo, "for-each-ref", "--format=%(objectname)", "refs/bisect/good-*", check=False)[1].split()
+    reste = git(repo, "rev-list", mauvais.strip(), "--not", *bons, check=False)[1].split()
+    if len(reste) == 1:
+        return reste[0]
+    return None
+
+
+def _suite_recherche(repo, sortie):
+    h = _premier_mauvais(repo, sortie)
+    if h:
         info = git(repo, "log", "-1", "--date=format:%Y-%m-%d %H:%M", "--format=%h%x1f%an%x1f%ad%x1f%s", h).strip().split("\x1f")
         f = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", h, check=False)[1].split("\0")
         git(repo, "bisect", "reset", check=False)
@@ -1650,7 +1665,7 @@ def recherche_reponse(repo, reponse):
     if _modifie(repo):
         raise Erreur("Des fichiers ont été modifiés pendant le test. Annulez ces changements avant de répondre.")
     code, out, err = git(repo, "bisect", mot, check=False)
-    if code and "first bad commit" not in out + err:
+    if code and "first bad commit" not in out + err and not _premier_mauvais(repo, ""):
         raise Erreur(expliquer((err + "\n" + out).strip()))
     return _suite_recherche(repo, out + err)
 
