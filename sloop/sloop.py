@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.23"
+VERSION = "1.3.25"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -150,6 +150,31 @@ def alerte(repo, p):
     except OSError:
         pass
     return ""
+
+
+def revenir(repo, h):
+    """Remet tout le projet comme il était à un enregistrement passé.
+    Rien n'est effacé de l'historique : le retour en arrière apparaît dans « Changements »,
+    à enregistrer et envoyer comme n'importe quel changement."""
+    if not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{4,40}", h):
+        raise Erreur("Enregistrement inconnu.")
+    if en_fusion(repo):
+        raise Erreur("Terminez d'abord la fusion en cours.")
+    if fichiers(repo):
+        raise Erreur("Enregistrez ou retirez d'abord vos changements en cours (y compris ceux retirés de la liste) : ils seraient remplacés.")
+    code, out, _ = git(repo, "rev-parse", "--verify", "--quiet", h + "^{commit}", check=False)
+    if code != 0:
+        raise Erreur("Enregistrement inconnu.")
+    cible, tete = out.strip(), git(repo, "rev-parse", "HEAD").strip()
+    if cible == tete:
+        raise Erreur("Le projet est déjà à cette version.")
+    ajoutes = [p for p in git(repo, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", cible, "HEAD").split("\0") if p]
+    git(repo, "restore", "--source=" + cible, "--worktree", "--", ".")
+    res = {"trash": ""}
+    if ajoutes:
+        res = supprimer(repo, ajoutes)
+    e = etat(repo)
+    return {"state": e, "removed": len(ajoutes), "trash": res.get("trash", "")}
 
 
 def fichiers(repo):
@@ -991,7 +1016,7 @@ def memoriser(repo):
         ecrire_config(repos + [repo])
 
 
-def choisir(mode, sortie):
+def choisir(mode, sortie, depart=""):
     """Fenêtre de sélection du système, ouverte dans un processus à part."""
     import tkinter
     from tkinter import filedialog
@@ -1001,15 +1026,18 @@ def choisir(mode, sortie):
     if mode == "file":
         v = filedialog.askopenfilename(title=T("Choisir un fichier"))
     else:
-        v = filedialog.askdirectory(title=T("Choisir un dossier"))
+        v = filedialog.askdirectory(title=T("Choisir un dossier"),
+                                    **({"initialdir": depart} if depart and os.path.isdir(depart) else {}))
     Path(sortie).write_text(json.dumps([v] if v else []), "utf-8")
 
 
-def parcourir(mode):
+def parcourir(mode, depart=""):
     moi = [sys.executable] if AUTONOME else [sys.executable, os.path.abspath(__file__)]
     with tempfile.TemporaryDirectory() as tmp:
         sortie = os.path.join(tmp, "choix.json")
-        r = subprocess.run([*moi, "--choisir", "file" if mode == "file" else "folder", sortie],
+        depart = depart if depart and os.path.isdir(depart) else ""
+        r = subprocess.run([*moi, "--choisir", "file" if mode == "file" else "folder", sortie,
+                            *([depart] if depart else [])],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1070,8 +1098,25 @@ def exporter(repo, chemins, dest):
         noms.append(cible.name)
     if not noms:
         raise Erreur("Ces fichiers ne sont pas sur votre ordinateur. Récupérez-les d'abord avec « Récupérer des fichiers disparus ».")
+    garder_export(repo, dest)
     montrer(dest)
     return {"copied": copies, "dest": str(dest), "names": noms, "missing": absents}
+
+
+def dernier_export(repo):
+    """Le dernier dossier choisi pour « Enregistrer sur mon ordinateur » : celui du projet, sinon le dernier tous projets."""
+    d = charger().get("export") or {}
+    for c in ((d.get("par_depot") or {}).get(str(repo or "")), d.get("dernier")):
+        if c and os.path.isdir(c):
+            return c
+    return ""
+
+
+def garder_export(repo, dest):
+    d = charger().get("export") or {}
+    par = dict(d.get("par_depot") or {})
+    par[str(repo)] = str(dest)
+    noter(export={"dernier": str(dest), "par_depot": par})
 
 
 def montrer(dossier):
@@ -1507,7 +1552,8 @@ def api(action, d):
         webbrowser.open(url)
         return {"ok": True}
     if action == "browse":
-        return {"paths": parcourir(d.get("mode"))}
+        depart = dernier_export(d.get("repo")) if d.get("for") == "export" else ""
+        return {"paths": parcourir(d.get("mode"), depart)}
     if action == "add":
         chemin = sans_option(d.get("path"), "Dossier")
         fichier = Path(chemin).expanduser()
@@ -1562,6 +1608,8 @@ def api(action, d):
                 "watch": str(commun) if commun else ""}
     if action == "update":
         return mettre_a_jour(repo, d.get("paths") or [], d.get("overwrite"))
+    if action == "revert":
+        return revenir(repo, d.get("hash"))
     if action == "export":
         return exporter(repo, d.get("paths") or [], d.get("dest"))
     if action == "view":
@@ -1786,6 +1834,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 
 /* Groupe GitHub : fond bleu marine */
 .ops{background:#0a2a5c;border-color:#0a2a5c}.ops button{color:#fff}.ops button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:transparent}.ops button:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops button:disabled{opacity:.5}.ops .ghl,.ops .ghl:disabled{background:none;opacity:1;height:34px;padding:0 10px;margin-right:6px;font-size:inherit;font-weight:inherit;gap:7px}.ops .ghl:hover:not(:disabled){background:rgba(255,255,255,.14)}.ops select{background-color:#0a2a5c;color:#fff;border-color:rgba(255,255,255,.35)}.ops select:hover{background-color:#163f80}.ops select:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops select option{background:#fff;color:#0a2a5c}
+#history .hrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 16px;border-bottom:1px solid var(--line)}#history .htxt{display:block;padding:0;border:0;min-width:0;flex:1}#history .htxt small{display:block;margin-top:2px}#history .hback{flex:none;height:32px;padding:0 10px;background:none;border-color:transparent;color:var(--ink);font-weight:400;--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}#history .hback:hover:not(:disabled){background:var(--sel)}@media(max-width:620px){#history .hrow{flex-wrap:wrap}#history .hback{margin-left:-10px}}
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
@@ -1910,7 +1959,7 @@ function render(s){S=s;const on=!!s;for(const i of["head","tabs"])$(i).hidden=!o
   if(tab===3)loadTracked();
   if(!ps.has(cur))cur=s.files.length?s.files[0].path:null;
   files();diff();
-  $("history").replaceChildren(...(s.log.length?s.log.map(c=>{const d=el("div","",c.subject);d.append(el("small","",c.author+", "+c.date+", "+c.hash));return d}):[el("p","empty","Aucun enregistrement pour l'instant.")]))}
+  $("history").replaceChildren(...(s.log.length?s.log.map((c,i)=>{const r=el("div","hrow"),d=el("div","htxt",c.subject);d.append(el("small","",c.author+", "+c.date+", "+c.hash));r.append(d);if(i>0){const b=el("button","i hback","Revenir à cette version");b.onclick=()=>revert(c);r.append(b)}return r}):[el("p","empty","Aucun enregistrement pour l'instant.")]))}
 function files(){$("files").replaceChildren(...(S.files.length?S.files.map(f=>{const r=el("div","file"+(f.path===cur?" on":"")),c=el("input");c.type="checkbox";
   c.checked=sel.has(f.path);c.disabled=f.state==="conflit";c.setAttribute("aria-label","Inclure "+f.path);c.onchange=()=>{c.checked?sel.add(f.path):sel.delete(f.path);buttons()};
   const b=el("button","",f.old?f.old+" → "+f.path:f.path);if(f.warn)b.append(el("span","alert",f.warn));
@@ -2162,7 +2211,7 @@ function settings(first,sug,note){let x;if(!first){x=el("button","","Retirer ce 
   dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1]],
     d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),x,note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
 $("settings").onclick=()=>settings(false);
-const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}const d=(await api("browse",{mode:"folder"})).paths[0];if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""))});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
+const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!confirm("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}const d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0];if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""))});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
 window.addEventListener("focus",()=>{if(!S&&H&&!busy&&!document.querySelector("dialog[open]"))loadHome();if(repo&&S&&!busy&&!$("dlg").open&&!$("choice").open&&!$("ex").open&&!$("view").open&&!$("ld").open&&!$("cd").open&&!$("kd").open&&!$("rd").open)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})});
 const PAGEID=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");let leaving=false,lostN=0;
 async function alive(){while(!leaving){try{const r=await fetch("/vie",{method:"POST",headers:{"X-Token":TOKEN,"X-Page":PAGEID}});if(r.status===403){say("L'application a été relancée. Rechargez cette page.","err");return}
@@ -2658,6 +2707,14 @@ Origine⇒Origin
 \nVient de : ⇒\nComes from: 
 Nouvelle version⇒New version
 Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒These buttons act on your online repository, on GitHub.
+Revenir à cette version⇒Go back to this version
+Remettre tout le projet comme il était le ⇒Put the whole project back as it was on 
+ ?\n\n« ⇒?\n\n“
+ »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière.⇒”\n\nFiles added since then go to the app's own trash. Nothing is lost: the history keeps everything.\nThen save and push to keep this rollback.
+Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.⇒The project is back to this version. Check the changes, then save them to keep this rollback.
+Enregistrez ou retirez d'abord vos changements en cours (y compris ceux retirés de la liste) : ils seraient remplacés.⇒First save or remove your current changes (including those removed from the list): they would be replaced.
+Le projet est déjà à cette version.⇒The project is already at this version.
+Enregistrement inconnu.⇒Unknown save.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3147,6 +3204,14 @@ Origine⇒Origen
 \nVient de : ⇒\nViene de: 
 Nouvelle version⇒Nueva versión
 Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒Estos botones actúan sobre su repositorio en línea, en GitHub.
+Revenir à cette version⇒Volver a esta versión
+Remettre tout le projet comme il était le ⇒¿Volver a poner todo el proyecto como estaba el 
+ ?\n\n« ⇒?\n\n«
+ »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière.⇒»\n\nLos archivos añadidos desde entonces irán a la papelera de la aplicación. No se pierde nada: el historial lo guarda todo.\nLuego guarde y envíe para conservar esta vuelta atrás.
+Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.⇒El proyecto ha vuelto a esta versión. Revise los cambios y luego guárdelos para conservar esta vuelta atrás.
+Enregistrez ou retirez d'abord vos changements en cours (y compris ceux retirés de la liste) : ils seraient remplacés.⇒Guarde o quite primero sus cambios en curso (incluidos los quitados de la lista): se reemplazarían.
+Le projet est déjà à cette version.⇒El proyecto ya está en esta versión.
+Enregistrement inconnu.⇒Guardado desconocido.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3241,7 +3306,7 @@ GUIDE = {
   ("Envoyer (1)", "Envoie sur GitHub ce qui est enregistré mais pas encore envoyé. Le chiffre indique combien d'enregistrements attendent."),
   ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est."),
   ("Actualiser", "Relit le dépôt et l'état du serveur."),
-  ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
+  ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier, directement dans le dernier dossier choisi pour ce projet. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
   ("Récupérer des fichiers disparus", "Retrouve les fichiers supprimés dont Git garde une copie."),
   ("Ajouter des fichiers ou des dossiers", "Copie dans le projet des fichiers venant d'ailleurs sur votre ordinateur (**Fichier…**, **Dossier…**, ou **Parcourir** puis **Copier dans**). Ils apparaissent ensuite dans « Changements ».")]]),
  ("Écran 1 : Fichiers du projet", [
@@ -3272,7 +3337,8 @@ GUIDE = {
    ("Enregistrer et envoyer", "Enregistre les fichiers cochés, puis les envoie sur GitHub. C'est le bouton à utiliser le plus souvent."),
    ("Enregistrer seulement", "Enregistre sur votre ordinateur sans envoyer, par exemple sans Internet. Vous enverrez plus tard avec « Envoyer ».")]]),
  ("Écran 3 : Historique", [
-  "La liste de tous vos enregistrements, du plus récent au plus ancien : le message, l'auteur, la date et un court code. Cet écran sert à consulter ; il ne modifie rien."]),
+  "La liste de tous vos enregistrements, du plus récent au plus ancien : le message, l'auteur, la date et un court code.",
+  ["**Revenir à cette version** (à droite de chaque enregistrement passé) : remet tout le projet comme il était à ce moment. Sloop demande de confirmer.", "Les fichiers ajoutés depuis vont dans la corbeille de l'application. Rien n'est effacé de l'historique.", "Le retour en arrière apparaît dans « Changements » : enregistrez et envoyez pour le garder.", "Il faut d'abord enregistrer ou retirer vos changements en cours, pour qu'ils ne soient pas remplacés."]]),
  ("Récupérer des fichiers disparus", [
   ("1.", ["Cliquez sur **Récupérer des fichiers disparus**.",
           "Pour chaque fichier, Sloop indique quand et pourquoi il a été supprimé.",
@@ -3351,7 +3417,7 @@ GUIDE = {
   ("Push (1)", "Sends to GitHub what is saved but not pushed yet. The number says how many saves are waiting."),
   ("Check server", "Compares your computer with GitHub and tells you whether everything is there."),
   ("Refresh", "Reads the repository and the server status again."),
-  ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
+  ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder, right in the last folder chosen for this project. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
   ("Recover missing files", "Finds deleted files that Git still keeps a copy of."),
   ("Add files or folders", "Copies files from elsewhere on your computer into the project (**File…**, **Folder…**, or **Browse** then **Copy to**). They then show up in “Changes”.")]]),
  ("Screen 1: Project files", [
@@ -3382,7 +3448,8 @@ GUIDE = {
    ("Save and push", "Saves the ticked files, then pushes them to GitHub. This is the button you will use most."),
    ("Save only", "Saves on your computer without pushing, for example with no Internet. Push later with “Push”.")]]),
  ("Screen 3: History", [
-  "The list of all your saves, newest first: the message, the author, the date and a short code. This screen is for reading; it changes nothing."]),
+  "The list of all your saves, newest first: the message, the author, the date and a short code.",
+  ["**Go back to this version** (to the right of each past save): puts the whole project back as it was then. Sloop asks you to confirm.", "Files added since then go to the app's own trash. Nothing is erased from the history.", "The rollback shows up in “Changes”: save and push to keep it.", "Save or remove your current changes first, so they are not replaced."]]),
  ("Recover missing files", [
   ("1.", ["Click **Recover missing files**.",
           "For each file, Sloop says when and why it was deleted.",
@@ -3462,7 +3529,7 @@ GUIDE = {
   ("Enviar (1)", "Envía a GitHub lo que está guardado pero aún no enviado. El número indica cuántos guardados esperan."),
   ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está allí."),
   ("Actualizar", "Vuelve a leer el repositorio y el estado del servidor."),
-  ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
+  ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta, directamente en la última carpeta elegida para este proyecto. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
   ("Recuperar archivos desaparecidos", "Encuentra archivos borrados de los que Git guarda una copia."),
   ("Añadir archivos o carpetas", "Copia al proyecto archivos de otro lugar de su ordenador (**Archivo…**, **Carpeta…**, o **Examinar** y luego **Copiar en**). Después aparecen en «Cambios».")]]),
  ("Pantalla 1: Archivos del proyecto", [
@@ -3493,7 +3560,8 @@ GUIDE = {
    ("Guardar y enviar", "Guarda los archivos marcados y luego los envía a GitHub. Es el botón que más usará."),
    ("Solo guardar", "Guarda en su ordenador sin enviar, por ejemplo sin Internet. Envíe más tarde con «Enviar».")]]),
  ("Pantalla 3: Historial", [
-  "La lista de todos sus guardados, del más reciente al más antiguo: el mensaje, el autor, la fecha y un código corto. Esta pantalla sirve para consultar; no cambia nada."]),
+  "La lista de todos sus guardados, del más reciente al más antiguo: el mensaje, el autor, la fecha y un código corto.",
+  ["**Volver a esta versión** (a la derecha de cada guardado pasado): vuelve a poner todo el proyecto como estaba entonces. Sloop pide confirmación.", "Los archivos añadidos desde entonces van a la papelera de la aplicación. No se borra nada del historial.", "La vuelta atrás aparece en «Cambios»: guarde y envíe para conservarla.", "Guarde o quite primero sus cambios en curso, para que no se reemplacen."]]),
  ("Recuperar archivos desaparecidos", [
   ("1.", ["Haga clic en **Recuperar archivos desaparecidos**.",
           "Para cada archivo, Sloop indica cuándo y por qué se borró.",
@@ -3554,7 +3622,7 @@ BULLES = [
  ("Envoyer", "Envoyer sur GitHub les enregistrements qui ne sont pas encore partis.", "Send to GitHub the saves that have not been pushed yet.", "Enviar a GitHub los guardados que aún no se han enviado."),
  ("Vérifier le serveur", "Comparer votre ordinateur avec GitHub et dire si tout y est.", "Compare your computer with GitHub and tell whether everything is there.", "Comparar su ordenador con GitHub y decir si todo está allí."),
  ("Annuler la fusion en cours", "Annuler la fusion et revenir à l'état d'avant le conflit.", "Cancel the merge and go back to before the conflict.", "Cancelar la fusión y volver al estado anterior al conflicto."),
- ("Enregistrer sur mon ordinateur", "Copier les fichiers et dossiers cochés dans un dossier de votre choix. Le projet ne change pas.", "Copy the ticked files and folders to a folder of your choice. The project does not change.", "Copiar los archivos y carpetas marcados en una carpeta de su elección. El proyecto no cambia."),
+ ("Enregistrer sur mon ordinateur", "Copier les fichiers et dossiers cochés dans un dossier de votre choix. Le projet ne change pas. Sloop retient le dernier dossier choisi.", "Copy the ticked files and folders to a folder of your choice. The project does not change. Sloop remembers the last folder chosen.", "Copiar los archivos y carpetas marcados en una carpeta de su elección. El proyecto no cambia. Sloop recuerda la última carpeta elegida."),
  ("Récupérer des fichiers disparus", "Retrouver les fichiers supprimés dont Git garde une copie.", "Find deleted files that Git still keeps a copy of.", "Encontrar archivos borrados de los que Git guarda una copia."),
  ("Ajouter des fichiers ou des dossiers", "Copier dans le projet des fichiers venant d'ailleurs sur votre ordinateur.", "Copy files from elsewhere on your computer into the project.", "Copiar al proyecto archivos de otro lugar de su ordenador."),
  ("Fermer le message", "Fermer ce message.", "Close this message.", "Cerrar este mensaje."),
@@ -3613,6 +3681,7 @@ BULLES = [
  ("Nom du dépôt", "Lettres, chiffres et tirets. Un dossier de ce nom sera créé.", "Letters, digits and hyphens. A folder with this name will be created.", "Letras, números y guiones. Se creará una carpeta con este nombre."),
  ("Placer dans", "Le dossier de votre ordinateur où créer le dépôt.", "The folder on your computer where the repository goes.", "La carpeta de su ordenador donde se crea el repositorio."),
  ("Copier dans", "Le dossier du projet où copier les fichiers.", "The project folder to copy the files into.", "La carpeta del proyecto donde copiar los archivos."),
+ ("Revenir à cette version", "Remettre tout le projet comme il était à cet enregistrement. Le retour en arrière apparaît dans « Changements » ; l'historique garde tout.", "Put the whole project back as it was at this save. The rollback shows up in “Changes”; the history keeps everything.", "Volver a poner todo el proyecto como estaba en este guardado. La vuelta atrás aparece en «Cambios»; el historial lo guarda todo."),
  ("Annuler", "Fermer sans rien changer.", "Close without changing anything.", "Cerrar sin cambiar nada."),
  ("Fermer", "Fermer cette fenêtre (touche Échap).", "Close this window (Esc key).", "Cerrar esta ventana (tecla Esc)."),
  ("Arrêter", "Arrêter après la copie en cours.", "Stop after the current copy.", "Detener después de la copia en curso."),
@@ -3936,8 +4005,8 @@ if __name__ == "__main__":
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     if "--autotest" in sys.argv:
         sys.exit(autotest())
-    if len(sys.argv) == 4 and sys.argv[1] == "--choisir":
-        choisir(sys.argv[2], sys.argv[3])
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "--choisir":
+        choisir(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) == 5 else "")
         sys.exit(0)
     try:
         main()

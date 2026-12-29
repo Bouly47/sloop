@@ -159,6 +159,7 @@ class Depot(unittest.TestCase):
         self.assertTrue((dest / "a (2).txt").exists())
         with self.assertRaises(g.Erreur):
             g.exporter(str(self.d), ["a.txt"], str(self.d))
+        self.assertEqual(Path(g.dernier_export(str(self.d))), dest.resolve())
 
 
     def test_liens_et_mises_a_jour(self):
