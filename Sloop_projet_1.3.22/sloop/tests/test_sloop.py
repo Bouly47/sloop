@@ -159,6 +159,7 @@ class Depot(unittest.TestCase):
         self.assertTrue((dest / "a (2).txt").exists())
         with self.assertRaises(g.Erreur):
             g.exporter(str(self.d), ["a.txt"], str(self.d))
+        self.assertEqual(Path(g.dernier_export(str(self.d))), dest.resolve())
 
 
     def test_liens_et_mises_a_jour(self):
@@ -205,6 +206,88 @@ class Depot(unittest.TestCase):
         trouves = g.plus_recents(str(self.d))
         self.assertEqual(list(trouves), ["LISEZ-MOI.md"])
         self.assertEqual(Path(trouves["LISEZ-MOI.md"]).resolve(), (v2 / "LISEZ-MOI.md").resolve())
+
+
+    def test_revenir_a_une_version(self):
+        self.ecrire("a.txt", "v1")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "un")
+        ancien = g.git(str(self.d), "rev-parse", "--short", "HEAD").strip()
+        self.ecrire("a.txt", "v2")
+        self.ecrire("b.txt", "neuf")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "deux")
+        r = g.revenir(str(self.d), ancien)
+        self.assertEqual(r["removed"], 1)
+        self.assertEqual((self.d / "a.txt").read_text(), "v1")
+        self.assertFalse((self.d / "b.txt").exists())
+        etats = {f["path"]: f["state"] for f in r["state"]["files"]}
+        self.assertEqual(etats, {"a.txt": "modifie", "b.txt": "supprime"})
+        with self.assertRaises(g.Erreur):
+            g.revenir(str(self.d), ancien)  # des changements sont en cours
+        with self.assertRaises(g.Erreur):
+            g.revenir(str(self.d), "pas un code")
+
+
+    def test_fenetre_de_choix_plan_b(self):
+        from unittest import mock
+        def introuvable(*a, **k):
+            raise FileNotFoundError(2, "Le fichier spécifié est introuvable")
+        def fenetre(mode, sortie, depart=""):
+            Path(sortie).write_text('["choisi"]', "utf-8")
+        with mock.patch.object(g.subprocess, "run", introuvable), mock.patch.object(g, "choisir", fenetre):
+            self.assertEqual(g.parcourir("folder"), ["choisi"])
+        def casse(*a, **k):
+            raise RuntimeError("pas d'écran")
+        with mock.patch.object(g.subprocess, "run", introuvable), mock.patch.object(g, "choisir", casse):
+            with self.assertRaises(g.Erreur):
+                g.parcourir("folder")
+
+
+    def test_suivre_la_copie(self):
+        os.environ["SLOOP_SANS_EXPLORATEUR"] = "1"
+        self.ecrire("aide.html", "v1")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "un")
+        dest = Path(tempfile.mkdtemp())
+        g.exporter(str(self.d), ["aide.html"], str(dest))
+        self.assertEqual(Path(g.lire_liens(str(self.d))["copies"]["aide.html"]["src"]), (dest / "aide.html").resolve())
+        self.assertEqual(g.mises_a_jour(str(self.d)), {})
+        (dest / "aide.html").write_text("v2 dans la copie")
+        self.assertEqual(list(g.mises_a_jour(str(self.d))), ["aide.html"])
+        g.mettre_a_jour(str(self.d), ["aide.html"])
+        self.assertEqual((self.d / "aide.html").read_text(), "v2 dans la copie")
+        self.assertEqual(g.mises_a_jour(str(self.d)), {})
+
+
+    def test_branches_fusion_et_suppression(self):
+        r = str(self.d)
+        self.ecrire("a.txt", "base\n")
+        g.git(r, "add", "-A")
+        g.git(r, "commit", "-qm", "un")
+        principale = g.branche(r)
+        g.git(r, "switch", "-q", "-c", "idee")
+        self.ecrire("a.txt", "idee\n")
+        g.git(r, "commit", "-qam", "idee")
+        g.git(r, "switch", "-q", principale)
+        noms = {b["name"] for b in g.branches(r)["local"]}
+        self.assertEqual(noms, {principale, "idee"})
+        # Pas fusionnée : Sloop demande avant de perdre des enregistrements.
+        self.assertEqual(g.supprimer_branche(r, "idee"), {"unmerged": True})
+        # Conflit : la fusion reste en cours, à corriger.
+        self.ecrire("a.txt", "principale\n")
+        g.git(r, "commit", "-qam", "principale")
+        self.assertTrue(g.fusionner(r, "idee").get("conflict"))
+        g.git(r, "merge", "--abort")
+        # Sans conflit : fusion faite, puis la branche peut partir.
+        g.git(r, "reset", "-q", "--hard", "HEAD~1")
+        self.assertTrue(g.fusionner(r, "idee").get("merged"))
+        self.assertTrue(g.fusionner(r, "idee").get("uptodate"))
+        g.renommer_branche(r, "idee", "idee-2")
+        g.supprimer_branche(r, "idee-2")
+        self.assertEqual({b["name"] for b in g.branches(r)["local"]}, {principale})
+        with self.assertRaises(g.Erreur):
+            g.supprimer_branche(r, principale)
 
 
 if __name__ == "__main__":
