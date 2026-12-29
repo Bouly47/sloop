@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.26"
+VERSION = "1.3.27"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1102,7 +1102,7 @@ def exporter(repo, chemins, dest):
     choisis = [c for c in choisis if not any(c.startswith(a + "/") for a in choisis)]
     if not choisis:
         raise Erreur("Cochez au moins un fichier ou un dossier.")
-    copies, noms, absents = 0, [], []
+    copies, noms, absents, paires = 0, [], [], []
     for c in choisis:
         src = Path(repo, c)
         if relatif(repo, src) is None:
@@ -1113,6 +1113,7 @@ def exporter(repo, chemins, dest):
         cible = nom_libre(dest, src.name)
         if src.is_dir():
             cible.mkdir()
+            paires.append((cible, Path(c).as_posix()))
             for haut, dossiers, fichiers in os.walk(src):
                 dossiers[:] = [x for x in dossiers if x != ".git" and not Path(haut, x).is_symlink()]
                 for f in fichiers:
@@ -1122,14 +1123,17 @@ def exporter(repo, chemins, dest):
                     t = cible / p.relative_to(src)
                     t.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(p, t)
+                    paires.append((t, Path(p).relative_to(Path(repo)).as_posix()))
                     copies += 1
         else:
             shutil.copy2(src, cible)
+            paires.append((cible, Path(c).as_posix()))
             copies += 1
         noms.append(cible.name)
     if not noms:
         raise Erreur("Ces fichiers ne sont pas sur votre ordinateur. Récupérez-les d'abord avec « Récupérer des fichiers disparus ».")
     garder_export(repo, dest)
+    noter_copies(repo, paires)
     montrer(dest)
     return {"copied": copies, "dest": str(dest), "names": noms, "missing": absents}
 
@@ -1199,9 +1203,10 @@ def _fichier_liens(repo):
 def lire_liens(repo):
     try:
         d = json.loads(_fichier_liens(repo).read_text("utf-8"))
-        return {"files": dict(d.get("files") or {}), "dirs": dict(d.get("dirs") or {})}
+        return {"files": dict(d.get("files") or {}), "dirs": dict(d.get("dirs") or {}),
+                "copies": dict(d.get("copies") or {})}
     except (OSError, ValueError, Erreur, AttributeError):
-        return {"files": {}, "dirs": {}}
+        return {"files": {}, "dirs": {}, "copies": {}}
 
 
 def ecrire_liens(repo, liens):
@@ -1217,6 +1222,17 @@ def ecrire_liens(repo, liens):
 def _empreinte(src):
     st = os.stat(src)
     return {"src": str(src), "size": st.st_size, "mtime": st.st_mtime_ns}
+
+
+def noter_copies(repo, paires):
+    """Retient où chaque fichier a été copié par « Enregistrer sur mon ordinateur », pour suivre la copie."""
+    liens = lire_liens(repo)
+    for copie, rel in paires:
+        try:
+            liens["copies"][rel] = _empreinte(Path(copie).resolve())
+        except OSError:
+            pass
+    ecrire_liens(repo, liens)
 
 
 def noter_liens(repo, fichiers_copies, dossiers):
@@ -1235,22 +1251,24 @@ def noter_liens(repo, fichiers_copies, dossiers):
 def mises_a_jour(repo, noter=True):
     """{chemin dans le projet: source} pour chaque fichier dont l'origine a une version plus récente,
     plus les nouveaux fichiers apparus dans un dossier ajouté."""
-    liens, res, change = lire_liens(repo), {}, False
-    for rel, info in list(liens["files"].items()):
-        src, cible = Path(info.get("src") or ""), Path(repo, rel)
-        try:
-            st = os.stat(src)
-        except OSError:
-            continue  # l'original n'existe plus : rien à proposer
-        if not src.is_file() or (st.st_size, st.st_mtime_ns) == (info.get("size"), info.get("mtime")):
-            continue
-        if not cible.is_file() or cible.is_symlink():
-            continue  # retiré du projet : on ne le remet pas de lui-même
-        if filecmp.cmp(src, cible, shallow=False):
-            liens["files"][rel] = _empreinte(src)
-            change = True
-        else:
-            res[rel] = str(src)
+    liens, res, change, quand = lire_liens(repo), {}, False, {}
+    # « files » : l'original d'un fichier ajouté ; « copies » : la copie faite par « Enregistrer sur mon ordinateur ».
+    for genre in ("files", "copies"):
+        for rel, info in list(liens[genre].items()):
+            src, cible = Path(info.get("src") or ""), Path(repo, rel)
+            try:
+                st = os.stat(src)
+            except OSError:
+                continue  # l'original ou la copie n'existe plus : rien à proposer
+            if not src.is_file() or (st.st_size, st.st_mtime_ns) == (info.get("size"), info.get("mtime")):
+                continue
+            if not cible.is_file() or cible.is_symlink():
+                continue  # retiré du projet : on ne le remet pas de lui-même
+            if filecmp.cmp(src, cible, shallow=False):
+                liens[genre][rel] = _empreinte(src)
+                change = True
+            elif rel not in res or st.st_mtime_ns > quand[rel]:
+                res[rel], quand[rel] = str(src), st.st_mtime_ns  # la plus récente des deux
     for rel, src in liens["dirs"].items():
         d = Path(src)
         if not d.is_dir() or not Path(repo, rel).is_dir():
@@ -1382,7 +1400,10 @@ def mettre_a_jour(repo, chemins, remplacer=False):
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, cible)  # date du jour : Git voit toujours le changement
         faits.append((src, rel))
-    noter_liens(repo, faits, [])
+    liens = lire_liens(repo)
+    de_copies = [(s_, r) for s_, r in faits if (liens["copies"].get(r) or {}).get("src") == str(Path(s_).resolve())]
+    noter_liens(repo, [f for f in faits if f not in de_copies], [])
+    noter_copies(repo, de_copies)
     e = etat(repo)
     changes = {f["path"] for f in e["files"]}
     return {"state": e, "copied": len(faits), "select": [r for _, r in faits if r in changes]}
@@ -1635,9 +1656,11 @@ def api(action, d):
     if action == "tracked":
         liens = lire_liens(repo)
         origines = {**liens["dirs"], **{r: i.get("src") for r, i in liens["files"].items()}}
+        copies = {r: i.get("src") for r, i in liens["copies"].items()}
         maj = mises_a_jour(repo)
         commun = dossier_commun(repo, liens)
-        return {"tracked": details_suivis(repo), "updates": sorted(maj), "found": maj, "origins": origines,
+        return {"tracked": details_suivis(repo), "updates": sorted(maj), "found": maj, "origins": origines, "copies": copies,
+                "root": str(Path(repo).resolve()), "sep": os.sep,
                 "watch": str(commun) if commun else ""}
     if action == "update":
         return mettre_a_jour(repo, d.get("paths") or [], d.get("overwrite"))
@@ -1856,7 +1879,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .row{display:flex;gap:8px}.row button{flex:none}.end{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 @media(max-width:760px){body{display:block;height:auto}.bar{grid-template-columns:minmax(0,1fr) auto;height:auto;padding:12px 16px}.bar .title{grid-column:1/-1}.bar #rbtn{max-width:none;flex:1}.bar #sync{grid-column:1/-1}.bar .right{grid-column:1/-1;justify-content:flex-start}.xnav button{align-self:center}#history div{display:block}#home{padding:22px 14px}.repo .go{grid-template-columns:30px minmax(0,1fr)}.repo .info{grid-column:2;text-align:left}.work{grid-template-columns:minmax(0,1fr)}.box{max-height:45vh}.commit{flex-direction:column;align-items:stretch}}
 @media(prefers-reduced-motion:no-preference){button,select,.xrow{transition:background-color .12s,border-color .12s,color .12s}}
-#sync{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 4v4.6h-4.6'/%3E%3Cpath d='M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20v-4.6h4.6'/%3E%3C/svg%3E")}.xrow .m.maj{color:#1f6feb;font-weight:600}
+#sync{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 4v4.6h-4.6'/%3E%3Cpath d='M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20v-4.6h4.6'/%3E%3C/svg%3E")}.xrow .m.maj{color:#1f6feb;font-weight:600}.xrow .o.cp{color:#1a7f37}.xrow .o.loc{color:var(--mute);opacity:.75}
 .upd{display:inline-block;flex:none;width:15px;height:15px;margin-right:6px;vertical-align:-2px;background:#1f6feb;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat}
 #upd{color:#1f6feb;border-color:#1f6feb;font-weight:600}#upd::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1'/%3E%3Cpath d='M18.6 3v4.4h-4.4M5.4 21v-4.4h4.4'/%3E%3C/svg%3E") center/contain no-repeat}
 #save{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v10M7.5 8.5 12 13l4.5-4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4'/%3E%3C/svg%3E")}
@@ -1918,7 +1941,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <script>
 const TOKEN="__TOKEN__",$=i=>document.getElementById(i);
 let S=null,repo=null,sel=new Set(),known=new Set(),cur=null,tab=3,busy=0,T=[];
-let U=new Set(),O={},F={};
+let U=new Set(),O={},F={},CP={},ROOT="",SEP="/";
 const TAGS={nouveau:"Nouveau",modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",conflit:"Conflit"};
 const base=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -2054,13 +2077,13 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
     i.onkeydown=async e=>{if(e.key==="Enter"){e.preventDefault();await go(i.value.trim().replace(/^"|"$/g,""))}else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();crumbs()}};i.onblur=crumbs}}
   function draw(){const d=x.data;crumbs();back.disabled=pos<1;fwd.disabled=pos>=hist.length-1;up.disabled=d.parent==null;const here=d.crumbs[d.crumbs.length-1].name;find.placeholder="Rechercher dans "+here;find.setAttribute("aria-label","Rechercher dans "+here);
     nav.replaceChildren(...d.shortcuts.map(c=>{const b=el("button",c.path===d.path?"on":"");b.type="button";b.title=c.name;b.append(icon({dir:true,drive:/^[A-Z]:$/.test(c.name)}),el("span","",c.name));b.onclick=()=>go(c.path);return b}));rowsDraw()}
-  const val={name:e=>e.name.toLowerCase(),state:e=>e.state||"",origin:e=>(e.origin||"").toLowerCase(),mtime:e=>e.mtime||0,type:e=>type(e),size:e=>e.size||0};
+  const val={name:e=>e.name.toLowerCase(),state:e=>e.state||"",origin:e=>(e.origin||e.copy||e.local||"").toLowerCase(),mtime:e=>e.mtime||0,type:e=>type(e),size:e=>e.size||0};
   function rowsDraw(){const s=q.toLowerCase(),cmp=(a,b)=>typeof a==="string"?a.localeCompare(b,"fr",{numeric:true}):a-b;
     const l=x.data.entries.filter(e=>(e.label||e.name).toLowerCase().includes(s)).sort((a,b)=>b.dir-a.dir||(cmp(val[key](a),val[key](b))||0)*(asc?1:-1)||cmp(val.name(a),val.name(b)));
     rows=l.slice(0,2000);x.more=l.length-rows.length;x.visible=l;list.className="xlist"+(big?" big":"");
     const head=el("div","xhead");head.append(el("span"),el("span"),...[["name","Nom"],...(o.state?[["state","État"]]:[]),...(o.origin?[["origin","Origine"]]:[]),["mtime","Modifié le"],["type","Type"],["size","Taille"]].map(([k,t])=>{const b=el("button","",t+(k===key?asc?" ↑":" ↓":""));b.type="button";b.onclick=()=>{asc=k===key?!asc:true;key=k;rowsDraw()};return b}));
-    list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=(e.path||e.name)+(e.origin?"\nVient de : "+e.origin:"");const n=el("span","n",e.label||e.name);
-      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour »."+(F[e.path]?"\n"+F[e.path]:"");u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state==="Nouvelle version"?"maj":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const g=el("span","m o");if(e.origin){const t=el("bdi","",e.origin);t.dir="ltr";g.append(t);g.title=e.origin}r.append(g)}
+    list.replaceChildren(head,...rows.map((e,i)=>{const r=el("div","xrow");r.id=id+"-"+i;r.dataset.i=i;r.setAttribute("role","option");r.title=(e.path||e.name)+(e.origin?"\nVient de : "+e.origin:"")+(e.copy?"\nCopie : "+e.copy:"")+(e.local?"\nSur l'ordinateur : "+e.local:"");const n=el("span","n",e.label||e.name);
+      if(e.upd){const u=el("span","upd");u.title="Une version plus récente existe là d'où vous l'avez ajouté. Cliquez sur « Mettre à jour »."+(F[e.path]?"\n"+F[e.path]:"");u.setAttribute("role","img");u.setAttribute("aria-label",u.title);n.prepend(u)}r.append(el("span","ck"),icon(e),n);if(o.state)r.append(el("span","m "+(e.state==="Supprimé"||e.state==="Conflit"?"supprime":e.state==="Nouvelle version"?"maj":e.state&&e.state!=="À jour"?"touche":""),e.state||""));if(o.origin){const v=e.origin||e.copy||e.local||"",g=el("span","m o"+(e.origin?"":e.copy?" cp":" loc"));if(v){const t=el("bdi","",v);t.dir="ltr";g.append(t);g.title=(e.origin?"Vient de : ":e.copy?"Copie : ":"Sur l'ordinateur : ")+v}r.append(g)}
       r.append(el("span","m",e.mtime?DATE.format(e.mtime*1000):""),el("span","m",type(e)),el("span","m r",size(e.size)));return r}),...(rows.length?[]:[el("p","empty",s?"Aucun résultat.":o.empty&&!x.data.path?o.empty:"Ce dossier est vide.")]));paint()}
   function paint(){for(const r of list.querySelectorAll(".xrow")){const i=+r.dataset.i;r.setAttribute("aria-selected",x.sel.has(rows[i].path));r.classList.toggle("cur",i===cur)}
     if(cur>=0&&rows[cur])list.setAttribute("aria-activedescendant",id+"-"+cur);else list.removeAttribute("aria-activedescendant");
@@ -2096,14 +2119,14 @@ const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans
   load:async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/")))path=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"";
     const st=new Map(S.files.map(f=>[f.path,PSTATE[f.state]])),pre=path?path+"/":"",m=new Map(),tops=new Set();
     for(const f of T){const top=f.path.indexOf("/");if(top>0)tops.add(f.path.slice(0,top));if(!f.path.startsWith(pre))continue;const rest=f.path.slice(pre.length),i=rest.indexOf("/"),s=st.get(f.path);
-      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||(U.has(f.path)?"Nouvelle version":"À jour"),upd:U.has(f.path),origin:O[f.path]||""});if(q)continue}
-      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour",origin:O[p]||""};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;if(d.upd&&d.state==="À jour")d.state="Nouvelle version";m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d){d.upd=true;if(d.state==="À jour")d.state="Nouvelle version"}}}
+      if(q||i<0){m.set(f.path,{name:rest.slice(rest.lastIndexOf("/")+1),label:q?rest:null,path:f.path,dir:false,size:f.size,mtime:f.mtime,state:s||(U.has(f.path)?"Nouvelle version":"À jour"),upd:U.has(f.path),origin:O[f.path]||"",copy:CP[f.path]||"",local:ROOT?ROOT+SEP+f.path.split("/").join(SEP):""});if(q)continue}
+      else{const n=rest.slice(0,i),p=pre+n,d=m.get(p)||{name:n,path:p,dir:true,size:0,mtime:0,state:"À jour",origin:O[p]||"",copy:CP[p]||"",local:ROOT?ROOT+SEP+p.split("/").join(SEP):""};d.size+=f.size||0;d.mtime=Math.max(d.mtime,f.mtime||0);if(s)d.state="Modifié";if(U.has(f.path))d.upd=true;if(d.upd&&d.state==="À jour")d.state="Nouvelle version";m.set(p,d)}}if(!q)for(const u of U){if(!u.startsWith(pre))continue;const i=u.slice(pre.length).indexOf("/");if(i>0){const d=m.get(pre+u.slice(pre.length).slice(0,i));if(d){d.upd=true;if(d.state==="À jour")d.state="Nouvelle version"}}}
     const parts=path?path.split("/"):[];
     return{path,parent:path?parts.slice(0,-1).join("/"):null,entries:[...m.values()],crumbs:[{name:base(repo),path:""},...parts.map((n,i)=>({name:n,path:parts.slice(0,i+1).join("/")}))],
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
 function tcount(){if(!$("untrack"))return;{const u=$("upd"),ks=[...PX.sel.keys()],k=ks.length?[...U].filter(p=>ks.some(c=>p===c||p.startsWith(c+"/"))).length:U.size;u.hidden=!U.size;u.textContent="Mettre à jour"+(k?" ("+k+")":"");u.disabled=!k||!!busy}const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
-async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};F=rr.found||{};tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
+async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};F=rr.found||{};CP=rr.copies||{};ROOT=rr.root||"";SEP=rr.sep||"/";tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
 $("vno").onclick=()=>$("view").close();
 $("ren").onclick=()=>{const e=[...PX.sel.values()][0];dialog(e.dir?"Renommer le dossier":"Renommer le fichier","Renommer",[["to","Nouveau nom",e.path,""]],async d=>{await act("rename",{path:e.path,to:d.to},"C'est renommé. Enregistrez ce changement dans l'onglet « Changements ».");PX.sel.clear()})};
 function choose(l,opts){const c=$("choice");c.querySelector("h3").textContent=l.length>1?"Supprimer "+l.length+" fichiers":"Supprimer 1 fichier";
@@ -2244,7 +2267,7 @@ function settings(first,sug,note){let x;if(!first){x=el("button","","Retirer ce 
   dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1]],
     d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),x,note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
 $("settings").onclick=()=>settings(false);
-const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!confirm("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""))});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
+const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!confirm("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
 window.addEventListener("focus",()=>{if(!S&&H&&!busy&&!document.querySelector("dialog[open]"))loadHome();if(repo&&S&&!busy&&!$("dlg").open&&!$("choice").open&&!$("ex").open&&!$("view").open&&!$("ld").open&&!$("cd").open&&!$("kd").open&&!$("rd").open)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})});
 const PAGEID=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");let leaving=false,lostN=0;
 async function alive(){while(!leaving){try{const r=await fetch("/vie",{method:"POST",headers:{"X-Token":TOKEN,"X-Page":PAGEID}});if(r.status===403){say("L'application a été relancée. Rechargez cette page.","err");return}
@@ -2749,6 +2772,11 @@ Enregistrez ou retirez d'abord vos changements en cours (y compris ceux retirés
 Le projet est déjà à cette version.⇒The project is already at this version.
 Enregistrement inconnu.⇒Unknown save.
 La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :⇒The folder window does not open. Paste here the path of the folder to save to:
+\nCopie : ⇒\nCopy: 
+\nSur l'ordinateur : ⇒\nOn this computer: 
+Vient de : ⇒Comes from: 
+Copie : ⇒Copy: 
+Sur l'ordinateur : ⇒On this computer: 
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3247,6 +3275,11 @@ Enregistrez ou retirez d'abord vos changements en cours (y compris ceux retirés
 Le projet est déjà à cette version.⇒El proyecto ya está en esta versión.
 Enregistrement inconnu.⇒Guardado desconocido.
 La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :⇒La ventana de selección no se abre. Pegue aquí la ruta de la carpeta donde guardar:
+\nCopie : ⇒\nCopia: 
+\nSur l'ordinateur : ⇒\nEn este ordenador: 
+Vient de : ⇒Viene de: 
+Copie : ⇒Copia: 
+Sur l'ordinateur : ⇒En este ordenador: 
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3341,7 +3374,7 @@ GUIDE = {
   ("Envoyer (1)", "Envoie sur GitHub ce qui est enregistré mais pas encore envoyé. Le chiffre indique combien d'enregistrements attendent."),
   ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est."),
   ("Actualiser", "Relit le dépôt et l'état du serveur."),
-  ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier, directement dans le dernier dossier choisi pour ce projet. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
+  ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier, directement dans le dernier dossier choisi pour ce projet. Sloop suit ensuite la copie : si elle est modifiée, le fichier affiche « Nouvelle version » et « Mettre à jour » la ramène dans le projet. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
   ("Récupérer des fichiers disparus", "Retrouve les fichiers supprimés dont Git garde une copie."),
   ("Ajouter des fichiers ou des dossiers", "Copie dans le projet des fichiers venant d'ailleurs sur votre ordinateur (**Fichier…**, **Dossier…**, ou **Parcourir** puis **Copier dans**). Ils apparaissent ensuite dans « Changements ».")]]),
  ("Écran 1 : Fichiers du projet", [
@@ -3354,7 +3387,7 @@ GUIDE = {
    ("Renommer", "Renomme le fichier ou le dossier coché (un seul à la fois)."),
    ("Supprimer", "Retire les éléments cochés (voir ci-dessous)."),
    ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
-   ("Origine", "Dans la vue Détails : d'où vient un fichier ou un dossier ajouté. En gardant la souris sur un fichier, l'info-bulle affiche aussi « Vient de : » et le chemin complet."),
+   ("Origine", "Dans la vue Détails : d'où vient un fichier ajouté (noir), sinon l'endroit de sa dernière copie faite avec « Enregistrer sur mon ordinateur » (vert), sinon son emplacement sur l'ordinateur (gris). L'info-bulle du fichier montre les trois chemins."),
    ("Vider la sélection", "Décoche tout.")],
   "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé, Conflit, ou Nouvelle version (l'original a changé : voir « Mettre à jour »).",
   ["**Retirer du dépôt seulement** : le fichier n'est plus suivi par Git, mais il reste sur votre ordinateur.",
@@ -3452,7 +3485,7 @@ GUIDE = {
   ("Push (1)", "Sends to GitHub what is saved but not pushed yet. The number says how many saves are waiting."),
   ("Check server", "Compares your computer with GitHub and tells you whether everything is there."),
   ("Refresh", "Reads the repository and the server status again."),
-  ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder, right in the last folder chosen for this project. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
+  ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder, right in the last folder chosen for this project. Sloop then follows the copy: if it is changed, the file shows “New version” and “Update” brings it back into the project. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
   ("Recover missing files", "Finds deleted files that Git still keeps a copy of."),
   ("Add files or folders", "Copies files from elsewhere on your computer into the project (**File…**, **Folder…**, or **Browse** then **Copy to**). They then show up in “Changes”.")]]),
  ("Screen 1: Project files", [
@@ -3465,7 +3498,7 @@ GUIDE = {
    ("Rename", "Renames the ticked file or folder (one at a time)."),
    ("Delete", "Removes the ticked items (see below)."),
    ("Icons / Details", "Large icons, or a list with status, date, type and size."),
-   ("Origin", "In Details view: where an added file or folder comes from. Hovering over a file also shows “Comes from:” and the full path."),
+   ("Origin", "In Details view: where an added file comes from (black), otherwise where its last “Save to my computer” copy is (green), otherwise where it sits on the computer (grey). The file's tooltip shows all three paths."),
    ("Clear selection", "Unticks everything.")],
   "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed, Conflict, or New version (the original changed: see “Update”).",
   ["**Remove from the repository only**: Git stops tracking the file, but it stays on your computer.",
@@ -3564,7 +3597,7 @@ GUIDE = {
   ("Enviar (1)", "Envía a GitHub lo que está guardado pero aún no enviado. El número indica cuántos guardados esperan."),
   ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está allí."),
   ("Actualizar", "Vuelve a leer el repositorio y el estado del servidor."),
-  ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta, directamente en la última carpeta elegida para este proyecto. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
+  ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta, directamente en la última carpeta elegida para este proyecto. Sloop sigue luego la copia: si se modifica, el archivo muestra «Nueva versión» y «Poner al día» la trae de vuelta al proyecto. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
   ("Recuperar archivos desaparecidos", "Encuentra archivos borrados de los que Git guarda una copia."),
   ("Añadir archivos o carpetas", "Copia al proyecto archivos de otro lugar de su ordenador (**Archivo…**, **Carpeta…**, o **Examinar** y luego **Copiar en**). Después aparecen en «Cambios».")]]),
  ("Pantalla 1: Archivos del proyecto", [
@@ -3577,7 +3610,7 @@ GUIDE = {
    ("Renombrar", "Cambia el nombre del archivo o carpeta marcado (uno a la vez)."),
    ("Eliminar", "Quita los elementos marcados (ver abajo)."),
    ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
-   ("Origen", "En la vista Detalles: de dónde viene un archivo o una carpeta añadidos. Al pasar el ratón sobre un archivo, la información muestra también «Viene de:» y la ruta completa."),
+   ("Origen", "En la vista Detalles: de dónde viene un archivo añadido (negro), si no, dónde está su última copia hecha con «Guardar en mi ordenador» (verde), si no, dónde está en el ordenador (gris). La información del archivo muestra las tres rutas."),
    ("Vaciar la selección", "Desmarca todo.")],
   "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado, Conflicto, o Nueva versión (el original cambió: vea «Poner al día»).",
   ["**Solo quitar del repositorio**: Git deja de seguir el archivo, pero sigue en su ordenador.",

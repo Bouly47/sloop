@@ -244,5 +244,21 @@ class Depot(unittest.TestCase):
                 g.parcourir("folder")
 
 
+    def test_suivre_la_copie(self):
+        os.environ["SLOOP_SANS_EXPLORATEUR"] = "1"
+        self.ecrire("aide.html", "v1")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "un")
+        dest = Path(tempfile.mkdtemp())
+        g.exporter(str(self.d), ["aide.html"], str(dest))
+        self.assertEqual(Path(g.lire_liens(str(self.d))["copies"]["aide.html"]["src"]), (dest / "aide.html").resolve())
+        self.assertEqual(g.mises_a_jour(str(self.d)), {})
+        (dest / "aide.html").write_text("v2 dans la copie")
+        self.assertEqual(list(g.mises_a_jour(str(self.d))), ["aide.html"])
+        g.mettre_a_jour(str(self.d), ["aide.html"])
+        self.assertEqual((self.d / "aide.html").read_text(), "v2 dans la copie")
+        self.assertEqual(g.mises_a_jour(str(self.d)), {})
+
+
 if __name__ == "__main__":
     unittest.main()
