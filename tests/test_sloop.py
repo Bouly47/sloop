@@ -229,5 +229,20 @@ class Depot(unittest.TestCase):
             g.revenir(str(self.d), "pas un code")
 
 
+    def test_fenetre_de_choix_plan_b(self):
+        from unittest import mock
+        def introuvable(*a, **k):
+            raise FileNotFoundError(2, "Le fichier spécifié est introuvable")
+        def fenetre(mode, sortie, depart=""):
+            Path(sortie).write_text('["choisi"]', "utf-8")
+        with mock.patch.object(g.subprocess, "run", introuvable), mock.patch.object(g, "choisir", fenetre):
+            self.assertEqual(g.parcourir("folder"), ["choisi"])
+        def casse(*a, **k):
+            raise RuntimeError("pas d'écran")
+        with mock.patch.object(g.subprocess, "run", introuvable), mock.patch.object(g, "choisir", casse):
+            with self.assertRaises(g.Erreur):
+                g.parcourir("folder")
+
+
 if __name__ == "__main__":
     unittest.main()
