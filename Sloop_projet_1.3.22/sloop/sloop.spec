@@ -1,4 +1,5 @@
 # Recette PyInstaller : un .exe sous Windows, un .app sous Mac, un fichier exécutable sous Linux.
+import os
 import re
 import sys
 
@@ -22,6 +23,11 @@ if sys.platform == "darwin":
     app = BUNDLE(coll, name="Sloop.app", icon="icones/sloop.icns", bundle_identifier="local.sloop",
                  version=version, info_plist={"LSUIElement": True, "NSHighResolutionCapable": True,
                                                "NSHumanReadableCopyright": "© 2026 Nordily"})
+elif sys.platform == "win32" and os.environ.get("SLOOP_DOSSIER"):
+    # Version « dossier » pour Windows : le programme et ses fichiers côte à côte, rien à décompresser.
+    exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Sloop", console=False, upx=False,
+              icon="icones/sloop.ico", version=infos)
+    coll = COLLECT(exe, a.binaries, a.datas, name="Sloop", upx=False)
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="Sloop", console=False, upx=False,
               icon="icones/sloop.ico" if sys.platform == "win32" else None, version=infos)

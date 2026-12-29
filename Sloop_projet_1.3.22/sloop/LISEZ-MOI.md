@@ -40,7 +40,7 @@ Puis téléchargez, dans la page **Releases** de ce dépôt, le fichier de votre
 
 | Système | Fichier |
 |---|---|
-| Windows | `Sloop-Windows.exe` |
+| Windows | `Sloop-Windows.exe`, ou `Sloop-Windows-dossier.zip` si l'antivirus bloque le premier (décompressez-le, puis ouvrez `Sloop.exe`) |
 | Mac récent (puce Apple) | `Sloop-Mac-Apple-Silicon.zip` |
 | Mac plus ancien (Intel) | `Sloop-Mac-Intel.zip` |
 | Linux (PC 64 bits) | `Sloop-Linux.tar.gz` |
@@ -59,7 +59,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.5.4"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.5.5"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.
