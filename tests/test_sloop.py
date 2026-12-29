@@ -207,5 +207,26 @@ class Depot(unittest.TestCase):
         self.assertEqual(Path(trouves["LISEZ-MOI.md"]).resolve(), (v2 / "LISEZ-MOI.md").resolve())
 
 
+    def test_revenir_a_une_version(self):
+        self.ecrire("a.txt", "v1")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "un")
+        ancien = g.git(str(self.d), "rev-parse", "--short", "HEAD").strip()
+        self.ecrire("a.txt", "v2")
+        self.ecrire("b.txt", "neuf")
+        g.git(str(self.d), "add", "-A")
+        g.git(str(self.d), "commit", "-qm", "deux")
+        r = g.revenir(str(self.d), ancien)
+        self.assertEqual(r["removed"], 1)
+        self.assertEqual((self.d / "a.txt").read_text(), "v1")
+        self.assertFalse((self.d / "b.txt").exists())
+        etats = {f["path"]: f["state"] for f in r["state"]["files"]}
+        self.assertEqual(etats, {"a.txt": "modifie", "b.txt": "supprime"})
+        with self.assertRaises(g.Erreur):
+            g.revenir(str(self.d), ancien)  # des changements sont en cours
+        with self.assertRaises(g.Erreur):
+            g.revenir(str(self.d), "pas un code")
+
+
 if __name__ == "__main__":
     unittest.main()
