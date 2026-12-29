@@ -685,14 +685,17 @@ class Depot(unittest.TestCase):
     def test_v16_guide_pour_commencer(self):
         self.assertEqual(g.api("repos", {}).get("guide"), {})
         r = g.api("guide", {"step": "save"})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": False})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": False, "pages": True, "seen": []})
         g.api("guide", {"step": "save"})
         g.api("guide", {"step": "pirate"})
         r = g.api("guide", {"hide": True})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": True, "force": False})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": True, "force": False, "pages": True, "seen": []})
         r = g.api("guide", {"hide": False, "force": True})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": True})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": True, "pages": True, "seen": []})
         self.assertEqual(g.api("repos", {})["guide"]["done"], ["save"])
+        g.api("guide", {"seen": "s7"})
+        r = g.api("guide", {"pages": False, "seen": "s7"})["guide"]
+        self.assertEqual((r["pages"], r["seen"]), (False, ["s7"]))
 
     def test_v16_ce_qui_a_change_dans_le_code(self):
         self.enr("app.py", "import os\n\nTOTAL = 3\n\ndef lire(x):\n    # lit\n    return x\n\ndef vieux():\n    pass\n", "Base")
