@@ -374,5 +374,169 @@ class Depot(unittest.TestCase):
             g.envoyer_jusqua(str(a), "0" * 40)
 
 
+    # ---------- Outils (1.4.0) ----------
+
+    def enr(self, nom, texte, message, push=False):
+        self.ecrire(nom, texte)
+        return self.a("commit", paths=[nom], message=message, push=push)
+
+    def test_outil_corriger_et_sauvegarde(self):
+        self.enr("a.txt", "1", "Premier", push=True)
+        with self.assertRaises(g.Erreur):
+            self.a("amend", message="Nouveau")      # déjà envoyé
+        self.enr("b.txt", "1", "Deuxiem")
+        self.ecrire("oubli.txt", "o")
+        self.a("amend", message="Deuxième", paths=["oubli.txt"])
+        t = self.a("tools")["tools"]
+        self.assertEqual(t["last"]["message"], "Deuxième")
+        self.assertIn("oubli.txt", g.suivis(self.r))
+        self.assertEqual([b["kind"] for b in t["backups"]], ["correction"])
+        self.assertTrue(any(x["kind"] == "amend" for x in t["reflog"]))
+        perdu = t["backups"][0]
+        self.assertEqual(perdu["subject"], "Deuxiem")
+        r = self.a("backup", ref=perdu["ref"], name="ancienne")
+        self.assertIn("ancienne", r["state"]["branches"])
+
+    def test_outil_mettre_de_cote(self):
+        self.enr("a.txt", "1", "Premier")
+        self.ecrire("a.txt", "2")
+        self.ecrire("neuf.txt", "n")
+        self.a("stash", message="Essai")
+        self.assertEqual(self.noms(), {})
+        c = self.a("tools")["tools"]["stashes"]
+        self.assertEqual((c[0]["subject"], c[0]["count"]), ("Essai", 2))
+        self.a("stashapply", hash=c[0]["hash"])
+        self.assertEqual(self.noms(), {"a.txt": "modifie", "neuf.txt": "nouveau"})
+        self.a("stash", message="Deux")
+        h = self.a("tools")["tools"]["stashes"][0]["hash"]
+        self.a("stashdrop", hash=h)
+        t = self.a("tools")["tools"]
+        self.assertEqual(t["stashes"], [])
+        jete = [x for x in t["backups"] if x["hash"] == h]
+        self.assertEqual(len(jete), 1)
+        self.a("backup", ref=jete[0]["ref"])
+        self.assertIn("a.txt", self.noms())
+
+    def test_outil_comparer_et_auteurs(self):
+        self.enr("p.txt", "un\ndeux\n", "V1")
+        self.enr("p.txt", "un\nDEUX\ntrois\n", "V2")
+        v = self.a("fileversions", path="p.txt")["versions"]
+        self.assertEqual([x["subject"] for x in v], ["V2", "V1"])
+        d = self.a("compare", path="p.txt", a=v[1]["hash"], b=v[0]["hash"])["diff"]
+        self.assertIn("-deux", d)
+        self.assertIn("+trois", d)
+        self.ecrire("p.txt", "un\nDEUX\ntrois\nquatre\n")
+        self.assertIn("+quatre", self.a("compare", path="p.txt", a=v[0]["hash"], b="")["diff"])
+        lignes = self.a("blame", path="p.txt", ref="")["lines"]
+        self.assertEqual([x["subject"] for x in lignes[:3]], ["V1", "V2", "V2"])
+        self.assertTrue(lignes[3]["new"])
+        with self.assertRaises(g.Erreur):
+            self.a("compare", path="../x", a=v[0]["hash"], b="")
+
+    def test_outil_etiquettes(self):
+        self.enr("a.txt", "1", "Premier", push=True)
+        self.a("tag", name="v1.0", hash="", message="Première version")
+        with self.assertRaises(g.Erreur):
+            self.a("tag", name="v 1", hash="")
+        st = self.a("state")["state"]
+        self.assertEqual(st["log"][0]["tags"], ["v1.0"])
+        self.assertEqual(self.a("tagsremote")["remote"], [])
+        self.a("tagpush", names=["v1.0"])
+        self.assertEqual(self.a("tagsremote")["remote"], ["v1.0"])
+        self.a("tagdelete", name="v1.0", remote=True)
+        self.assertEqual(self.a("tagsremote")["remote"], [])
+        self.assertEqual(self.a("tools")["tools"]["tags"], [])
+
+    def test_outil_prendre_et_reorganiser(self):
+        self.enr("a.txt", "1", "Base", push=True)
+        self.a("branch", branch="essai")
+        self.enr("b.txt", "b", "Sur essai")
+        self.a("switch", branch="main")
+        lst = self.a("picklist", branch="essai")["commits"]
+        self.assertEqual([c["subject"] for c in lst], ["Sur essai"])
+        self.a("pick", hash=lst[0]["hash"])
+        self.assertTrue((self.d / "b.txt").exists())
+        self.assertEqual(self.a("picklist", branch="essai")["commits"], [])
+        self.enr("c.txt", "c", "Trois")
+        self.enr("d.txt", "d", "Quatre")
+        att = list(reversed(g.a_envoyer(self.r)))
+        self.assertEqual(len(att), 3)
+        plan = [{"hash": att[0]["hash"], "message": "Pris de essai"},
+                {"hash": att[1]["hash"], "message": "C et D"},
+                {"hash": att[2]["hash"], "message": "", "join": True}]
+        self.a("tag", name="v2", hash=att[2]["hash"], message="Deux")
+        self.a("reorder", plan=plan)
+        self.assertEqual(g.etiquettes(self.r)[0]["hash"], git(self.d, "rev-parse", "HEAD").strip())
+        self.assertEqual([c["subject"] for c in g.a_envoyer(self.r)], ["C et D", "Pris de essai"])
+        self.assertEqual(self.noms(), {})
+        self.assertTrue((self.d / "d.txt").exists())
+        with self.assertRaises(g.Erreur):
+            self.a("reorder", plan=plan)
+
+    def test_outil_recherche_du_probleme(self):
+        for i in range(1, 9):
+            self.enr("n.txt", "bon %d" % i if i < 6 else "mauvais %d" % i, "Version %d" % i)
+        log = self.a("state")["state"]["log"]
+        premier = log[-1]["full"]
+        r = self.a("bisectstart", good=premier)
+        self.assertTrue(r["state"]["bisect"])
+        with self.assertRaises(g.Erreur):
+            self.a("commit", paths=["n.txt"], message="non")
+        for _ in range(10):
+            ok = (self.d / "n.txt").read_text().startswith("bon")
+            r = self.a("bisectanswer", answer="good" if ok else "bad")
+            if "found" in r:
+                break
+        self.assertEqual(r["found"]["subject"], "Version 6")
+        self.assertIsNone(r["state"]["bisect"])
+        self.assertEqual(r["state"]["branch"], "main")
+        self.a("bisectstart", good=premier)
+        self.assertEqual(self.a("bisectstop")["state"]["branch"], "main")
+
+    def test_outil_sous_projets(self):
+        self.enr("a.txt", "1", "Base", push=True)
+        autre = self.t / "autre"
+        autre.mkdir()
+        git(autre, "init", "-q", "-b", "main")
+        (autre / "lib.txt").write_text("lib")
+        git(autre, "add", ".")
+        git(autre, "commit", "-qm", "lib")
+        git(self.d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(autre), "lib")
+        s = self.a("tools")["tools"]["subs"]
+        self.assertEqual([(x["path"], x["state"]) for x in s], [("lib", "ok")])
+        self.assertEqual(set(self.noms()), {".gitmodules", "lib"})
+        self.a("subremove", path="lib")
+        self.assertEqual(self.a("tools")["tools"]["subs"], [])
+        with self.assertRaises(g.Erreur):
+            self.a("subadd", url="pas une adresse", path="x")
+
+    def test_outil_dossiers_de_travail(self):
+        self.enr("a.txt", "1", "Base", push=True)
+        wt = self.t / "essai"
+        r = self.a("wtadd", branch="essai", path=str(wt), new=True)
+        self.assertTrue(os.path.samefile(r["path"], wt))
+        w = self.a("tools")["tools"]["worktrees"]
+        self.assertEqual([x["branch"] for x in w], ["main", "essai"])
+        (wt / "x.txt").write_text("x")
+        with self.assertRaises(g.Erreur):
+            self.a("wtremove", path=w[1]["path"])
+        (wt / "x.txt").unlink()
+        r = self.a("wtremove", path=w[1]["path"])
+        self.assertFalse(wt.exists())
+        self.assertTrue(Path(r["trash"], "essai", "a.txt").exists())
+        self.assertEqual(len(self.a("tools")["tools"]["worktrees"]), 1)
+
+    def test_outil_gros_fichiers(self):
+        self.enr("a.txt", "1", "Base")
+        t = self.a("tools")["tools"]["lfs"]
+        if not t["present"]:
+            self.skipTest("Git LFS absent")
+        self.a("lfstrack", pattern="*.mp4")
+        self.assertEqual(self.a("tools")["tools"]["lfs"]["patterns"], ["*.mp4"])
+        with self.assertRaises(g.Erreur):
+            self.a("lfstrack", pattern="a b")
+        self.a("lfsuntrack", pattern="*.mp4")
+        self.assertEqual(self.a("tools")["tools"]["lfs"]["patterns"], [])
+
 if __name__ == "__main__":
     unittest.main()

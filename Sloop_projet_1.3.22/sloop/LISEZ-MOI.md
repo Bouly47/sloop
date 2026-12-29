@@ -21,6 +21,11 @@ Créé par **Nordily** (Alain Boily). En français, anglais et espagnol.
   choisi dans les Réglages du projet), retient le dernier dossier choisi
   et suit la copie : si elle change, « Mettre à jour » la ramène dans le projet.
 - Revient à une version passée de tout le projet, depuis l'Historique, sans rien effacer.
+- Onglet **Outils** (1.4.0) : corriger le dernier enregistrement, mettre de côté, comparer deux versions
+  d'un fichier et voir qui a écrit chaque ligne, étiquettes, retrouver un travail perdu, gros fichiers (Git LFS),
+  prendre un changement d'une autre branche, réorganiser les enregistrements pas encore envoyés,
+  trouver quand un problème est apparu, sous-projets et dossiers de travail.
+  Avant chaque opération qui change l'historique, Sloop garde une copie : rien n'est perdu.
 - Info-bulles partout, guide intégré (bouton « ? » ou touche **F1**) dans les trois langues.
 
 ## Installer
@@ -50,7 +55,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.3.34"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.4.0"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.
