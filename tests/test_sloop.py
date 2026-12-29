@@ -260,5 +260,35 @@ class Depot(unittest.TestCase):
         self.assertEqual(g.mises_a_jour(str(self.d)), {})
 
 
+    def test_branches_fusion_et_suppression(self):
+        r = str(self.d)
+        self.ecrire("a.txt", "base\n")
+        g.git(r, "add", "-A")
+        g.git(r, "commit", "-qm", "un")
+        principale = g.branche(r)
+        g.git(r, "switch", "-q", "-c", "idee")
+        self.ecrire("a.txt", "idee\n")
+        g.git(r, "commit", "-qam", "idee")
+        g.git(r, "switch", "-q", principale)
+        noms = {b["name"] for b in g.branches(r)["local"]}
+        self.assertEqual(noms, {principale, "idee"})
+        # Pas fusionnée : Sloop demande avant de perdre des enregistrements.
+        self.assertEqual(g.supprimer_branche(r, "idee"), {"unmerged": True})
+        # Conflit : la fusion reste en cours, à corriger.
+        self.ecrire("a.txt", "principale\n")
+        g.git(r, "commit", "-qam", "principale")
+        self.assertTrue(g.fusionner(r, "idee").get("conflict"))
+        g.git(r, "merge", "--abort")
+        # Sans conflit : fusion faite, puis la branche peut partir.
+        g.git(r, "reset", "-q", "--hard", "HEAD~1")
+        self.assertTrue(g.fusionner(r, "idee").get("merged"))
+        self.assertTrue(g.fusionner(r, "idee").get("uptodate"))
+        g.renommer_branche(r, "idee", "idee-2")
+        g.supprimer_branche(r, "idee-2")
+        self.assertEqual({b["name"] for b in g.branches(r)["local"]}, {principale})
+        with self.assertRaises(g.Erreur):
+            g.supprimer_branche(r, principale)
+
+
 if __name__ == "__main__":
     unittest.main()
