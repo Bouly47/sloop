@@ -548,5 +548,94 @@ class Depot(unittest.TestCase):
         self.a("lfsuntrack", pattern="*.mp4")
         self.assertEqual(self.a("tools")["tools"]["lfs"]["patterns"], [])
 
+    # ---------- 1.5.0 ----------
+
+    def test_v15_verifier_avant_envoi_et_retirer(self):
+        self.enr("a.txt", "1", "Base", push=True)
+        self.ecrire(".env", "CLE=1")
+        self.ecrire("config.py", 'password = "Tr3sSecret!"\ncle = "ghp_' + "a" * 36 + '"\n')
+        self.a("commit", paths=[".env", "config.py"], message="Config")
+        r = self.a("pushcheck")
+        genres = sorted((x["path"], x["kind"]) for x in r["alerts"])
+        self.assertEqual(genres, [(".env", "fichier"), ("config.py", "github"), ("config.py", "motdepasse")])
+        self.assertNotIn("Tr3sSecret", str(r))
+        self.a("purge", path=".env")
+        self.assertEqual([x["path"] for x in self.a("pushcheck")["alerts"]], ["config.py", "config.py"])
+        self.assertTrue((self.d / ".env").exists())
+        self.assertIn("/.env", (self.d / ".gitignore").read_text())
+        self.assertNotIn(".env", git(self.d, "ls-tree", "-r", "--name-only", "HEAD"))
+        self.assertTrue(any(b["kind"] == "retrait" for b in self.a("tools")["tools"]["backups"]))
+
+    def test_v15_annuler(self):
+        self.enr("a.txt", "un\n", "Base", push=True)
+        self.enr("a.txt", "deux\n", "Deux", push=True)
+        h = self.a("state")["state"]["log"][0]["full"]
+        self.a("undo", hash=h)
+        self.assertEqual((self.d / "a.txt").read_text(), "un\n")
+        self.assertEqual(self.a("state")["state"]["log"][0]["subject"], "Annule « Deux »")
+        with self.assertRaises(g.Erreur):
+            self.a("undo", hash=h)          # déjà annulé
+        self.enr("b.txt", "b", "Oups")
+        self.a("undolast")
+        self.assertEqual(self.noms(), {"b.txt": "nouveau"})
+        self.assertEqual(self.a("state")["state"]["log"][0]["subject"], "Annule « Deux »")
+        self.a("push")
+        with self.assertRaises(g.Erreur):
+            self.a("undolast")
+
+    def test_v15_regler_un_conflit(self):
+        self.enr("p.txt", "base\n", "Base", push=True)
+        self.a("branch", branch="autre")
+        self.enr("p.txt", "autre\n", "Sur autre")
+        self.a("switch", branch="main")
+        self.enr("p.txt", "main\n", "Sur main")
+        r = g.api("brmerge", {"repo": self.r, "branch": "autre"})
+        self.assertEqual(self.noms().get("p.txt"), "conflit")
+        v = self.a("conflict", path="p.txt")
+        self.assertEqual((v["mine"], v["theirs"]), ("main\n", "autre\n"))
+        self.a("resolve", path="p.txt", choice="both")
+        t = (self.d / "p.txt").read_text()
+        self.assertIn("main", t)
+        self.assertIn("autre", t)
+        self.assertNotEqual(self.noms().get("p.txt"), "conflit")
+
+    def test_v15_enregistrer_une_partie(self):
+        self.enr("p.txt", "".join("ligne %d\n" % i for i in range(1, 31)), "Base")
+        lignes = ["ligne %d\n" % i for i in range(1, 31)]
+        lignes[1] = "DEUX\n"
+        lignes[27] = "VINGT-HUIT\n"
+        self.ecrire("p.txt", "".join(lignes))
+        m = self.a("hunks", path="p.txt")["hunks"]
+        self.assertEqual(len(m), 2)
+        self.a("commitparts", path="p.txt", parts=[0], message="Seulement le début")
+        self.assertIn("DEUX", git(self.d, "show", "HEAD:p.txt"))
+        self.assertNotIn("VINGT-HUIT", git(self.d, "show", "HEAD:p.txt"))
+        self.assertIn("VINGT-HUIT", (self.d / "p.txt").read_text())
+        self.assertEqual(self.noms(), {"p.txt": "modifie"})
+        self.assertEqual(len(self.a("hunks", path="p.txt")["hunks"]), 1)
+
+    def test_v15_changer_l_ordre_et_retirer(self):
+        self.enr("a.txt", "a", "Base", push=True)
+        self.enr("b.txt", "b", "B")
+        self.enr("c.txt", "c", "C")
+        self.enr("d.txt", "d", "D")
+        att = list(reversed(g.a_envoyer(self.r)))
+        plan = [{"hash": att[2]["hash"], "message": "D d'abord"}, {"hash": att[0]["hash"], "message": "B"},
+                {"hash": att[1]["hash"], "message": "C", "drop": True}]
+        self.a("reorder", plan=plan)
+        self.assertEqual([c["subject"] for c in g.a_envoyer(self.r)], ["B", "D d'abord"])
+        self.assertFalse((self.d / "c.txt").exists())
+        self.assertEqual(self.noms(), {})
+        b = [x for x in self.a("tools")["tools"]["backups"] if x["kind"] == "reorganisation"][0]
+        self.a("backup", ref=b["ref"], name="avant")
+        self.assertIn("c.txt", git(self.d, "ls-tree", "-r", "--name-only", "avant"))
+
+    def test_v15_chercher(self):
+        self.enr("contact.html", "c", "Ajoute la page")
+        self.enr("a.txt", "a", "Corrige le Menu")
+        self.assertEqual([x["subject"] for x in self.a("search", q="menu")["results"]], ["Corrige le Menu"])
+        self.assertEqual([x["subject"] for x in self.a("search", q="CONTACT")["results"]], ["Ajoute la page"])
+        self.assertEqual(self.a("search", q="rien du tout")["results"], [])
+
 if __name__ == "__main__":
     unittest.main()

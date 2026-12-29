@@ -26,6 +26,10 @@ Créé par **Nordily** (Alain Boily). En français, anglais et espagnol.
   prendre un changement d'une autre branche, réorganiser les enregistrements pas encore envoyés,
   trouver quand un problème est apparu, sous-projets et dossiers de travail.
   Avant chaque opération qui change l'historique, Sloop garde une copie : rien n'est perdu.
+- **Protection et corrections** (1.5.0) : avant chaque envoi, Sloop cherche les mots de passe, les clés et les
+  fichiers trop gros, et peut retirer un fichier des envois ; annuler le dernier enregistrement ou n'importe quel
+  changement ; régler un conflit en choisissant sa version ; enregistrer seulement une partie d'un fichier ;
+  changer l'ordre des enregistrements ; chercher dans l'historique ; message proposé automatiquement.
 - Info-bulles partout, guide intégré (bouton « ? » ou touche **F1**) dans les trois langues.
 
 ## Installer
@@ -55,7 +59,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.4.2"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.5.0"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.
