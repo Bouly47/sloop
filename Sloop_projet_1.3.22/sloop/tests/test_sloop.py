@@ -348,5 +348,31 @@ class Depot(unittest.TestCase):
         self.assertTrue(g.fusionner(str(a), "master").get("uptodate"))
 
 
+    def test_envoyer_une_partie(self):
+        base = Path(tempfile.mkdtemp())
+        srv, a = base / "srv.git", base / "A"
+        g.git(str(base), "init", "-q", "--bare", str(srv))
+        g.git(str(base), "clone", "-q", str(srv), str(a))
+        g.git(str(a), "config", "user.name", "X")
+        g.git(str(a), "config", "user.email", "x@x")
+        g.git(str(a), "switch", "-q", "-c", "master")
+        for n in ("un", "deux", "trois"):
+            (a / (n + ".txt")).write_text(n)
+            g.git(str(a), "add", "-A")
+            g.git(str(a), "commit", "-qm", n)
+        attente = g.a_envoyer(str(a))
+        self.assertEqual([c["subject"] for c in attente], ["trois", "deux", "un"])
+        self.assertEqual(attente[0]["files"], [{"state": "A", "path": "trois.txt"}])
+        g.envoyer_jusqua(str(a), attente[1]["hash"])  # « un » et « deux » seulement
+        self.assertEqual([c["subject"] for c in g.a_envoyer(str(a))], ["trois"])
+        g.envoyer_jusqua(str(a), None)
+        self.assertEqual(g.a_envoyer(str(a)), [])
+        with self.assertRaises(g.Erreur):
+            (a / "q.txt").write_text("q")
+            g.git(str(a), "add", "-A")
+            g.git(str(a), "commit", "-qm", "q")
+            g.envoyer_jusqua(str(a), "0" * 40)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.33"
+VERSION = "1.3.34"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1045,6 +1045,54 @@ def envoyer(repo):
         git(repo, "push", "-u", nom, b)
 
 
+def a_envoyer(repo):
+    """Les enregistrements qui ne sont pas encore sur le serveur, du plus récent au plus ancien, avec leurs fichiers."""
+    if not a_commit(repo):
+        return []
+    nom, _ = distant(repo)
+    if git(repo, "rev-parse", "@{upstream}", check=False)[0] == 0:
+        borne = ["@{upstream}..HEAD"]
+    else:
+        borne = ["HEAD"] + (["--not", "--remotes=" + nom] if nom else [])
+    out = git(repo, "log", "-200", "-z", "--date=format:%Y-%m-%d %H:%M", "--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s", *borne)
+    res = []
+    for l in out.split("\0"):
+        l = l.strip("\n")
+        if not l:
+            continue
+        h, court, a, d, sujet = l.split("\x1f", 4)
+        lignes = git(repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "--root", "-z", h, check=False)[1].split("\0")
+        fichiers = []
+        for i in range(0, len(lignes) - 1, 2):
+            if lignes[i] and len(fichiers) < 30:
+                fichiers.append({"state": lignes[i][:1], "path": lignes[i + 1]})
+        res.append({"hash": h, "short": court, "author": a, "date": d, "subject": sujet, "files": fichiers,
+                    "more": max(0, len([x for x in lignes[::2] if x]) - len(fichiers))})
+    return res
+
+
+def envoyer_jusqua(repo, h):
+    """Envoie seulement les enregistrements jusqu'à celui choisi (les plus anciens d'abord, comme Git l'exige)."""
+    attente = a_envoyer(repo)
+    if not attente:
+        return
+    if not h or h == attente[0]["hash"]:
+        envoyer(repo)
+        return
+    if h not in {c["hash"] for c in attente}:
+        raise Erreur("Enregistrement inconnu.")
+    b = branche(repo)
+    nom, _ = distant(repo)
+    if not b:
+        raise Erreur("Vous n'êtes sur aucune branche. Choisissez-en une d'abord.")
+    if not nom:
+        raise Erreur("Aucune adresse distante. Ajoutez-la dans « Réglages ».")
+    git(repo, "push", nom, "%s:refs/heads/%s" % (h, b))
+    if git(repo, "rev-parse", "@{upstream}", check=False)[0] != 0:
+        git(repo, "fetch", nom, b, check=False)
+        git(repo, "branch", "--set-upstream-to=%s/%s" % (nom, b), b, check=False)
+
+
 def recuperer(repo):
     b = branche(repo)
     nom, _ = distant(repo)
@@ -1841,6 +1889,8 @@ def api(action, d):
     if action == "cols":
         garder_colonnes(repo, d.get("key"), d.get("widths"))
         return {"ok": True}
+    if action == "outgoing":
+        return {"commits": a_envoyer(repo), "branch": branche(repo) or ""}
     if action == "branches":
         return branches(repo)
     if action == "brmerge":
@@ -1902,7 +1952,7 @@ def api(action, d):
     elif action == "rename":
         renommer(repo, d.get("path"), d.get("to"))
     elif action == "push":
-        envoyer(repo)
+        envoyer_jusqua(repo, d.get("upto"))
     elif action == "pull":
         try:
             recuperer(repo)
@@ -2083,6 +2133,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 #brbtn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2.2'/%3E%3Ccircle cx='6' cy='19' r='2.2'/%3E%3Ccircle cx='18' cy='7' r='2.2'/%3E%3Cpath d='M6 7.2v9.6M18 9.2c0 5-7 3.5-11 7.8'/%3E%3C/svg%3E")}#brd{max-width:760px;width:calc(100vw - 32px)}.brcur{margin:0 0 8px;color:var(--mute)}#brlist{max-height:60vh;overflow:auto;border-top:1px solid var(--line)}.brrow{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid var(--line)}.brrow.now{background:var(--sel)}.brtxt{min-width:0;flex:1}.brtxt b{margin-right:8px;overflow-wrap:anywhere}.brtxt small{display:block;color:var(--mute);margin-top:3px;overflow-wrap:anywhere}.brtag{display:inline-block;font-size:12px;padding:1px 7px;margin:0 6px 2px 0;border-radius:10px;background:#eef1f6;color:var(--mute)}.brtag.now{background:#0a2a5c;color:#fff}.brtag.up{background:#e8f3ed;color:var(--add)}.bract{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:none;max-width:64%}.bract .lnk{height:30px;padding:0 9px;font-size:13px;background:none;border:1px solid var(--line);border-radius:7px;color:var(--ink)}.bract .lnk:hover{background:var(--sel)}.bract .lnk.strong{border-color:#0a2a5c;color:#0a2a5c;font-weight:600}.bract .lnk.del{color:var(--del)}.brh{margin:14px 4px 4px;font-size:13px;color:var(--mute);font-weight:600}#brnew{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}@media(max-width:620px){.brrow{flex-wrap:wrap}.bract{max-width:none;justify-content:flex-start}}
 .ops .brgrp{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border:1px solid rgba(255,255,255,.55);border-radius:9px}.ops .brgrp select{margin:0;border-color:transparent}.ops .brgrp #brbtn{height:30px}
 @media(min-width:761px){.xp.rs.rs.rs .xhead,.xp.rs.rs.rs .xrow{grid-template-columns:var(--cols);width:max-content;min-width:100%}}.xhead button{position:relative}.xhead .rz{position:absolute;top:2px;bottom:2px;right:-6px;width:9px;cursor:col-resize;z-index:2;touch-action:none}.xhead .rz::after{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:1px;background:var(--line)}.xhead .rz:hover::after,.rzing .xhead .rz::after{background:var(--accent);width:2px;left:3px}.rzing,.rzing *{cursor:col-resize!important;user-select:none!important}.xlist{overflow-x:auto}
+#pushd{max-width:720px;width:calc(100vw - 32px)}#pushlist{max-height:56vh;overflow:auto;border-top:1px solid var(--line)}.pushrow{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}.pushrow input{margin-top:3px;flex:none}.pushf{list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;color:var(--mute);columns:2;column-gap:18px}.pushf li{overflow-wrap:anywhere;break-inside:avoid}.pushf .st-A{color:var(--add)}.pushf .st-D{color:var(--del)}@media(max-width:620px){.pushf{columns:1}}
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
@@ -2109,7 +2160,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <dialog id="cd"><h3></h3><p id="cp"></p><div id="cu" hidden><p></p><button>Tout mettre sur cette branche</button></div><div class="box" id="cl"></div>
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout sélectionner</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vno">Fermer</button></div></dialog>
-<dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><button id="hno">Fermer</button></div></dialog>
+<dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><button id="hno">Fermer</button></div></dialog>
 <dialog id="rd" aria-labelledby="rh"><h3 id="rh">Choisir un dépôt</h3><input id="rq" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="rl"></div>
 <div class="rf"><button id="radd">+ Ajouter un dépôt</button><button id="rno">Fermer</button></div></dialog>
 <dialog id="ad"><h3>Ajouter un dépôt</h3>
@@ -2231,7 +2282,8 @@ const save=push=>run(async()=>{const gone=S.files.filter(f=>sel.has(f.path)&&f.s
   const r=await act("commit",{paths:[...sel],message:m,push},push?"C'est enregistré et envoyé.":"C'est enregistré sur votre ordinateur.");if(r.state)$("message").value=""});
 $("cpush").onclick=()=>save(true);$("conly").onclick=()=>save(false);
 $("message").onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=$("cpush").disabled?$("conly"):$("cpush");b.click()}};
-$("push").onclick=()=>run(()=>act("push",{},"C'est envoyé."));$("pull").onclick=()=>run(()=>act("pull",{},"Vous avez la dernière version."));
+$("push").onclick=()=>run(async()=>{const r=await api("outgoing",{repo});const c=r.commits||[];
+  if(!c.length)return say("Rien à envoyer : tout est déjà sur GitHub.");PC=c;PN=c.length;pushDraw();$("pushd").showModal()});$("pull").onclick=()=>run(()=>act("pull",{},"Vous avez la dernière version."));
 $("refresh").onclick=()=>run(()=>act("fetch"));
 $("abort").onclick=()=>{if(confirm("Annuler la fusion ? Les corrections de conflit déjà faites seront perdues."))run(()=>act("abort",{},"Fusion annulée."))};
 for(const n of[1,2,3])$("t"+n).onclick=()=>{tab=n;for(const k of[1,2,3])$("t"+k).setAttribute("aria-pressed",k===n);render(S)};
@@ -2500,7 +2552,18 @@ function brDelete(x){if(!confirm("Supprimer cette branche de l'ordinateur ?\n\n"
     if(r.unmerged){if(!confirm("Cette branche a des enregistrements qui ne sont dans aucune autre branche. Ils seront perdus.\n\nLa supprimer quand même ?"))return;r=await api("brdelete",{repo,branch:x.name,remote,force:true})}
     render(r.state);say("La branche est supprimée.");brOpen()})}
 $("brbtn").onclick=()=>brOpen();$("brno").onclick=()=>$("brd").close();$("brnew").onclick=()=>{$("brd").close();$("branch").value="new";$("branch").onchange()};
-$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {brd:15,ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
+let PC=[],PN=0;
+function pushDraw(){$("pushintro").textContent="Cochez les enregistrements à envoyer sur la branche « "+(S.branch||"")+" ». Les plus anciens partent d'abord : cocher un enregistrement coche aussi ceux d'avant.";
+  $("pushlist").replaceChildren(...PC.map((c,i)=>{const r=el("label","pushrow"),k=el("input");k.type="checkbox";k.checked=i>=PC.length-PN;
+    k.onchange=()=>{PN=k.checked?PC.length-i:PC.length-i-1;pushDraw()};const t=el("div","brtxt");t.append(el("b","",c.subject||"(sans message)"),el("small","",c.author+", "+c.date+", "+c.short));
+    const f=el("ul","pushf");for(const x of c.files)f.append(el("li","st-"+x.state,(x.state==="A"?"+ ":x.state==="D"?"− ":x.state==="R"?"→ ":"~ ")+x.path));if(c.more)f.append(el("li","",c.more===1?"… et 1 autre fichier":"… et "+c.more+" autres fichiers"));
+    t.append(f);r.append(k,t);return r}));
+  $("pushsum").textContent=PN===PC.length?(PN===1?"1 enregistrement sera envoyé.":PN+" enregistrements seront envoyés."):PN?PN+" sur "+PC.length+" seront envoyés ; les autres restent sur votre ordinateur.":"Cochez au moins un enregistrement.";
+  $("pushok").disabled=!PN}
+$("pushno").onclick=()=>{$("pushd").close();PN=0};
+$("pushok").onclick=()=>{const c=PC[PC.length-PN];if(!c)return;$("pushd").close();const all=PN===PC.length;PN=0;
+  run(()=>act("push",{upto:c.hash},all?"C'est envoyé.":"Les enregistrements choisis sont envoyés. Les autres restent sur votre ordinateur."))};
+$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {pushd:5,brd:15,ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2"))return 5}if(!$("home").hidden)return 4;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
 window.addEventListener("focus",()=>{if(!S&&H&&!busy&&!document.querySelector("dialog[open]"))loadHome();if(repo&&S&&!busy&&!$("dlg").open&&!$("choice").open&&!$("ex").open&&!$("view").open&&!$("ld").open&&!$("cd").open&&!$("kd").open&&!$("rd").open)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})});
 const PAGEID=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");let leaving=false,lostN=0;
 async function alive(){while(!leaving){try{const r=await fetch("/vie",{method:"POST",headers:{"X-Token":TOKEN,"X-Page":PAGEID}});if(r.status===403){say("L'application a été relancée. Rechargez cette page.","err");return}
@@ -3048,6 +3111,19 @@ Valeur non valide.⇒Invalid value.
  Les derniers changements de GitHub ont été pris aussi.⇒ The latest changes from GitHub were included too.
  GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.⇒ GitHub could not be reached: only the computer's version was merged.
  (Vérifié aussi sur GitHub.)⇒ (Also checked on GitHub.)
+Envoyer sur GitHub⇒Push to GitHub
+Cochez les enregistrements à envoyer sur la branche « ⇒Tick the saves to push to the branch “
+ ». Les plus anciens partent d'abord : cocher un enregistrement coche aussi ceux d'avant.⇒”. The oldest go first: ticking a save also ticks the ones before it.
+(sans message)⇒(no message)
+… et 1 autre fichier⇒… and 1 more file
+… et ⇒… and 
+ autres fichiers⇒ more files
+1 enregistrement sera envoyé.⇒1 save will be pushed.
+ enregistrements seront envoyés.⇒ saves will be pushed.
+ seront envoyés ; les autres restent sur votre ordinateur.⇒ will be pushed; the others stay on your computer.
+Cochez au moins un enregistrement.⇒Tick at least one save.
+Rien à envoyer : tout est déjà sur GitHub.⇒Nothing to push: everything is already on GitHub.
+Les enregistrements choisis sont envoyés. Les autres restent sur votre ordinateur.⇒The chosen saves are pushed. The others stay on your computer.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3589,6 +3665,19 @@ Valeur non valide.⇒Valor no válido.
  Les derniers changements de GitHub ont été pris aussi.⇒ También se incluyeron los últimos cambios de GitHub.
  GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.⇒ No se pudo contactar con GitHub: solo se fusionó la versión del ordenador.
  (Vérifié aussi sur GitHub.)⇒ (Comprobado también en GitHub.)
+Envoyer sur GitHub⇒Enviar a GitHub
+Cochez les enregistrements à envoyer sur la branche « ⇒Marque los guardados que se enviarán a la rama «
+ ». Les plus anciens partent d'abord : cocher un enregistrement coche aussi ceux d'avant.⇒». Los más antiguos van primero: marcar un guardado marca también los anteriores.
+(sans message)⇒(sin mensaje)
+… et 1 autre fichier⇒… y 1 archivo más
+… et ⇒… y 
+ autres fichiers⇒ archivos más
+1 enregistrement sera envoyé.⇒Se enviará 1 guardado.
+ enregistrements seront envoyés.⇒ guardados se enviarán.
+ seront envoyés ; les autres restent sur votre ordinateur.⇒ se enviarán; los demás se quedan en su ordenador.
+Cochez au moins un enregistrement.⇒Marque al menos un guardado.
+Rien à envoyer : tout est déjà sur GitHub.⇒Nada que enviar: todo está ya en GitHub.
+Les enregistrements choisis sont envoyés. Les autres restent sur votre ordinateur.⇒Los guardados elegidos se han enviado. Los demás se quedan en su ordenador.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3680,7 +3769,7 @@ GUIDE = {
   ("GitHub (nuage)", "Ouvre la page du dépôt sur GitHub, à la branche en cours, dans votre navigateur. Les boutons qui le suivent agissent sur votre dépôt en ligne. Il ne s'ouvre que si le dépôt est relié à GitHub."),
   ("main (liste)", "La branche en cours. Choisissez-en une autre, ou **Nouvelle branche** pour en créer une."),
   ("Récupérer", "Reçoit ce qui a changé sur GitHub pour ce dépôt."),
-  ("Envoyer (1)", "Envoie sur GitHub ce qui est enregistré mais pas encore envoyé. Le chiffre indique combien d'enregistrements attendent."),
+  ("Envoyer (1)", "Ouvre une fenêtre qui liste les enregistrements pas encore envoyés, avec leurs fichiers. Cochez ceux à envoyer (les plus anciens partent d'abord), puis « Envoyer ». Le chiffre indique combien attendent."),
   ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est."),
   ("Actualiser", "Relit le dépôt et l'état du serveur."),
   ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier, directement dans le dernier dossier choisi pour ce projet. Sloop suit ensuite la copie : si elle est modifiée, le fichier affiche « Nouvelle version » et « Mettre à jour » la ramène dans le projet. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
@@ -3805,7 +3894,7 @@ GUIDE = {
   ("GitHub (cloud)", "Opens the repository's GitHub page, on the current branch, in your browser. The buttons after it act on your online repository. It only opens when the repository is linked to GitHub."),
   ("main (list)", "The current branch. Pick another, or **New branch** to create one."),
   ("Pull", "Gets what changed on GitHub for this repository."),
-  ("Push (1)", "Sends to GitHub what is saved but not pushed yet. The number says how many saves are waiting."),
+  ("Push (1)", "Opens a window listing the saves not pushed yet, with their files. Tick the ones to push (the oldest go first), then “Push”. The number says how many are waiting."),
   ("Check server", "Compares your computer with GitHub and tells you whether everything is there."),
   ("Refresh", "Reads the repository and the server status again."),
   ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder, right in the last folder chosen for this project. Sloop then follows the copy: if it is changed, the file shows “New version” and “Update” brings it back into the project. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
@@ -3931,7 +4020,7 @@ GUIDE = {
   ("GitHub (nube)", "Abre la página del repositorio en GitHub, en la rama actual, en su navegador. Los botones que lo siguen actúan sobre su repositorio en línea. Solo se abre si el repositorio está vinculado con GitHub."),
   ("main (lista)", "La rama actual. Elija otra, o **Nueva rama** para crear una."),
   ("Recibir", "Recibe lo que cambió en GitHub para este repositorio."),
-  ("Enviar (1)", "Envía a GitHub lo que está guardado pero aún no enviado. El número indica cuántos guardados esperan."),
+  ("Enviar (1)", "Abre una ventana con los guardados aún no enviados y sus archivos. Marque los que se enviarán (los más antiguos van primero) y luego «Enviar». El número indica cuántos esperan."),
   ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está allí."),
   ("Actualizar", "Vuelve a leer el repositorio y el estado del servidor."),
   ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta, directamente en la última carpeta elegida para este proyecto. Sloop sigue luego la copia: si se modifica, el archivo muestra «Nueva versión» y «Poner al día» la trae de vuelta al proyecto. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
@@ -4038,7 +4127,7 @@ BULLES = [
  ("Historique", "Voir tous les enregistrements, avec la date et l'auteur.", "See every save, with the date and the author.", "Ver todos los guardados, con la fecha y el autor."),
  ("Branche", "Changer de branche ou en créer une nouvelle.", "Switch branch or create a new one.", "Cambiar de rama o crear una nueva."),
  ("Récupérer", "Recevoir ce qui a changé sur GitHub pour ce dépôt.", "Get what changed on GitHub for this repository.", "Recibir lo que cambió en GitHub para este repositorio."),
- ("Envoyer", "Envoyer sur GitHub les enregistrements qui ne sont pas encore partis.", "Send to GitHub the saves that have not been pushed yet.", "Enviar a GitHub los guardados que aún no se han enviado."),
+ ("Envoyer", "Voir les enregistrements pas encore envoyés, choisir lesquels envoyer, puis les mettre sur GitHub.", "See the saves not pushed yet, choose which to push, then put them on GitHub.", "Ver los guardados aún no enviados, elegir cuáles enviar y subirlos a GitHub."),
  ("Vérifier le serveur", "Comparer votre ordinateur avec GitHub et dire si tout y est.", "Compare your computer with GitHub and tell whether everything is there.", "Comparar su ordenador con GitHub y decir si todo está allí."),
  ("Annuler la fusion en cours", "Annuler la fusion et revenir à l'état d'avant le conflit.", "Cancel the merge and go back to before the conflict.", "Cancelar la fusión y volver al estado anterior al conflicto."),
  ("Enregistrer sur mon ordinateur", "Copier les fichiers et dossiers cochés dans un dossier de votre choix. Le projet ne change pas. Sloop retient le dernier dossier choisi.", "Copy the ticked files and folders to a folder of your choice. The project does not change. Sloop remembers the last folder chosen.", "Copiar los archivos y carpetas marcados en una carpeta de su elección. El proyecto no cambia. Sloop recuerda la última carpeta elegida."),
