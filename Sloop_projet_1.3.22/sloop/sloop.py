@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -2247,7 +2247,266 @@ def chercher(repo, q):
     return {"results": res[:100]}
 
 
-def decrire(repo, paths):
+# ---------- Ce qui a changé dans le code (pour le message proposé) ----------
+
+_MOTS_CLES = {"if", "for", "while", "switch", "catch", "return", "function", "else", "do", "try", "with", "new", "typeof", "await", "elif", "except", "sizeof", "foreach", "using", "lock", "fixed", "unless", "until", "case", "in", "not", "and", "or", "is", "def", "class", "print", "lambda", "yield", "assert", "del", "pass", "raise", "global", "nonlocal", "import", "from", "as", "const", "let", "var", "this", "self", "super"}
+_R = re.compile
+_FONCTIONS = {
+    "py": [_R(r"^\s*(?:async\s+)?def\s+(\w+)")],
+    "js": [_R(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)"),
+           _R(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"),
+           _R(r"^\s*(?:(?:async|static|get|set|public|private|protected)\s+)*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*\{\s*$")],
+    "php": [_R(r"\bfunction\s+&?\s*(\w+)\s*\(")],
+    "go": [_R(r"^\s*func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(")],
+    "rb": [_R(r"^\s*def\s+(?:self\.)?([\w?!]+)")],
+    "rs": [_R(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)")],
+    "sh": [_R(r"^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{?"), _R(r"^\s*function\s+([A-Za-z_][\w-]*)")],
+    "ps": [_R(r"^\s*function\s+([\w-]+)", re.I)],
+    "bat": [_R(r"^\s*:([A-Za-z_]\w*)\s*$")],
+    "c": [_R(r"^\s*(?:\w+\s+)*fun\s+(?:<[^>]*>\s*)?(?:\w+\.)?(\w+)\s*\("), _R(r"^\s*(?:\w+\s+)*func\s+(\w+)"),
+          _R(r"^\s*(?:\w+\s+)*def\s+(\w+)"),
+          _R(r"^\s*(?:[\w:<>,*&\[\]?]+\s+)+[*&]*([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:throws\s+[\w., ]+)?(?:\{\s*)?$")],
+    "lua": [_R(r"^\s*(?:local\s+)?function\s+([\w.:]+)"), _R(r"^\s*(?:local\s+)?([\w.]+)\s*=\s*function\b")],
+    "sql": [_R(r"^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure|trigger)\s+(?:if\s+not\s+exists\s+)?([\w.\"`\[\]]+)", re.I)],
+    "r": [_R(r"^\s*([\w.]+)\s*(?:<-|=)\s*function\s*\(")],
+    "pl": [_R(r"^\s*sub\s+(\w+)")],
+    "vb": [_R(r"^\s*(?:(?:public|private|friend|protected|shared|static|overrides|async)\s+)*(?:sub|function)\s+(\w+)", re.I)],
+    "pas": [_R(r"^\s*(?:class\s+)?(?:procedure|function|constructor|destructor)\s+([\w.]+)", re.I)],
+}
+_CLASSES = {"py": _R(r"^\s*class\s+(\w+)"), "js": _R(r"^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"),
+            "php": _R(r"^\s*(?:abstract\s+|final\s+)?class\s+(\w+)"), "rb": _R(r"^\s*class\s+([\w:]+)"),
+            "c": _R(r"^\s*(?:(?:public|private|internal|static|abstract|sealed|final|open|data|inner|partial)\s+)*(?:class|struct|interface|enum|object|record|protocol)\s+(\w+)"),
+            "sql": _R(r"^\s*create\s+(?:or\s+replace\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?([\w.\"`\[\]]+)", re.I),
+            "vb": _R(r"^\s*(?:(?:public|private|friend)\s+)?(?:class|module|structure)\s+(\w+)", re.I),
+            "pl": _R(r"^\s*package\s+([\w:]+)"), "lua": None, "r": None, "pas": _R(r"^\s*(\w+)\s*=\s*class\b", re.I),
+            "rs": _R(r"^\s*(?:pub\s+)?(?:struct|enum|trait|impl)\s+(\w+)"), "go": _R(r"^\s*type\s+(\w+)\s+struct")}
+_VARIABLES = {"py": _R(r"^\s*(?:self\.)?([A-Za-z_]\w*)\s*(?::\s*[\w\[\], .|]+)?\s*(?:[-+*/%|&]?=)(?!=)"),
+              "js": _R(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)"),
+              "php": _R(r"^\s*(\$\w+)\s*=(?!=)"), "go": _R(r"^\s*(?:var\s+(\w+)|(\w+)\s*:=)"),
+              "rb": _R(r"^\s*(@?\w+)\s*=(?!=)"), "rs": _R(r"^\s*let\s+(?:mut\s+)?(\w+)"),
+              "sh": _R(r"^\s*(?:export\s+|local\s+)?([A-Za-z_]\w*)=") , "ps": _R(r"^\s*(\$\w+)\s*=(?!=)"),
+              "bat": _R(r"^\s*set\s+(?:/[ap]\s+)?\"?(\w+)=", re.I),
+              "lua": _R(r"^\s*(?:local\s+)?([A-Za-z_][\w.]*)\s*=(?!=)"), "r": _R(r"^\s*([\w.]+)\s*(?:<-|=)(?!=)"),
+              "pl": _R(r"^\s*(?:my|our|local)\s+([$@%]\w+)"), "vb": _R(r"^\s*(?:dim|const|private|public)\s+(\w+)", re.I),
+              "pas": _R(r"^\s*(\w+)\s*:\s*[\w.<>]+\s*(?:=|;)"), "sql": None,
+              "c": _R(r"^\s*(?:(?:private|public|internal|override|lateinit|static|const)\s+)*(?:val|var|let)\s+(\w+)|^\s*(?:(?:const|static|final|readonly|public|private|var|let|auto|unsigned)\s+)*[\w:<>\[\]*&]+\s+\**([A-Za-z_]\w*)\s*(?:=(?!=)|;)")}
+_IMPORTS = {"py": _R(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))"),
+            "js": _R(r"""^\s*import\b(?:.*?\bfrom\s*)?\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)"""),
+            "php": _R(r"""^\s*(?:use\s+([\w\\]+)|(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+))"""),
+            "go": _R(r"""^\s*(?:import\s+)?"([\w./-]+)"\s*$"""), "rb": _R(r"""^\s*require(?:_relative)?\s+['"]([^'"]+)"""),
+            "rs": _R(r"^\s*use\s+([\w:]+)"), "lua": _R(r"""require\s*\(?\s*['"]([^'"]+)"""),
+            "r": _R(r"^\s*(?:library|require)\(\s*['\"]?([\w.]+)"), "pl": _R(r"^\s*use\s+([\w:]+)"),
+            "vb": _R(r"^\s*imports\s+([\w.]+)", re.I), "pas": _R(r"^\s*uses\s+([\w., ]+)", re.I), "c": _R(r"""^\s*(?:#include\s*[<"]([^>"]+)|using\s+([\w.]+)\s*;|import\s+([\w.*]+)\s*;)""")}
+_TYPES = {".py": "py", ".pyw": "py", ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "js", ".ts": "js", ".tsx": "js", ".vue": "html",
+          ".svelte": "html", ".html": "html", ".htm": "html", ".xhtml": "html", ".css": "css", ".scss": "css", ".sass": "css", ".less": "css",
+          ".php": "php", ".go": "go", ".rb": "rb", ".rs": "rs", ".sh": "sh", ".bash": "sh", ".zsh": "sh", ".ps1": "ps", ".psm1": "ps",
+          ".bat": "bat", ".cmd": "bat", ".c": "c", ".h": "c", ".cpp": "c", ".hpp": "c", ".cc": "c", ".cs": "c", ".java": "c", ".kt": "c",
+          ".swift": "c", ".dart": "c", ".kts": "c", ".scala": "c", ".groovy": "c", ".gradle": "c", ".m": "c", ".mm": "c",
+          ".lua": "lua", ".sql": "sql", ".r": "r", ".pl": "pl", ".pm": "pl", ".vb": "vb", ".vbs": "vb", ".bas": "vb", ".cls": "vb",
+          ".pas": "pas", ".pp": "pas", ".dpr": "pas", ".xml": "html", ".svg": "html", ".xaml": "html", ".csproj": "html", ".jsx": "js",
+          ".astro": "html", ".twig": "html", ".erb": "html", ".ejs": "html", ".hbs": "html", ".jinja": "html", ".j2": "html", ".json": "json", ".yml": "yaml", ".yaml": "yaml", ".toml": "ini", ".ini": "ini", ".cfg": "ini",
+          ".conf": "ini", ".env": "ini", ".properties": "ini", ".md": "md", ".markdown": "md"}
+
+
+def _sorte(chemin):
+    nom = chemin.rsplit("/", 1)[-1].lower()
+    if nom.startswith(".env"):
+        return "ini"
+    return _TYPES.get(os.path.splitext(nom)[1], "")
+
+
+def _commentaire(t, s):
+    t = t.strip()
+    if not t:
+        return False
+    if s in ("py", "sh", "rb", "yaml", "ps") and t.startswith("#") and not t.startswith("#!"):
+        return True
+    if s == "ini" and t[0] in "#;":
+        return True
+    if s == "bat" and (t.lower().startswith("rem ") or t.lower() == "rem" or t.startswith("::")):
+        return True
+    if s in ("lua", "sql") and t.startswith("--"):
+        return True
+    if s in ("r", "pl") and t.startswith("#") and not t.startswith("#!"):
+        return True
+    if s == "vb" and (t.startswith("'") or t.lower().startswith("rem ")):
+        return True
+    if s == "pas" and (t.startswith("//") or t.startswith("{") or t.startswith("(*")):
+        return True
+    if s in ("js", "php", "go", "rs", "c", "css", "html") and (t.startswith("//") or t.startswith("/*") or t.startswith("*") or t.endswith("*/")):
+        return s != "css" or not t.startswith("*") or t.startswith("*/") or t.startswith("* ") or t == "*"
+    if s == "php" and t.startswith("#"):
+        return True
+    if s in ("html", "md") and (t.startswith("<!--") or t.endswith("-->")):
+        return True
+    return False
+
+
+def _nom(m):
+    n = next((g for g in m.groups() if g), "")
+    return n[:40]
+
+
+def _fonction(t, s):
+    for r in _FONCTIONS.get("js" if s == "html" else s, []):
+        m = r.search(t)
+        if m and _nom(m) and _nom(m) not in _MOTS_CLES:
+            return _nom(m) + ("" if s == "bat" else "()")
+    return None
+
+
+def _definition(t, s):
+    r = _CLASSES.get("js" if s == "html" else s)
+    m = r.search(t) if r else None
+    if m and _nom(m):
+        return ("table" if s == "sql" else "classe", _nom(m))
+    f = _fonction(t, s)
+    if f:
+        return ("fonction", f)
+    if s == "css":
+        m = re.match(r"^\s*([^{};@/][^{};]*?)\s*\{", t)
+        if m and not re.match(r"^(?:if|for|while|else|switch|function|try|catch)\b", m.group(1)):
+            return ("style", re.sub(r"\s+", " ", m.group(1))[:40])
+    return None
+
+
+def _elements(t, s):
+    """Les éléments nommés sur une ligne : [(sorte, nom)]."""
+    res = []
+    if s in ("json",):
+        m = re.match(r'^\s*"([^"]+)"\s*:', t)
+        return [("cle", m.group(1)[:40])] if m else []
+    if s == "yaml":
+        m = re.match(r"^\s*-?\s*([\w.-]+)\s*:(?!//)", t)
+        return [("cle", m.group(1)[:40])] if m else []
+    if s == "ini":
+        m = re.match(r"^\s*(?:export\s+)?([\w.-]+)\s*[=:]", t) or re.match(r"^\s*\[([^\]]+)\]", t)
+        return [("cle", m.group(1)[:40])] if m else []
+    if s == "md":
+        m = re.match(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$", t)
+        return [("titre", m.group(1)[:40])] if m else []
+    if s == "html":
+        for m in re.finditer(r"""\bid\s*=\s*["']([^"'{}]+)["']""", t):
+            res.append(("id", m.group(1)[:40]))
+        for m in re.finditer(r"""\bclass\s*=\s*["']([^"'{}]+)["']""", t):
+            res += [("cls", c[:40]) for c in m.group(1).split()[:4]]
+        for m in re.finditer(r"<h([1-6])[^>]*>(.*?)</h\1>", t, re.I):
+            x = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+            if x:
+                res.append(("titre", x[:40]))
+        if res or re.search(r"^\s*<", t):
+            return res
+    d = _definition(t, s)
+    if d:
+        return [d]
+    r = _IMPORTS.get("js" if s == "html" else s)
+    m = r.search(t) if r else None
+    if m and _nom(m):
+        return [("import", _nom(m))]
+    r = _VARIABLES.get("js" if s == "html" else s)
+    m = r.search(t) if r else None
+    if m and _nom(m) and _nom(m) not in _MOTS_CLES and not t.lstrip().startswith("return"):
+        return [("variable", _nom(m))]
+    return res
+
+
+def _englobant(lignes, i, cote, s, tete):
+    """La fonction, la classe ou le style qui contient la ligne i."""
+    t = lignes[i][1:]
+    retrait = len(t) - len(t.lstrip())
+    for j in range(i - 1, -1, -1):
+        l = lignes[j]
+        if not l or l[0] not in (" ", cote):
+            continue
+        u = l[1:]
+        r = len(u) - len(u.lstrip())
+        if s == "py" and (not u.strip() or r >= retrait):
+            continue
+        d = _definition(u, s)
+        if d:
+            return d
+        if s == "css" and "}" in u:
+            break
+    m = re.match(r"^@@[^@]*@@\s?(.*)$", tete)
+    return _definition(m.group(1), s) if m and m.group(1) else None
+
+
+def analyser_changements(chemin, morceaux):
+    """Liste ce qui a changé : [{k: sorte, a: 0 ajout / 1 modif / 2 retrait, n: nom ou c: nombre}]."""
+    s = _sorte(chemin)
+    if not s:
+        return []
+    plus, moins, touche, notes = [], [], [], {"+": 0, "-": 0}
+    for morceau in morceaux:
+        lignes = morceau.rstrip("\n").split("\n")
+        tete, lignes = lignes[0], lignes[1:]
+        for i, l in enumerate(lignes):
+            if not l or l[0] not in "+-":
+                continue
+            t = l[1:].rstrip("\r")
+            if not t.strip():
+                continue
+            if _commentaire(t, s):
+                notes[l[0]] += 1
+                continue
+            el = _elements(t, s)
+            (plus if l[0] == "+" else moins).extend(e for e in el if e not in (plus if l[0] == "+" else moins))
+            if not el or s == "html":
+                e = _englobant(lignes, i, l[0], s, tete) if s not in ("json", "yaml", "ini", "md") else None
+                if e and e not in touche:
+                    touche.append(e)
+    res, vus = [], set()
+    for e in plus + moins + touche:
+        if e in vus:
+            continue
+        vus.add(e)
+        a = 1 if (e in plus and e in moins) else 0 if e in plus else 2 if e in moins else 1
+        if e[0] == "cls" and a == 1:
+            continue
+        if e[0] == "id" and a == 1 and e not in touche and False:
+            continue
+        res.append({"k": e[0], "a": a, "n": e[1]})
+    aj = [x for x in res if x["k"] == "titre" and x["a"] == 0]
+    en = [x for x in res if x["k"] == "titre" and x["a"] == 2]
+    if aj and len(aj) == len(en):
+        for x, y in zip(en, aj):
+            x.update(a=3, m=y["n"])
+            res.remove(y)
+    ordre = ["fonction", "classe", "table", "style", "id", "variable", "import", "cle", "titre", "cls"]
+    res.sort(key=lambda x: (ordre.index(x["k"]), x["a"]))
+    c = min(notes["+"], notes["-"])
+    for a, n in ((1, c), (0, notes["+"] - c), (2, notes["-"] - c)):
+        if n:
+            res.append({"k": "note", "a": a, "c": n})
+    return res
+
+
+def _quoi(repo, d, lignes):
+    p, etat = d["path"], d["state"]
+    if d.get("binary") or not _sorte(p):
+        return []
+    try:
+        if etat == "nouveau":
+            if (d.get("size") or 0) > 1_000_000:
+                return []
+            texte = Path(repo, p).read_bytes().decode("utf-8", "replace").split("\n")[:5000]
+            return analyser_changements(p, ["@@ -0,0 +1 @@\n" + "".join("+" + x + "\n" for x in texte)])
+        if etat in ("modifie", "conflit", "renomme") and a_commit(repo):
+            _, m = _morceaux(repo, p)
+            choix = (lignes or {}).get(p) if isinstance(lignes, dict) else None
+            if isinstance(choix, list):
+                par = {}
+                for x in choix:
+                    if isinstance(x, list) and len(x) == 2 and all(isinstance(v, int) and v >= 0 for v in x) and x[0] < len(m):
+                        par.setdefault(x[0], set()).add(x[1])
+                m = [k for k in (_garder_lignes(m[h], par[h]) for h in sorted(par)) if k]
+            return analyser_changements(p, m[:400])
+    except (OSError, Erreur, re.error):
+        pass
+    return []
+
+
+def decrire(repo, paths, lignes=None):
     """Ce qui a changé dans chaque fichier coché, pour écrire un message détaillé."""
     paths = [p for p in (paths or []) if isinstance(p, str) and p][:300]
     if not paths:
@@ -2283,6 +2542,7 @@ def decrire(repo, paths):
                     d["binary"] = True
             except OSError:
                 pass
+        d["what"] = _quoi(repo, d, lignes)
         res.append(d)
     return {"files": res}
 
@@ -2993,7 +3253,8 @@ def api(action, d):
         faits = [x for x in g.get("done") or [] if x in ("add", "save", "push")]
         if d.get("step") in ("add", "save", "push") and d["step"] not in faits:
             faits.append(d["step"])
-        g = {"done": faits, "hide": bool(d["hide"]) if "hide" in d else bool(g.get("hide"))}
+        g = {"done": faits, "hide": bool(d["hide"]) if "hide" in d else bool(g.get("hide")),
+             "force": bool(d["force"]) if "force" in d else bool(g.get("force"))}
         noter(guide=g)
         return {"guide": g}
     if action == "lang":
@@ -3080,7 +3341,7 @@ def api(action, d):
     if action in ("commit", "push", "pull", "revert", "undo", "undolast", "commitparts", "purge", "switch", "branch", "brmerge", "brget", "unify", "sync", "resend", "restore", "import", "update"):
         _sans_recherche(repo)
     if action == "describe":
-        return decrire(repo, d.get("paths"))
+        return decrire(repo, d.get("paths"), d.get("lines"))
     if action == "pushcheck":
         return verifier_envoi(repo, d.get("upto"))
     if action == "purge":
@@ -3384,6 +3645,9 @@ option{background:var(--panel);color:var(--ink)}
 #diff.lines span{padding-left:41px}#diff.lines span.lck{padding-left:12px}#diff .lck input{display:inline-block;margin:0 14px 0 0;vertical-align:-3px;width:15px;height:15px;cursor:pointer}
 #diff .lnbar{position:sticky;left:0;top:-10px;z-index:1;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:-10px 0 8px;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line);font:14px/1.4 system-ui,sans-serif;white-space:normal}
 #diff .lnbar span{padding:0;min-height:0;white-space:normal}#diff .lnbar label{font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px}#diff .lncount{color:var(--mute)}#diff .lnhint{color:var(--mute);font-size:13px}
+.lnum{display:inline-block;min-width:4ch;margin-right:12px;text-align:right;color:var(--mute);font-style:normal;opacity:.8;user-select:none;-webkit-user-select:none}
+#diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
+pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
 #diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .h{color:var(--mute)}
 .commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 18px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
 .commit textarea{resize:vertical;min-height:62px;display:block;margin-top:4px}
@@ -3429,6 +3693,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .starter li{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;align-items:start;padding:8px 10px;border-radius:6px;background:var(--bg)}.starter li>div{display:flex;flex-direction:column;gap:3px}.starter li>div span{color:var(--mute);font-size:13px;line-height:1.45}
 .starter li>button{grid-column:2;justify-self:start;margin-top:6px}.starter .stn{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--line)}
 .starter li.cur .stn{background:#0a2a5c;color:#fff}.starter li.done .stn{background:#1f8a4c;color:#fff}.starter li.done b{text-decoration:line-through;color:var(--mute)}
+.gopt{display:flex;align-items:center;gap:8px;cursor:pointer}
 .tintro{margin:0 0 12px;color:var(--mute)}.tadvbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:22px 0 14px;padding:12px 16px;border:1px dashed var(--line);border-radius:8px}.tadvh{color:var(--mute);flex:1 1 320px}.tadv[hidden]{display:none}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:16px;align-items:start}.tcard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px 14px;min-width:0}.tcard h3{margin:0 0 4px;font-size:16px}.tcard h4{margin:14px 0 4px;font-size:13px;font-weight:600;color:var(--mute)}.tdesc{margin:0 0 12px;color:var(--mute);font-size:13.5px;line-height:1.45}.tnote{margin:6px 0;font-size:13.5px;line-height:1.45}.tnone{margin:6px 0;color:var(--mute);font-size:13.5px}.tcard .tin,.rorow .tin{width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:5px;margin:4px 0;resize:vertical}.tcard select{max-width:100%;margin:4px 0}.tcard label{display:block;font-size:13.5px;margin:6px 0}.tcard label select{display:block;width:100%}.tchk[hidden]{display:none!important}.tchk{display:flex!important;align-items:center;gap:6px;font-size:13.5px}.tbtns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}.tpair{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.tpair{grid-template-columns:1fr}}.tlist{max-height:260px;overflow:auto;border-top:1px solid var(--line)}.trow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}.ttxt{flex:1;min-width:0;overflow-wrap:anywhere}.ttxt b{display:block;font-weight:500;font-size:14px}.ttxt small{display:block;color:var(--mute);font-size:12.5px;margin-top:1px}.trow button{flex:none;height:30px;padding:0 10px}#bisbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:10px 20px 0;padding:12px 16px;border-radius:8px;background:#0a2a5c;color:#fff}#bisbar[hidden]{display:none}#bisbar p{margin:0;flex:1;min-width:260px;line-height:1.45}#bisbar div{display:flex;flex-wrap:wrap;gap:8px}#bisbar button{background:#fff;color:#0a2a5c;border-color:#fff}#bisbar #bisskip,#bisbar #bisstop{background:transparent;color:#fff;border-color:#9fb2d6}#tvd,#rod{max-width:980px;width:calc(100vw - 32px)}#tvb{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:6px}.tdiff{margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace}.tdiff span{display:block;padding:0 12px;white-space:pre;min-height:1.5em}.tdiff .add{background:var(--addbg);color:var(--add)}.tdiff .del{background:var(--delbg);color:var(--del)}.tdiff .hunk{color:var(--mute)}.tblame{font-size:12.5px}.tbl{display:grid;grid-template-columns:44px 190px minmax(0,1fr);border-top:1px solid transparent}.tbl.first{border-top-color:var(--line)}.tbl .n{color:var(--mute);text-align:right;padding-right:10px}.tbl .who{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}.tbl code{white-space:pre;font:12.5px/1.5 ui-monospace,Consolas,monospace}#rolist{max-height:58vh;overflow:auto;border-top:1px solid var(--line)}.rorow{padding:10px 2px;border-bottom:1px solid var(--line)}.rorow small{display:block;color:var(--mute);font-size:12.5px}.rorow.joined{padding-left:22px;opacity:.75}.htag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;background:#e3ebf8;color:#0a2a5c;font-size:12px;font-weight:600;vertical-align:1px}
 .tfiles{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:5px;margin:4px 0}.tfile{display:flex!important;align-items:center;gap:8px;margin:0!important;padding:6px 9px;border-bottom:1px solid var(--line);cursor:pointer}.tfile:last-child{border-bottom:0}.tfp{flex:1;min-width:0;overflow-wrap:anywhere}.tfall{display:flex;gap:14px;margin:2px 0}.tfall .lnk{background:none;border:0;padding:0;height:auto;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:13px}
@@ -3443,7 +3708,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <section id="starter" class="starter" hidden aria-label="Pour commencer"></section><div id="home" hidden><div class="hello"><svg viewBox="0 0 198 64" role="img" aria-label="Sloop"><rect width="64" height="64" rx="14" fill="#0a2a5c"/><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><p>Vos fichiers ont le vent en poupe.</p></div><div class="hhead"><h1>Mes dépôts Git</h1><button id="hrefresh">Actualiser</button><button id="hsync">Synchroniser avec GitHub</button><button class="main" id="addrepo">+ Ajouter un dépôt</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div>
 <input id="hfind" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="hlist"></div></div>
 <div id="tabs" hidden><div class="strip"><button id="t3" aria-pressed="true">Fichiers du projet</button><button id="t1" aria-pressed="false">Changements</button><button id="t2" aria-pressed="false">Historique</button><button id="t4" aria-pressed="false">Outils</button>
-<div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><span class="brgrp"><button class="i" id="brbtn" type="button">Branches</button><select id="branch" aria-label="Branche" title="Branche"></select></span><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><span class="moregrp"><button id="more" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moremenu">Plus</button><div id="moremenu" class="moremenu" hidden><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></span></div></div>
+<div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><span class="brgrp"><button class="i" id="brbtn" type="button">Branches</button><select id="branch" aria-label="Branche" title="Branche"></select></span><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><span class="moregrp"><button id="more" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moremenu">Plus</button><div id="moremenu" class="moremenu" hidden><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button><button class="i" id="gtoggle" type="button">Afficher le guide « Pour commencer »</button></div></span></div></div>
 <div class="line"><div class="path" id="path"></div><button id="abort" hidden>Annuler la fusion en cours</button><button class="i" id="save">Enregistrer sur mon ordinateur</button><button class="i" id="lost">Récupérer des fichiers disparus</button><button class="i" id="pick">Ajouter des fichiers ou des dossiers</button></div></div>
 <div id="busy" role="status" aria-live="polite" hidden><span class="bspin" aria-hidden="true"></span><span id="busyt"></span><span id="busys"></span></div><div id="msg" role="status" hidden><span></span><button aria-label="Fermer le message">✕</button></div>
 <div id="bisbar" hidden><p id="bist"></p><div><button id="bisgood" class="main">Ça marche</button><button id="bisbad" class="main">Ça ne marche pas</button><button id="bisskip">Je ne peux pas tester</button><button id="bisstop">Arrêter la recherche</button></div></div>
@@ -3465,7 +3730,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <dialog id="cd"><h3></h3><p id="cp"></p><div id="cu" hidden><p></p><button>Tout mettre sur cette branche</button></div><div class="box" id="cl"></div>
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout cocher</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vno">Fermer</button></div></dialog>
-<dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><button id="hno">Fermer</button></div></dialog>
+<dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
 <dialog id="rd" aria-labelledby="rh"><h3 id="rh">Choisir un dépôt</h3><input id="rq" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="rl"></div>
 <div class="rf"><button id="radd">+ Ajouter un dépôt</button><button id="rno">Fermer</button></div></dialog>
 <dialog id="ad"><h3>Ajouter un dépôt</h3>
@@ -3511,21 +3776,23 @@ const drafts=new Map();try{for(const[k,v]of JSON.parse(sessionStorage.drafts||"[
 let H=null;
 /* Ouvre le dernier dépôt utilisé ; la liste ne s'affiche que s'il n'y a aucun dépôt à ouvrir. */
 document.querySelectorAll(".lang").forEach(l=>{l.value="__LANG__";l.onchange=()=>{const v=l.value;if(v==="__LANG__")return;const go=()=>busy?setTimeout(go,80):run(async()=>{await api("lang",{lang:v});if(repo)drafts.set(repo,$("message").value);try{sessionStorage.drafts=JSON.stringify([...drafts])}catch{}location.reload()});go()}});
-let GD={done:[],hide:false};
+let GD={done:[],hide:false,force:false};
 function guideDraw(){const b=$("starter");if(!b)return;const has=k=>GD.done.includes(k);
   const auto={add:!!(repo||(H&&H.length)),save:!!(S&&S.log&&S.log.length),push:!!(S&&S.remote&&S.log&&S.log.length&&S.tracking&&!S.ahead)};
   for(const k of["add","save","push"])if(auto[k]&&!has(k)){GD.done.push(k);api("guide",{step:k}).catch(()=>{})}
-  const show=!GD.hide&&GD.done.length<3&&(!S||tab===1);b.hidden=!show;if(!show)return;
+  const on=!GD.hide&&(GD.done.length<3||GD.force);if($("gshow"))$("gshow").checked=on;if($("gtoggle"))$("gtoggle").textContent=on?"Masquer le guide « Pour commencer »":"Afficher le guide « Pour commencer »";
+  const show=on&&(!S||tab===1);b.hidden=!show;if(!show)return;
   const steps=[["add","Ajouter votre dossier","Choisissez le dossier de votre projet avec « + Ajouter un dépôt ». Sloop le surveille pour vous.","Ajouter un dépôt",()=>{if(S){$("rbtn").click()}else $("addrepo").click()}],
    ["save","Enregistrer vos changements","Dans « Changements », cochez les fichiers, écrivez ce que vous avez changé (ou cliquez sur « Utiliser ce message »), puis « Enregistrer sur mon ordinateur ».","Aller aux changements",()=>{if(!S)return say("Ajoutez d'abord un dépôt.");$("t1").click();$("message").focus()}],
    S&&!S.remote?["push","Envoyer sur GitHub","Reliez d'abord ce dépôt à GitHub avec « Lien GitHub ». Ensuite, « Envoyer » met vos enregistrements en sécurité.","Relier à GitHub",()=>$("ghlink").click()]:
    ["push","Envoyer sur GitHub","Cliquez sur « Envoyer » pour mettre vos enregistrements en sécurité sur GitHub. Vous choisissez ce qui part.","Envoyer",()=>{if(!S)return say("Ajoutez d'abord un dépôt.");$("push").click()}]];
-  const n=GD.done.length,head=el("div","sth"),x=el("button","lnk","Masquer ce guide");x.type="button";x.onclick=()=>{GD.hide=true;api("guide",{hide:true}).catch(()=>{});guideDraw()};
+  const n=GD.done.length,head=el("div","sth"),x=el("button","lnk","Masquer ce guide");x.type="button";x.onclick=()=>guideSet(false);
   head.append(el("b","","Pour commencer"),el("span","stc",n+" sur 3 étapes faites"),x);const ol=el("ol","stl");let next=true;b.classList.toggle("mini",!!S);
   for(const[k,t,d,lab,fn]of steps){const li=el("li",has(k)?"done":"");const tx=el("div","");tx.append(el("b","",t));if(!has(k))tx.append(el("span","",d));li.append(el("span","stn",has(k)?"✓":String(steps.findIndex(s=>s[0]===k)+1)),tx);
     if(!has(k)&&next){const go=el("button","main",lab);go.type="button";go.onclick=()=>run(async()=>fn());li.append(go);next=false;li.classList.add("cur")}ol.append(li)}
   b.replaceChildren(head,ol)}
-async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide};const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
+function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».","ok")}
+async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force};const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
   for(const p of l){try{await open(p,false,true);history.replaceState({r:p},"");return}catch{}}
   repo=null;render(null);$("home").hidden=false;document.title="Sloop";history.replaceState({},"");await loadHome()}
 let homeN=0;
@@ -3594,6 +3861,10 @@ function buttons(){const n=sel.size,t=S?S.files.length:0,b=!!busy;
   $("push").disabled=b||!S||!S.remote||!S.log.length||(!S.ahead&&S.tracking);$("pull").disabled=b||!S||!S.remote;
   tcount();for(const i of["refresh","settings","abort","branch","pick","lost","rsel","rbtn","addrepo","hrefresh","hsync","sync","ghlink"])$(i).disabled=b;
   for(const i of["brbtn","save"])$(i).disabled=b;if(S&&S.bisect)for(const i of["cpush","conly","push","pull","save","pick","lost","brbtn","branch","sync","rsel","rbtn"])$(i).disabled=true;for(const i of["bisgood","bisbad","bisskip","bisstop"])$(i).disabled=b;$("tools").querySelectorAll("button").forEach(x=>{if(b)x.dataset.wb=x.disabled?"1":"",x.disabled=true;else if(x.dataset.wb!=null){x.disabled=x.dataset.wb==="1";delete x.dataset.wb}})}
+function lnums(lines){let o=0,n=0;return lines.map(l=>{const m=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);if(m){o=+m[1];n=+m[2];return""}if(!o&&!n)return"";if(l[0]==="-")return String(o++);if(l[0]==="+")return String(n++);if(l[0]===" "){o++;return String(n++)}return""})}
+const lnum=n=>{const i=el("i","lnum",n);i.setAttribute("aria-hidden","true");return i};
+function numText(pre,t){pre.classList.remove("num");if(/^\((?:image|lien|ce fichier|fichier vide)/i.test(t)||t.startsWith("(")&&t.endsWith(")")&&!t.includes("\n")){pre.textContent=t;return}
+  const L=t.replace(/\n$/,"").split("\n");pre.classList.add("num");pre.style.setProperty("--w",String(L.length).length+"ch");pre.replaceChildren(...L.map(l=>el("span","",l)))}
 const LS=new Map();
 function lnOff(p){const x=LS.get(p);return x&&x.off.size?x:null}
 function lnPick(p){const x=LS.get(p),o=[];x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if((l[0]==="+"||l[0]==="-")&&!x.off.has(k+":"+i))o.push([k,i])}));return o}
@@ -3601,19 +3872,19 @@ function lnCount(p,all){const x=LS.get(p);let a=0,d=0;x.hunks.forEach((h,k)=>h.r
 function lnDraw(box,p){const x=LS.get(p),T=lnCount(p,true),n=lnCount(p),tot=T.a+T.d,on=n.a+n.d,bar=el("div","lnbar"),all=el("input");all.type="checkbox";
   all.checked=on===tot;all.indeterminate=on>0&&on<tot;all.onchange=()=>{x.off.clear();if(!all.checked)x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if(l[0]==="+"||l[0]==="-")x.off.add(k+":"+i)}));lnSync(p)};
   const lab=el("label","");lab.append(all," ","Toutes les lignes");bar.title="Décochez les lignes à garder pour plus tard : elles resteront dans « Changements ».";bar.append(lab,el("span","lncount",on+" sur "+tot+" "+(tot>1?"lignes cochées":"ligne cochée")));
-  const rows=[bar];x.hunks.forEach((h,k)=>{rows.push(el("span","h",h.head));h.rstrip.forEach((l,i)=>{const c=l[0]==="+"?"a":l[0]==="-"?"d":"",sp=el("span",c+(c?" lck":""),"");
+  const rows=[bar];x.hunks.forEach((h,k)=>{rows.push(el("span","h",h.head));const N=lnums([h.head,...h.rstrip]).slice(1);h.rstrip.forEach((l,i)=>{const c=l[0]==="+"?"a":l[0]==="-"?"d":"",sp=el("span",c+(c?" lck":""),"");
     if(c){const b=el("input");b.type="checkbox";b.checked=!x.off.has(k+":"+i);b.setAttribute("aria-label",l);b.onchange=()=>{b.checked?x.off.delete(k+":"+i):x.off.add(k+":"+i);lnSync(p)};sp.append(b)}
-    sp.append(l);rows.push(sp)})});box.classList.add("lines");box.replaceChildren(...rows)}
+    sp.append(lnum(N[i]),l);rows.push(sp)})});box.classList.remove("nums");box.classList.add("lines");box.replaceChildren(...rows)}
 function lnSync(p){const n=lnCount(p);if(n.a+n.d)sel.add(p);else{sel.delete(p);LS.get(p).off.clear()}files();if(cur===p)lnDraw($("diff"),p);updSug()}
-async function diff(){const box=$("diff"),p=cur,r=repo;box.classList.remove("lines");if(!p){box.replaceChildren(el("span","h","Vos changements s'afficheront ici."));return}
+async function diff(){const box=$("diff"),p=cur,r=repo;if(!p){box.classList.remove("lines","nums");box.replaceChildren(el("span","h","Vos changements s'afficheront ici."));return}
   const f=(S.files||[]).find(x=>x.path===p);
   if(f&&f.state==="modifie"&&S.log&&S.log.length&&!S.merging){let h=null;try{h=(await api("hunks",{repo:r,path:p})).hunks}catch(e){}
     if(p!==cur||r!==repo)return;
     if(h&&h.join("").split("\n").length<4000){const sig=h.join(""),old=LS.get(p);if(!old||old.sig!==sig)LS.set(p,{sig,off:new Set(),hunks:h.map(t=>{const a=t.replace(/\n$/,"").split("\n");return{head:a[0],rstrip:a.slice(1)}})});lnDraw(box,p);files();return}}
   let t;try{t=(await api("diff",{repo:r,path:p})).diff}catch(e){t=e.message}
-  if(p!==cur||r!==repo)return;let head=t.startsWith("diff ");
-  box.replaceChildren(...t.split("\n").slice(0,4000).map(l=>{if(l.startsWith("diff "))head=true;const hunk=l.startsWith("@@");if(hunk)head=false;
-    return el("span",head||hunk?"h":l[0]==="+"?"a":l[0]==="-"?"d":"",l)}));
+  if(p!==cur||r!==repo)return;let head=t.startsWith("diff ");const TL=t.split("\n").slice(0,4000),N=lnums(TL),nn=TL.some(l=>l.startsWith("@@"));
+  box.classList.remove("lines");box.classList.toggle("nums",nn);box.replaceChildren(...TL.map((l,i)=>{if(l.startsWith("diff "))head=true;const hunk=l.startsWith("@@");if(hunk)head=false;
+    const sp=el("span",head||hunk?"h":l[0]==="+"?"a":l[0]==="-"?"d":"","");if(nn&&!head&&!hunk)sp.append(lnum(N[i]));sp.append(l);return sp}));
   if((S.files||[]).some(f=>f.path===p&&f.state==="conflit")){const bar=el("div","cfbar"),b=el("button","main","Régler ce conflit…");b.type="button";b.onclick=()=>run(()=>conflictOpen(p));bar.append(el("span","","Ce fichier est en conflit."),b);box.prepend(bar)}}
 $("all").onclick=()=>{const on=sel.size<S.files.length||[...LS.keys()].some(p=>sel.has(p)&&lnOff(p));sel=new Set(S.files.filter(f=>on||f.state==="conflit").map(f=>f.path));for(const x of LS.values())x.off.clear();files();if(cur&&LS.has(cur)&&$("diff").classList.contains("lines"))lnDraw($("diff"),cur)};
 const save=push=>run(async()=>{const gone=S.files.filter(f=>sel.has(f.path)&&f.state==="supprime").map(f=>f.path);
@@ -3638,7 +3909,7 @@ const ICON={dir:SVG("fo",'<path d="M2.8 5.5h6.4l2 2.5h10v11.5H2.8z" fill="curren
  drive:SVG("pc",'<path d="M3 13.5h18v6H3z" fill="currentColor" fill-opacity=".15"/><path d="M3 13.5 6 5h12l3 8.5M17 16.5h.5"/>')};
 const KIND={image:"png jpg jpeg gif svg webp bmp ico tif tiff heic psd",code:"html htm css js mjs ts tsx jsx json py java c h cpp cs php rb go rs sh bat ps1 xml yml yaml sql vue ini toml",
  doc:"txt md pdf doc docx odt rtf xls xlsx csv ppt pptx",zip:"zip rar 7z tar gz iso",media:"mp3 wav ogg flac m4a mp4 mov avi mkv webm"},LABEL={txt:"Document texte",md:"Document Markdown",pdf:"Document PDF",doc:"Document Word",docx:"Document Word",xls:"Feuille Excel",xlsx:"Feuille Excel",
- ppt:"Présentation",pptx:"Présentation",exe:"Application",html:"Page web",htm:"Page web",css:"Feuille de style"},EXT={};
+ ppt:"Présentation",pptx:"Présentation",exe:"Application",html:"Page web",htm:"Page web",css:"Feuille de style",py:"Script Python",pyw:"Script Python",js:"Script JavaScript",mjs:"Script JavaScript",ts:"Script TypeScript",json:"Fichier de réglages JSON",yml:"Fichier de réglages YAML",yaml:"Fichier de réglages YAML",php:"Script PHP",bat:"Script Windows",cmd:"Script Windows",ps1:"Script PowerShell",sh:"Script Shell"},EXT={};
 for(const k in KIND)for(const e of KIND[k].split(" "))EXT[e]=k;
 const ext=n=>{const i=n.lastIndexOf(".");return i>0?n.slice(i+1).toLowerCase():""},kind=e=>e.drive?"drive":e.dir?"dir":EXT[ext(e.name)]||"file";
 const type=e=>{if(e.dir)return"Dossier";const x=ext(e.name),k=EXT[x];return LABEL[x]||(k==="image"?"Image "+x.toUpperCase():x?"Fichier "+x.toUpperCase():"Fichier")};
@@ -3721,7 +3992,7 @@ const PXLOAD=async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/"))
     const parts=path?path.split("/"):[];
     return{path,parent:path?parts.slice(0,-1).join("/"):null,entries:[...m.values()],crumbs:[{name:base(repo),path:""},...parts.map((n,i)=>({name:n,path:parts.slice(0,i+1).join("/")}))],
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}};
-const PX=Explorer($("project"),{state:true,origin:true,cols:(k,w)=>{if(repo){COLS[k]=w;api("cols",{repo,key:k,widths:w}).catch(()=>{})}},empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
+const PX=Explorer($("project"),{state:true,origin:true,cols:(k,w)=>{if(repo){COLS[k]=w;api("cols",{repo,key:k,widths:w}).catch(()=>{})}},empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;numText($("view").querySelector("pre"),t);$("view").showModal()}),
   load:PXLOAD});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
 function tcount(){if(!$("untrack"))return;{const u=$("upd"),ks=[...PX.sel.keys()],k=ks.length?[...U].filter(p=>ks.some(c=>p===c||p.startsWith(c+"/"))).length:U.size;u.hidden=!U.size;u.textContent="Mettre à jour"+(k?" ("+k+")":"");u.disabled=!k||!!busy}const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
@@ -3772,6 +4043,7 @@ function showCheck(r){C=r;csel=new Set(r.missing.filter(m=>m.on).map(m=>m.path))
     n.append(el("small","",WHY[m.reason]));if(m.warn)n.append(el("span","alert",m.warn));w.append(c,icon({name:m.path.replace(/\/$/,""),dir:m.path.endsWith("/")}),n);return w}));ccount();if(!$("cd").open)$("cd").showModal()}
 function ccount(){const n=csel.size;$("cok").hidden=$("call").hidden=!C.missing.length;$("cok").disabled=!n;$("cok").textContent="Envoyer"+(n?" ("+n+")":"");$("call").textContent=n===C.missing.length?"Tout décocher":"Tout cocher"}
 $("call").onclick=()=>{const on=csel.size<C.missing.length,m=C.missing;showCheck({...C,missing:m.map(x=>({...x,on}))})};$("cx").onclick=()=>$("cd").close();
+$("gshow").onchange=e=>guideSet(e.target.checked);$("gtoggle").onclick=()=>guideSet(!!GD.hide||(GD.done.length>=3&&!GD.force));
 const MORE=$("moremenu"),moreShut=()=>{MORE.hidden=true;$("more").setAttribute("aria-expanded","false")};
 $("more").onclick=e=>{e.stopPropagation();const o=MORE.hidden;MORE.hidden=!o;$("more").setAttribute("aria-expanded",o);if(o)MORE.querySelector("button:not(:disabled)")?.focus()};
 MORE.addEventListener("click",()=>setTimeout(moreShut,0));document.addEventListener("click",e=>{if(!MORE.hidden&&!e.target.closest(".moregrp"))moreShut()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!MORE.hidden){moreShut();$("more").focus()}});
@@ -4022,7 +4294,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
   $("tools").replaceChildren(el("p","tintro","Les outils les plus utiles. Les autres sont plus bas, dans « Outils avancés »."),box,tg,adv);$("tools").scrollTop=y}
 let TADV=(()=>{try{return localStorage.getItem("sloop-adv")==="1"}catch(e){return false}})();
 function tview(title,sub,diff,lines){$("tvh").textContent=title;$("tvs").textContent=sub;const b=$("tvb");b.replaceChildren();
-  if(diff!=null){const p=el("pre","tdiff");for(const l of diff.split("\n"))p.append(el("span",l.startsWith("+")?"add":l.startsWith("-")?"del":l.startsWith("@@")?"hunk":"",l+"\n"));b.append(p)}
+  if(diff!=null){const p=el("pre","tdiff"),DL=diff.split("\n"),N=lnums(DL);DL.forEach((l,i)=>{const sp=el("span",l.startsWith("+")?"add":l.startsWith("-")?"del":l.startsWith("@@")?"hunk":"","");if(N[i])sp.append(lnum(N[i]));else if(!l.startsWith("@@")&&N.some(Boolean))sp.append(lnum(""));sp.append(l+"\n");p.append(sp)});b.append(p)}
   else{const tb2=el("div","tblame");let prev="";lines.forEach((x,i)=>{const r=el("div","tbl"+(x.hash!==prev?" first":"")),who=el("span","who",x.hash!==prev?(x.new?"Pas encore enregistré":x.author+", "+x.date):"");if(x.hash!==prev&&!x.new)who.title=x.subject;r.append(el("span","n",String(i+1)),who,el("code","",x.text||" "));prev=x.hash;tb2.append(r)});if(!lines.length)tb2.append(tempty("Ce fichier est vide."));b.append(tb2)}
   $("tvd").showModal()}
 $("tvno").onclick=()=>$("tvd").close();
@@ -4054,12 +4326,20 @@ function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"
     if(f.state==="nouveau"){if(f.lines!=null&&!f.binary)det.push(pl(f.lines," ligne"," lignes"));else if(f.size!=null)det.push(kb(f.size))}
     let extra="";if((f.state==="modifie"||f.state==="conflit")&&f.added!=null){const a=[],c=Math.min(f.added,f.removed),ad=f.added-c,rm=f.removed-c;if(c)a.push(pl(c," ligne modifiée"," lignes modifiées"));if(ad)a.push(pl(ad," ligne ajoutée"," lignes ajoutées"));if(rm)a.push(pl(rm," ligne enlevée"," lignes enlevées"));if(a.length)extra=" : "+(a.length>1?a.slice(0,-1).join(", ")+" "+"et"+" "+a[a.length-1]:a[0])}
     else if(f.state==="modifie"&&f.binary)extra=" : "+"nouvelle version du fichier";
-    return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+"."});
+    return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+"."+quoiTxt(f.what)});
   return head+"\n\n"+lines.join("\n")}
-function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.length)return"";const k=fs.map(f=>f.path+":"+f.state).join("|");
+const QW={"table":[["table %s ajoutée","table %s modifiée","table %s enlevée"],["tables %s ajoutées","tables %s modifiées","tables %s enlevées"]],"fonction": [["fonction %s ajoutée", "fonction %s modifiée", "fonction %s enlevée"], ["fonctions %s ajoutées", "fonctions %s modifiées", "fonctions %s enlevées"]], "classe": [["classe %s ajoutée", "classe %s modifiée", "classe %s enlevée"], ["classes %s ajoutées", "classes %s modifiées", "classes %s enlevées"]], "style": [["style %s ajouté", "style %s modifié", "style %s enlevé"], ["styles %s ajoutés", "styles %s modifiés", "styles %s enlevés"]], "id": [["élément %s ajouté", "élément %s modifié", "élément %s enlevé"], ["éléments %s ajoutés", "éléments %s modifiés", "éléments %s enlevés"]], "variable": [["variable %s ajoutée", "variable %s modifiée", "variable %s enlevée"], ["variables %s ajoutées", "variables %s modifiées", "variables %s enlevées"]], "import": [["import %s ajouté", "import %s modifié", "import %s enlevé"], ["imports %s ajoutés", "imports %s modifiés", "imports %s enlevés"]], "cle": [["réglage %s ajouté", "réglage %s modifié", "réglage %s enlevé"], ["réglages %s ajoutés", "réglages %s modifiés", "réglages %s enlevés"]], "titre": [["titre %s ajouté", "titre %s modifié", "titre %s enlevé"], ["titres %s ajoutés", "titres %s modifiés", "titres %s enlevés"]], "cls": [["classe CSS %s ajoutée", "classe CSS %s modifiée", "classe CSS %s enlevée"], ["classes CSS %s ajoutées", "classes CSS %s modifiées", "classes CSS %s enlevées"]]},QN=[["%d commentaire ajouté", "%d commentaire modifié", "%d commentaire enlevé"], ["%d commentaires ajoutés", "%d commentaires modifiés", "%d commentaires enlevés"]];
+function quoiTxt(w){if(!w||!w.length)return"";const g=new Map(),out=[];for(const x of w){const k=x.k+":"+x.a;if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
+  const fmt=(k,n)=>k==="id"?"#"+n:k==="cls"?"."+n:(k==="style"||k==="cle"||k==="titre")?"« "+n+" »":n;
+  const names=(k,l)=>{const v=l.slice(0,4).map(x=>fmt(k,x.n));const more=l.length-v.length;return more?v.join(", ")+" et %d autres".replace("%d",more):v.length>1?v.slice(0,-1).join(", ")+" "+"et"+" "+v[v.length-1]:v[0]};
+  for(const[key,l]of g){const x=l[0];if(x.k==="note"){const c=l.reduce((s,y)=>s+y.c,0);out.push(QN[c>1?1:0][x.a].replace("%d",c));continue}
+    if(x.a===3){for(const y of l)out.push("titre %s changé en %s".replace("%s",fmt("titre",y.n)).replace("%s",fmt("titre",y.m)));continue}
+    const t=QW[x.k];if(!t)continue;out.push(t[l.length>1?1:0][x.a].replace("%s",names(x.k,l)))}
+  const v=out.slice(0,8);if(!v.length)return"";const s=v.join(" ; ")+(out.length>8?" ; …":".");return"\n  "+s.charAt(0).toUpperCase()+s.slice(1)}
+function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.length)return"";const lines={};for(const f of fs)if(lnOff(f.path))lines[f.path]=lnPick(f.path);const k=fs.map(f=>f.path+":"+f.state).join("|")+JSON.stringify(lines);
   const adj=l=>l.map(f=>{if(f.state!=="modifie"||!lnOff(f.path))return f;const n=lnCount(f.path);return Object.assign({},f,{added:n.a,removed:n.d,binary:false})});
   if(DESC.has(k))return sugBuild(adj(DESC.get(k)));
-  const n=++DSEQ;api("describe",{repo,paths:fs.map(f=>f.path)}).then(r=>{DESC.set(k,r.files);if(n===DSEQ)updSug()}).catch(()=>{});
+  const n=++DSEQ;api("describe",{repo,paths:fs.map(f=>f.path),lines}).then(r=>{DESC.set(k,r.files);if(n===DSEQ)updSug()}).catch(()=>{});
   return sugBuild(fs)}
 let SUG="";function updSug(){const m=$("message"),t=sugText();SUG=t;m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
 function suggestMsg(){const m=$("message");if(!SUG)return;m.value=SUG;m.focus();m.dispatchEvent(new Event("input"));updSug()}
@@ -5048,6 +5328,86 @@ Travail en cours…⇒Working…
 Ne fermez pas Sloop.⇒Don't close Sloop.
 Reliez d'abord ce dépôt à GitHub avec « Lien GitHub ». Ensuite, « Envoyer » met vos enregistrements en sécurité.⇒First link this repository to GitHub with “GitHub link”. Then “Push” keeps your saves safe.
 Relier à GitHub⇒Link to GitHub
+fonction %s ajoutée⇒function %s added
+fonction %s modifiée⇒function %s changed
+fonction %s enlevée⇒function %s removed
+fonctions %s ajoutées⇒functions %s added
+fonctions %s modifiées⇒functions %s changed
+fonctions %s enlevées⇒functions %s removed
+classe %s ajoutée⇒class %s added
+classe %s modifiée⇒class %s changed
+classe %s enlevée⇒class %s removed
+classes %s ajoutées⇒classes %s added
+classes %s modifiées⇒classes %s changed
+classes %s enlevées⇒classes %s removed
+style %s ajouté⇒style %s added
+style %s modifié⇒style %s changed
+style %s enlevé⇒style %s removed
+styles %s ajoutés⇒styles %s added
+styles %s modifiés⇒styles %s changed
+styles %s enlevés⇒styles %s removed
+élément %s ajouté⇒element %s added
+élément %s modifié⇒element %s changed
+élément %s enlevé⇒element %s removed
+éléments %s ajoutés⇒elements %s added
+éléments %s modifiés⇒elements %s changed
+éléments %s enlevés⇒elements %s removed
+variable %s ajoutée⇒variable %s added
+variable %s modifiée⇒variable %s changed
+variable %s enlevée⇒variable %s removed
+variables %s ajoutées⇒variables %s added
+variables %s modifiées⇒variables %s changed
+variables %s enlevées⇒variables %s removed
+import %s ajouté⇒import %s added
+import %s modifié⇒import %s changed
+import %s enlevé⇒import %s removed
+imports %s ajoutés⇒imports %s added
+imports %s modifiés⇒imports %s changed
+imports %s enlevés⇒imports %s removed
+réglage %s ajouté⇒setting %s added
+réglage %s modifié⇒setting %s changed
+réglage %s enlevé⇒setting %s removed
+réglages %s ajoutés⇒settings %s added
+réglages %s modifiés⇒settings %s changed
+réglages %s enlevés⇒settings %s removed
+titre %s ajouté⇒title %s added
+titre %s modifié⇒title %s changed
+titre %s enlevé⇒title %s removed
+titres %s ajoutés⇒titles %s added
+titres %s modifiés⇒titles %s changed
+titres %s enlevés⇒titles %s removed
+classe CSS %s ajoutée⇒CSS class %s added
+classe CSS %s modifiée⇒CSS class %s changed
+classe CSS %s enlevée⇒CSS class %s removed
+classes CSS %s ajoutées⇒CSS classes %s added
+classes CSS %s modifiées⇒CSS classes %s changed
+classes CSS %s enlevées⇒CSS classes %s removed
+%d commentaire ajouté⇒%d comment added
+%d commentaire modifié⇒%d comment changed
+%d commentaire enlevé⇒%d comment removed
+%d commentaires ajoutés⇒%d comments added
+%d commentaires modifiés⇒%d comments changed
+%d commentaires enlevés⇒%d comments removed
+titre %s changé en %s⇒title %s changed to %s
+ ; ⇒; 
+Script Python⇒Python script
+Script JavaScript⇒JavaScript script
+Script TypeScript⇒TypeScript script
+Fichier de réglages JSON⇒JSON settings file
+Fichier de réglages YAML⇒YAML settings file
+Script PHP⇒PHP script
+Script Windows⇒Windows script
+Script PowerShell⇒PowerShell script
+Script Shell⇒Shell script
+table %s ajoutée⇒table %s added
+table %s modifiée⇒table %s changed
+table %s enlevée⇒table %s removed
+tables %s ajoutées⇒tables %s added
+tables %s modifiées⇒tables %s changed
+tables %s enlevées⇒tables %s removed
+Afficher le guide « Pour commencer »⇒Show the “Getting started” guide
+Masquer le guide « Pour commencer »⇒Hide the “Getting started” guide
+Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒The “Getting started” guide is shown. You can hide it with “Hide this guide”.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -6000,6 +6360,86 @@ Travail en cours…⇒Trabajando…
 Ne fermez pas Sloop.⇒No cierre Sloop.
 Reliez d'abord ce dépôt à GitHub avec « Lien GitHub ». Ensuite, « Envoyer » met vos enregistrements en sécurité.⇒Primero vincule este repositorio a GitHub con «Vínculo GitHub». Después, «Enviar» pone sus guardados a salvo.
 Relier à GitHub⇒Vincular con GitHub
+fonction %s ajoutée⇒función %s añadida
+fonction %s modifiée⇒función %s modificada
+fonction %s enlevée⇒función %s eliminada
+fonctions %s ajoutées⇒funciones %s añadidas
+fonctions %s modifiées⇒funciones %s modificadas
+fonctions %s enlevées⇒funciones %s eliminadas
+classe %s ajoutée⇒clase %s añadida
+classe %s modifiée⇒clase %s modificada
+classe %s enlevée⇒clase %s eliminada
+classes %s ajoutées⇒clases %s añadidas
+classes %s modifiées⇒clases %s modificadas
+classes %s enlevées⇒clases %s eliminadas
+style %s ajouté⇒estilo %s añadido
+style %s modifié⇒estilo %s modificado
+style %s enlevé⇒estilo %s eliminado
+styles %s ajoutés⇒estilos %s añadidos
+styles %s modifiés⇒estilos %s modificados
+styles %s enlevés⇒estilos %s eliminados
+élément %s ajouté⇒elemento %s añadido
+élément %s modifié⇒elemento %s modificado
+élément %s enlevé⇒elemento %s eliminado
+éléments %s ajoutés⇒elementos %s añadidos
+éléments %s modifiés⇒elementos %s modificados
+éléments %s enlevés⇒elementos %s eliminados
+variable %s ajoutée⇒variable %s añadida
+variable %s modifiée⇒variable %s modificada
+variable %s enlevée⇒variable %s eliminada
+variables %s ajoutées⇒variables %s añadidas
+variables %s modifiées⇒variables %s modificadas
+variables %s enlevées⇒variables %s eliminadas
+import %s ajouté⇒importación %s añadida
+import %s modifié⇒importación %s modificada
+import %s enlevé⇒importación %s eliminada
+imports %s ajoutés⇒importaciones %s añadidas
+imports %s modifiés⇒importaciones %s modificadas
+imports %s enlevés⇒importaciones %s eliminadas
+réglage %s ajouté⇒ajuste %s añadido
+réglage %s modifié⇒ajuste %s modificado
+réglage %s enlevé⇒ajuste %s eliminado
+réglages %s ajoutés⇒ajustes %s añadidos
+réglages %s modifiés⇒ajustes %s modificados
+réglages %s enlevés⇒ajustes %s eliminados
+titre %s ajouté⇒título %s añadido
+titre %s modifié⇒título %s modificado
+titre %s enlevé⇒título %s eliminado
+titres %s ajoutés⇒títulos %s añadidos
+titres %s modifiés⇒títulos %s modificados
+titres %s enlevés⇒títulos %s eliminados
+classe CSS %s ajoutée⇒clase CSS %s añadida
+classe CSS %s modifiée⇒clase CSS %s modificada
+classe CSS %s enlevée⇒clase CSS %s eliminada
+classes CSS %s ajoutées⇒clases CSS %s añadidas
+classes CSS %s modifiées⇒clases CSS %s modificadas
+classes CSS %s enlevées⇒clases CSS %s eliminadas
+%d commentaire ajouté⇒%d comentario añadido
+%d commentaire modifié⇒%d comentario modificado
+%d commentaire enlevé⇒%d comentario eliminado
+%d commentaires ajoutés⇒%d comentarios añadidos
+%d commentaires modifiés⇒%d comentarios modificados
+%d commentaires enlevés⇒%d comentarios eliminados
+titre %s changé en %s⇒título %s cambiado a %s
+ ; ⇒; 
+Script Python⇒Script de Python
+Script JavaScript⇒Script de JavaScript
+Script TypeScript⇒Script de TypeScript
+Fichier de réglages JSON⇒Archivo de ajustes JSON
+Fichier de réglages YAML⇒Archivo de ajustes YAML
+Script PHP⇒Script PHP
+Script Windows⇒Script de Windows
+Script PowerShell⇒Script de PowerShell
+Script Shell⇒Script de shell
+table %s ajoutée⇒tabla %s añadida
+table %s modifiée⇒tabla %s modificada
+table %s enlevée⇒tabla %s eliminada
+tables %s ajoutées⇒tablas %s añadidas
+tables %s modifiées⇒tablas %s modificadas
+tables %s enlevées⇒tablas %s eliminadas
+Afficher le guide « Pour commencer »⇒Mostrar la guía «Para empezar»
+Masquer le guide « Pour commencer »⇒Ocultar la guía «Para empezar»
+Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒La guía «Para empezar» se muestra. Puede ocultarla con «Ocultar esta guía».
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -6061,7 +6501,7 @@ GUIDE = {
    "Il vous faut un **compte GitHub** (gratuit) pour envoyer vos fichiers en ligne.",
    "Sloop s'ouvre dans votre navigateur, mais il travaille seulement sur votre ordinateur. Personne d'autre ne peut y accéder.",
    "Fermer l'onglet du navigateur arrête Sloop.",
-   "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître.",
+   "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : menu **Plus** › « Afficher le guide « Pour commencer » », ou la case en bas de cette aide.",
    "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue en bas de l'écran dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps."]]),
  ("Les mots à connaître", [[
   ("Dépôt", "Un dossier de projet suivi par Git, par exemple « Site-du-chalet »."),
@@ -6204,8 +6644,8 @@ GUIDE = {
    ("Annuler ce changement", "Dans « Historique », à côté de chaque enregistrement : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub. L'historique reste intact."),
    ("Chercher dans l'historique", "La case en haut de « Historique » trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."),
    ("Régler ce conflit", "Dans « Changements », un fichier en conflit montre le bouton « Régler ce conflit… ». La fenêtre affiche votre version et la version reçue : « Garder ma version », « Garder la version reçue », « Garder les deux », ou « J'ai corrigé le fichier moi-même »."),
-   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
-   ("Choisir les lignes", "Dans « Changements », cliquez sur un fichier modifié : chaque ligne ajoutée ou enlevée a une case. Décochez celles à garder pour plus tard ; « Toutes les lignes » coche ou décoche tout. Le message proposé compte seulement les lignes cochées, et les autres restent dans « Changements » après l'enregistrement.")],
+   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
+   ("Choisir les lignes", "Dans « Changements », cliquez sur un fichier modifié : chaque ligne montre son numéro, et chaque ligne ajoutée ou enlevée a une case. Le numéro apparaît aussi quand vous ouvrez un fichier dans « Fichiers du projet » et dans « Comparer deux versions ». Décochez celles à garder pour plus tard ; « Toutes les lignes » coche ou décoche tout. Le message proposé compte seulement les lignes cochées, et les autres restent dans « Changements » après l'enregistrement.")],
   "Si un mot de passe est déjà parti sur GitHub, changez-le tout de suite : le retirer ensuite ne suffit pas, car d'autres ont pu le copier."]),
 ]),
 
@@ -6216,7 +6656,7 @@ GUIDE = {
    "You need a **GitHub account** (free) to push your files online.",
    "Sloop opens in your browser, but it only works on your computer. Nobody else can reach it.",
    "Closing the browser tab stops Sloop.",
-   "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear.",
+   "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: **More** menu › “Show the “Getting started” guide”, or the box at the bottom of this help.",
    "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble at the bottom of the screen says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile."]]),
  ("Words to know", [[
   ("Repository", "A project folder tracked by Git, for example “Cabin-website”."),
@@ -6359,8 +6799,8 @@ GUIDE = {
    ("Undo this change", "In “History”, next to each save: creates a new save that reverses this change, even if it is already on GitHub. The history stays intact."),
    ("Search the history", "The box at the top of “History” finds saves by their message, their author or a file name."),
    ("Resolve this conflict", "In “Changes”, a file in conflict shows the “Resolve this conflict…” button. The window shows your version and the incoming version: “Keep my version”, “Keep the incoming version”, “Keep both”, or “I fixed the file myself”."),
-   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed). Click “Use this message” to keep it, or write your own."),
-   ("Choose the lines", "In “Changes”, click a changed file: each added or removed line has a box. Untick the ones to keep for later; “All lines” ticks or unticks everything. The suggested message counts only the ticked lines, and the others stay in “Changes” after saving.")],
+   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Click “Use this message” to keep it, or write your own."),
+   ("Choose the lines", "In “Changes”, click a changed file: each line shows its number, and each added or removed line has a box. The number also appears when you open a file in “Project files” and in “Compare two versions”. Untick the ones to keep for later; “All lines” ticks or unticks everything. The suggested message counts only the ticked lines, and the others stay in “Changes” after saving.")],
   "If a password has already gone to GitHub, change it right away: removing it afterwards is not enough, because others may have copied it."]),
 ]),
 
@@ -6372,7 +6812,7 @@ GUIDE = {
    "Necesita una **cuenta de GitHub** (gratis) para subir sus archivos.",
    "Sloop se abre en su navegador, pero solo funciona en su ordenador. Nadie más puede acceder.",
    "Cerrar la pestaña del navegador detiene Sloop.",
-   "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer.",
+   "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: menú **Más** › «Mostrar la guía «Para empezar»», o la casilla al pie de esta ayuda.",
    "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul abajo de la pantalla indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto."]]),
  ("Palabras clave", [[
   ("Repositorio", "Una carpeta de proyecto seguida por Git, por ejemplo «Web-de-la-cabaña»."),
@@ -6515,8 +6955,8 @@ GUIDE = {
    ("Deshacer este cambio", "En «Historial», junto a cada guardado: crea un nuevo guardado que deshace este cambio, aunque ya esté en GitHub. El historial queda intacto."),
    ("Buscar en el historial", "La casilla de arriba de «Historial» encuentra los guardados por su mensaje, su autor o el nombre de un archivo."),
    ("Resolver este conflicto", "En «Cambios», un archivo en conflicto muestra el botón «Resolver este conflicto…». La ventana muestra su versión y la versión recibida: «Conservar mi versión», «Conservar la versión recibida», «Conservar las dos», o «Corregí el archivo yo mismo»."),
-   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
-   ("Elegir las líneas", "En «Cambios», pulse un archivo modificado: cada línea añadida o quitada tiene una casilla. Desmarque las que quiera dejar para más tarde; «Todas las líneas» marca o desmarca todo. El mensaje propuesto cuenta solo las líneas marcadas, y las demás se quedan en «Cambios» después de guardar.")],
+   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
+   ("Elegir las líneas", "En «Cambios», pulse un archivo modificado: cada línea muestra su número, y cada línea añadida o quitada tiene una casilla. El número también aparece al abrir un archivo en «Archivos del proyecto» y en «Comparar dos versiones». Desmarque las que quiera dejar para más tarde; «Todas las líneas» marca o desmarca todo. El mensaje propuesto cuenta solo las líneas marcadas, y las demás se quedan en «Cambios» después de guardar.")],
   "Si una contraseña ya se fue a GitHub, cámbiela enseguida: quitarla después no basta, porque otros pueden haberla copiado."]),
 ]),
 }

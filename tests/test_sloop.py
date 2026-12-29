@@ -685,12 +685,36 @@ class Depot(unittest.TestCase):
     def test_v16_guide_pour_commencer(self):
         self.assertEqual(g.api("repos", {}).get("guide"), {})
         r = g.api("guide", {"step": "save"})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": False})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": False})
         g.api("guide", {"step": "save"})
         g.api("guide", {"step": "pirate"})
         r = g.api("guide", {"hide": True})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": True})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": True, "force": False})
+        r = g.api("guide", {"hide": False, "force": True})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": True})
         self.assertEqual(g.api("repos", {})["guide"]["done"], ["save"])
+
+    def test_v16_ce_qui_a_change_dans_le_code(self):
+        self.enr("app.py", "import os\n\nTOTAL = 3\n\ndef lire(x):\n    # lit\n    return x\n\ndef vieux():\n    pass\n", "Base")
+        self.ecrire("app.py", "import os\nimport json\n\nTOTAL = 4\n\ndef lire(x):\n    # lit le fichier\n    return x * 2\n")
+        self.ecrire("page.html", '<h1>Bonjour</h1>\n<button id="envoyer" class="gros">OK</button>\n<!-- fin -->\n')
+        r = {f["path"]: f["what"] for f in self.a("describe", paths=["app.py", "page.html"])["files"]}
+        quoi = {(x["k"], x["a"], x.get("n") or x.get("c")) for x in r["app.py"]}
+        self.assertTrue({("fonction", 1, "lire()"), ("fonction", 2, "vieux()"), ("variable", 1, "TOTAL"),
+                         ("import", 0, "json"), ("note", 1, 1)} <= quoi, quoi)
+        quoi = {(x["k"], x["a"], x.get("n") or x.get("c")) for x in r["page.html"]}
+        self.assertTrue({("id", 0, "envoyer"), ("cls", 0, "gros"), ("titre", 0, "Bonjour"), ("note", 0, 1)} <= quoi, quoi)
+        h = self.a("hunks", path="app.py")["hunks"]
+        seul = [[k, i] for k, m in enumerate(h) for i, l in enumerate(m.rstrip("\n").split("\n")[1:]) if l.rstrip("\r") == "+import json"]
+        r = self.a("describe", paths=["app.py"], lines={"app.py": seul})["files"][0]["what"]
+        self.assertEqual([(x["k"], x["a"], x["n"]) for x in r], [("import", 0, "json")])
+
+    def test_v16_analyse_css_json_md(self):
+        m = lambda t: [(x["k"], x["a"], x.get("n"), x.get("m")) for x in g.analyser_changements(*t)]
+        self.assertEqual(m(("s.css", ["@@ -1,3 +1,3 @@\n .titre {\n-  color: red;\n+  color: blue;\n }\n"])), [("style", 1, ".titre", None)])
+        self.assertEqual(m(("c.json", ['@@ -1,2 +1,2 @@\n {\n-  "port": 80\n+  "port": 8080\n'])), [("cle", 1, "port", None)])
+        self.assertEqual(m(("L.md", ["@@ -1 +1 @@\n-## Installer\n+## Installer sur Windows\n"])), [("titre", 3, "Installer", "Installer sur Windows")])
+        self.assertEqual(m(("photo.png", ["@@ -1 +1 @@\n-a\n+b\n"])), [])
 
 if __name__ == "__main__":
     unittest.main()
