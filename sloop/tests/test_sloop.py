@@ -298,5 +298,16 @@ class Depot(unittest.TestCase):
             g.supprimer_branche(r, principale)
 
 
+    def test_largeur_des_colonnes_par_projet(self):
+        g.garder_colonnes(str(self.d), "sloop-colonnes-eo6", [270, 118, 466, 140, 120, 70])
+        self.assertEqual(g.colonnes(str(self.d)), {"sloop-colonnes-eo6": [270, 118, 466, 140, 120, 70]})
+        self.assertEqual(g.colonnes(str(self.d) + "-autre"), {})
+        g.garder_colonnes(str(self.d), "sloop-colonnes-eo6", None)
+        self.assertEqual(g.colonnes(str(self.d)), {})
+        for mauvais in (["a"], [5], "x"):
+            with self.assertRaises(g.Erreur):
+                g.garder_colonnes(str(self.d), "sloop-colonnes-eo6", mauvais)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.3.31"
+VERSION = "1.3.32"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -1263,6 +1263,26 @@ def dernier_export(repo):
     return ""
 
 
+def colonnes(repo):
+    """Largeurs des colonnes de la vue Détails, gardées pour chaque projet."""
+    return dict((charger().get("cols") or {}).get(str(repo)) or {})
+
+
+def garder_colonnes(repo, cle, largeurs):
+    if not isinstance(cle, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", cle):
+        raise Erreur("Valeur non valide.")
+    tous = dict(charger().get("cols") or {})
+    projet = dict(tous.get(str(repo)) or {})
+    if largeurs is None:
+        projet.pop(cle, None)
+    elif isinstance(largeurs, list) and 1 <= len(largeurs) <= 12 and all(isinstance(n, int) and 40 <= n <= 2000 for n in largeurs):
+        projet[cle] = largeurs
+    else:
+        raise Erreur("Valeur non valide.")
+    tous[str(repo)] = projet
+    noter(cols=tous)
+
+
 def dossier_sauvegarde(repo):
     """Le répertoire de sauvegarde choisi dans les Réglages du projet (vide si aucun)."""
     return str((charger().get("backup") or {}).get(str(repo or "")) or "")
@@ -1799,10 +1819,13 @@ def api(action, d):
         maj = mises_a_jour(repo)
         commun = dossier_commun(repo, liens)
         return {"tracked": details_suivis(repo), "updates": sorted(maj), "found": maj, "origins": origines, "copies": copies,
-                "root": str(Path(repo).resolve()), "sep": os.sep,
+                "root": str(Path(repo).resolve()), "sep": os.sep, "cols": colonnes(repo),
                 "watch": str(commun) if commun else ""}
     if action == "update":
         return mettre_a_jour(repo, d.get("paths") or [], d.get("overwrite"))
+    if action == "cols":
+        garder_colonnes(repo, d.get("key"), d.get("widths"))
+        return {"ok": True}
     if action == "branches":
         return branches(repo)
     if action == "brmerge":
@@ -2095,7 +2118,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <script>
 const TOKEN="__TOKEN__",$=i=>document.getElementById(i);
 let S=null,repo=null,sel=new Set(),known=new Set(),cur=null,tab=3,busy=0,T=[];
-let U=new Set(),O={},F={},CP={},ROOT="",SEP="/";
+let U=new Set(),O={},F={},CP={},ROOT="",SEP="/",COLS={},COLSREPO="";
 const TAGS={nouveau:"Nouveau",modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",conflit:"Conflit"};
 const base=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -2222,13 +2245,15 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
   // Largeur des colonnes : à la souris, gardée pour la prochaine fois.
   const NC=4+(o.state?1:0)+(o.origin?1:0),WK="sloop-colonnes-"+(o.state?"e":"")+(o.origin?"o":"")+NC;let W=null;
   const wApply=()=>{if(W){root.classList.add("rs");root.style.setProperty("--cols","22px 22px "+W.map(w=>w+"px").join(" "))}else{root.classList.remove("rs");root.style.removeProperty("--cols")}};
-  try{const v=JSON.parse(localStorage.getItem(WK)||"null");if(Array.isArray(v)&&v.length===NC&&v.every(n=>n>=40&&n<=2000))W=v}catch{}wApply();
+  const wOk=v=>Array.isArray(v)&&v.length===NC&&v.every(n=>n>=40&&n<=2000);
+  if(!o.cols)try{const v=JSON.parse(localStorage.getItem(WK)||"null");if(wOk(v))W=v}catch{}wApply();
+  const wSave=()=>{if(o.cols)o.cols(WK,W);else try{W?localStorage.setItem(WK,JSON.stringify(W)):localStorage.removeItem(WK)}catch{}};
   const wStart=(ev,ci)=>{ev.preventDefault();ev.stopPropagation();const h=root.querySelector(".xhead");if(!h)return;
     if(!W)W=[...h.querySelectorAll("button")].map(b=>Math.round(b.getBoundingClientRect().width));const x0=ev.clientX,w0=W[ci];document.body.classList.add("rzing");
     const mv=e=>{W[ci]=Math.max(48,Math.min(1600,Math.round(w0+e.clientX-x0)));wApply()};
-    const up=()=>{removeEventListener("pointermove",mv);removeEventListener("pointerup",up);document.body.classList.remove("rzing");try{localStorage.setItem(WK,JSON.stringify(W))}catch{}};
+    const up=()=>{removeEventListener("pointermove",mv);removeEventListener("pointerup",up);document.body.classList.remove("rzing");wSave()};
     addEventListener("pointermove",mv);addEventListener("pointerup",up)};
-  const wReset=()=>{W=null;try{localStorage.removeItem(WK)}catch{}wApply()};
+  const wReset=()=>{W=null;wSave();wApply()};
   const back=btn("←","Précédent",()=>{if(pos>0)go(hist[--pos],false)}),fwd=btn("→","Suivant",()=>{if(pos<hist.length-1)go(hist[++pos],false)}),up=btn("↑","Dossier parent",()=>{if(x.data&&x.data.parent!=null)go(x.data.parent)});
   const all=el("button","","Tout sélectionner"),view=el("button","","Icônes");all.type=view.type="button";
   find.type="search";nav.setAttribute("aria-label","Emplacements");list.tabIndex=0;list.setAttribute("role","listbox");list.setAttribute("aria-multiselectable","true");list.setAttribute("aria-label","Fichiers et dossiers");foot.setAttribute("role","status");
@@ -2276,11 +2301,11 @@ function Explorer(host,o){const id="x"+(++XID),x={sel:new Map(),data:null};let h
   find.oninput=async()=>{q=find.value.trim();cur=anchor=-1;if(!o.keep)x.sel.clear();if(o.deep)await go(x.data.path,false,true);else rowsDraw()};
   find.onkeydown=e=>{if(e.key==="Enter")e.preventDefault()};
   x.go=go;x.focus=()=>list.focus();x.reset=()=>{turn++;x.sel.clear();x.data=null;hist=[];pos=-1;q=find.value=""};
-  x.refresh=()=>x.data?go(x.data.path,false,true):go("");x.paint=()=>{if(x.data)paint()};return x}
+  x.refresh=()=>x.data?go(x.data.path,false,true):go("");x.paint=()=>{if(x.data)paint()};x.setCols=all=>{const v=all&&all[WK];W=wOk(v)?v.slice():null;wApply()};return x}
 /* Fichiers du dépôt, présentés en dossiers */
 const mk=(id,c,t)=>{const b=el("button",c,t);b.id=id;b.type="button";return b};
 const PSTATE={modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",nouveau:"Nouveau",conflit:"Conflit"};
-const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
+const PX=Explorer($("project"),{state:true,origin:true,cols:(k,w)=>{if(repo){COLS[k]=w;api("cols",{repo,key:k,widths:w}).catch(()=>{})}},empty:"Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».",deep:true,tools:[mk("upd","","Mettre à jour"),mk("ren","","Renommer"),mk("untrack","del","Supprimer")],change:()=>tcount(),open:e=>run(async()=>{const t=(await api("view",{repo,path:e.path})).text;$("view").querySelector("h3").textContent=e.path;$("view").querySelector("pre").textContent=t;$("view").showModal()}),
   load:async(path,q)=>{while(path&&!T.some(f=>f.path.startsWith(path+"/")))path=path.includes("/")?path.slice(0,path.lastIndexOf("/")):"";
     const st=new Map(S.files.map(f=>[f.path,PSTATE[f.state]])),pre=path?path+"/":"",m=new Map(),tops=new Set();
     for(const f of T){const top=f.path.indexOf("/");if(top>0)tops.add(f.path.slice(0,top));if(!f.path.startsWith(pre))continue;const rest=f.path.slice(pre.length),i=rest.indexOf("/"),s=st.get(f.path);
@@ -2291,7 +2316,7 @@ const PX=Explorer($("project"),{state:true,origin:true,empty:"Aucun fichier dans
       shortcuts:[{name:base(repo),path:""},...[...tops].sort((a,b)=>a.localeCompare(b,"fr")).map(n=>({name:n,path:n}))]}}});
 const under=()=>{const s=PX.sel;return T.filter(f=>s.has(f.path)||f.path.split("/").some((_,i,a)=>i&&s.has(a.slice(0,i).join("/")))).map(f=>f.path)};
 function tcount(){if(!$("untrack"))return;{const u=$("upd"),ks=[...PX.sel.keys()],k=ks.length?[...U].filter(p=>ks.some(c=>p===c||p.startsWith(c+"/"))).length:U.size;u.hidden=!U.size;u.textContent="Mettre à jour"+(k?" ("+k+")":"");u.disabled=!k||!!busy}const n=T.length?under().length:0;$("untrack").textContent="Supprimer"+(n?" ("+n+")":"");$("untrack").disabled=!n||!!busy;$("ren").disabled=PX.sel.size!==1||!!busy}
-async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};F=rr.found||{};CP=rr.copies||{};ROOT=rr.root||"";SEP=rr.sep||"/";tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
+async function loadTracked(){const r=repo;try{const rr=await api("tracked",{repo:r}),t=rr.tracked;if(r!==repo)return;T=t;U=new Set(rr.updates||[]);O=rr.origins||{};if(COLSREPO!==r||JSON.stringify(rr.cols||{})!==JSON.stringify(COLS)){COLSREPO=r;COLS=rr.cols||{};PX.setCols(COLS)}F=rr.found||{};CP=rr.copies||{};ROOT=rr.root||"";SEP=rr.sep||"/";tcount();for(const p of[...PX.sel.keys()])if(!T.some(f=>f.path===p||f.path.startsWith(p+"/")))PX.sel.delete(p);await PX.refresh()}catch(e){say(e.message,"err")}}
 $("vno").onclick=()=>$("view").close();
 $("ren").onclick=()=>{const e=[...PX.sel.values()][0];dialog(e.dir?"Renommer le dossier":"Renommer le fichier","Renommer",[["to","Nouveau nom",e.path,""]],async d=>{await act("rename",{path:e.path,to:d.to},"C'est renommé. Enregistrez ce changement dans l'onglet « Changements ».");PX.sel.clear()})};
 function choose(l,opts){const c=$("choice");c.querySelector("h3").textContent=l.length>1?"Supprimer "+l.length+" fichiers":"Supprimer 1 fichier";
@@ -3004,6 +3029,7 @@ Allez d'abord sur une autre branche : on ne peut pas supprimer la branche où l'
 Glisser pour changer la largeur. Double-clic : largeur d'origine.⇒Drag to change the width. Double-click: original width.
 Répertoire de sauvegarde⇒Backup folder
 Dossier où « Enregistrer sur mon ordinateur » s'ouvre⇒Folder where “Save to my computer” opens
+Valeur non valide.⇒Invalid value.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -3541,6 +3567,7 @@ Allez d'abord sur une autre branche : on ne peut pas supprimer la branche où l'
 Glisser pour changer la largeur. Double-clic : largeur d'origine.⇒Arrastre para cambiar el ancho. Doble clic: ancho original.
 Répertoire de sauvegarde⇒Carpeta de copia de seguridad
 Dossier où « Enregistrer sur mon ordinateur » s'ouvre⇒Carpeta donde se abre «Guardar en mi ordenador»
+Valeur non valide.⇒Valor no válido.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -3649,7 +3676,7 @@ GUIDE = {
    ("Supprimer", "Retire les éléments cochés (voir ci-dessous)."),
    ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
    ("Origine", "Dans la vue Détails : d'où vient un fichier ajouté (noir), sinon l'endroit de sa dernière copie faite avec « Enregistrer sur mon ordinateur » (vert), sinon son emplacement sur l'ordinateur (gris). L'info-bulle du fichier montre les trois chemins."),
-   ("Largeur des colonnes", "Glissez le bord droit d'un titre de colonne pour l'élargir ou la rétrécir. Sloop retient les largeurs ; un double-clic sur le bord remet les largeurs d'origine."),
+   ("Largeur des colonnes", "Glissez le bord droit d'un titre de colonne pour l'élargir ou la rétrécir. Sloop retient les largeurs pour chaque projet ; un double-clic sur le bord remet les largeurs d'origine."),
    ("Vider la sélection", "Décoche tout.")],
   "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé, Conflit, ou Nouvelle version (l'original a changé : voir « Mettre à jour »).",
   ["**Retirer du dépôt seulement** : le fichier n'est plus suivi par Git, mais il reste sur votre ordinateur.",
@@ -3774,7 +3801,7 @@ GUIDE = {
    ("Delete", "Removes the ticked items (see below)."),
    ("Icons / Details", "Large icons, or a list with status, date, type and size."),
    ("Origin", "In Details view: where an added file comes from (black), otherwise where its last “Save to my computer” copy is (green), otherwise where it sits on the computer (grey). The file's tooltip shows all three paths."),
-   ("Column width", "Drag the right edge of a column title to widen or narrow it. Sloop remembers the widths; double-click the edge to restore the original widths."),
+   ("Column width", "Drag the right edge of a column title to widen or narrow it. Sloop remembers the widths for each project; double-click the edge to restore the original widths."),
    ("Clear selection", "Unticks everything.")],
   "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed, Conflict, or New version (the original changed: see “Update”).",
   ["**Remove from the repository only**: Git stops tracking the file, but it stays on your computer.",
@@ -3900,7 +3927,7 @@ GUIDE = {
    ("Eliminar", "Quita los elementos marcados (ver abajo)."),
    ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
    ("Origen", "En la vista Detalles: de dónde viene un archivo añadido (negro), si no, dónde está su última copia hecha con «Guardar en mi ordenador» (verde), si no, dónde está en el ordenador (gris). La información del archivo muestra las tres rutas."),
-   ("Ancho de las columnas", "Arrastre el borde derecho del título de una columna para ensancharla o estrecharla. Sloop recuerda los anchos; un doble clic en el borde vuelve a los anchos originales."),
+   ("Ancho de las columnas", "Arrastre el borde derecho del título de una columna para ensancharla o estrecharla. Sloop recuerda los anchos de cada proyecto; un doble clic en el borde vuelve a los anchos originales."),
    ("Vaciar la selección", "Desmarca todo.")],
   "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado, Conflicto, o Nueva versión (el original cambió: vea «Poner al día»).",
   ["**Solo quitar del repositorio**: Git deja de seguir el archivo, pero sigue en su ordenador.",
