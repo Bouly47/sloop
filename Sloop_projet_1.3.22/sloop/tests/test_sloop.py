@@ -682,5 +682,15 @@ class Depot(unittest.TestCase):
         self.a("commit", paths=["p.txt"], message="Le reste", lines={})
         self.assertIn("NEUF", git(self.d, "show", "HEAD:p.txt"))
 
+    def test_v16_guide_pour_commencer(self):
+        self.assertEqual(g.api("repos", {}).get("guide"), {})
+        r = g.api("guide", {"step": "save"})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": False})
+        g.api("guide", {"step": "save"})
+        g.api("guide", {"step": "pirate"})
+        r = g.api("guide", {"hide": True})
+        self.assertEqual(r["guide"], {"done": ["save"], "hide": True})
+        self.assertEqual(g.api("repos", {})["guide"]["done"], ["save"])
+
 if __name__ == "__main__":
     unittest.main()
