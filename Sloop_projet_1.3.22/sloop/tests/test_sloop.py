@@ -637,5 +637,13 @@ class Depot(unittest.TestCase):
         self.assertEqual([x["subject"] for x in self.a("search", q="CONTACT")["results"]], ["Ajoute la page"])
         self.assertEqual(self.a("search", q="rien du tout")["results"], [])
 
+    def test_v15_decrire_les_changements(self):
+        self.enr("p.txt", "".join("%d\n" % i for i in range(10)), "Base")
+        self.ecrire("p.txt", "".join("%d\n" % i for i in range(10)).replace("3\n", "TROIS\n") + "fin\n")
+        self.ecrire("dossier/neuf.txt", "a\nb\nc\n")
+        r = {f["path"]: f for f in self.a("describe", paths=["p.txt", "dossier/neuf.txt"])["files"]}
+        self.assertEqual((r["p.txt"]["added"], r["p.txt"]["removed"]), (2, 1))
+        self.assertEqual((r["dossier/neuf.txt"]["state"], r["dossier/neuf.txt"]["lines"]), ("nouveau", 3))
+
 if __name__ == "__main__":
     unittest.main()

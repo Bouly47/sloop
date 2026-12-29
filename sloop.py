@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.5.5"
+VERSION = "1.5.6"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -2172,6 +2172,46 @@ def chercher(repo, q):
     return {"results": res[:100]}
 
 
+def decrire(repo, paths):
+    """Ce qui a changé dans chaque fichier coché, pour écrire un message détaillé."""
+    paths = [p for p in (paths or []) if isinstance(p, str) and p][:300]
+    if not paths:
+        return {"files": []}
+    infos = {f["path"]: f for f in fichiers(repo)}
+    nombres = {}
+    if a_commit(repo):
+        out = git(repo, "diff", "--numstat", "-z", "--no-renames", "HEAD", "--", *paths, check=False)[1]
+        for x in out.split("\0"):
+            parts = x.split("\t")
+            if len(parts) == 3:
+                nombres[parts[2]] = (None, None) if parts[0] == "-" else (int(parts[0]), int(parts[1]))
+    res = []
+    for p in paths:
+        f = infos.get(p)
+        if not f:
+            continue
+        d = {"path": p, "state": f["state"], "old": f.get("old") or ""}
+        if p in nombres:
+            d["added"], d["removed"] = nombres[p]
+            d["binary"] = d["added"] is None
+        if f["state"] == "nouveau" or (f["state"] != "supprime" and p not in nombres):
+            fp = Path(repo, p)
+            try:
+                taille = fp.stat().st_size
+                d["size"] = taille
+                if taille <= 2_000_000:
+                    contenu = fp.read_bytes()
+                    d["binary"] = b"\0" in contenu[:8000]
+                    if not d["binary"]:
+                        d["lines"] = contenu.count(b"\n") + (0 if contenu.endswith(b"\n") or not contenu else 1)
+                else:
+                    d["binary"] = True
+            except OSError:
+                pass
+        res.append(d)
+    return {"files": res}
+
+
 def recuperer(repo):
     b = branche(repo)
     nom, _ = distant(repo)
@@ -2954,6 +2994,8 @@ def api(action, d):
         raise Erreur("Ce dossier n'existe plus : " + repo)
     if action in ("commit", "push", "pull", "revert", "undo", "undolast", "commitparts", "purge", "switch", "branch", "brmerge", "brget", "unify", "sync", "resend", "restore", "import", "update"):
         _sans_recherche(repo)
+    if action == "describe":
+        return decrire(repo, d.get("paths"))
     if action == "pushcheck":
         return verifier_envoi(repo, d.get("upto"))
     if action == "purge":
@@ -3305,7 +3347,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 <div id="bisbar" hidden><p id="bist"></p><div><button id="bisgood" class="main">Ça marche</button><button id="bisbad" class="main">Ça ne marche pas</button><button id="bisskip">Je ne peux pas tester</button><button id="bisstop">Arrêter la recherche</button></div></div>
 <div class="work" id="work" hidden><div class="box"><div class="all"><span id="count"></span><button id="all">Tout sélectionner</button><button class="del" id="del">Supprimer</button></div><div id="files"></div><div id="hidden" hidden><span></span> <button>Remettre</button></div></div>
 <div class="box"><pre id="diff"></pre></div></div>
-<div class="commit" id="commit" hidden><label><span class="msgh">Qu'avez-vous changé ?<button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button></span><textarea id="message" placeholder="Ex. : Corrige le formulaire de contact"></textarea></label>
+<div class="commit" id="commit" hidden><label><span class="msgh">Qu'avez-vous changé ?<button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button></span><textarea id="message" rows="5" placeholder="Ex. : Corrige le formulaire de contact"></textarea></label>
 <div><button class="main" id="cpush">Enregistrer et envoyer</button><button id="conly">Enregistrer seulement</button></div></div>
 <div id="project" hidden></div>
 <div id="hsearch" hidden><input id="hq" type="search" placeholder="Chercher un message, un auteur ou un nom de fichier" aria-label="Chercher dans l'historique"></div><div class="box" id="history" hidden></div>
@@ -3406,7 +3448,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
 function render(s){S=s;const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
-  $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
+  $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DESC.clear();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
   $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
   o.push(new Option("+ Nouvelle branche…","new"),new Option("Gérer les branches…","manage"));$("branch").replaceChildren(...o);$("branch").value=s.branch?"b:"+s.branch:"";
@@ -3853,10 +3895,24 @@ async function pushCheck(){const n=++PCK,c=PC[PC.length-PN],w=$("pushwarn");if(!
     const r2=el("div","trow");r2.append(t,b);l.append(r2)}
   for(const x of r.big){const t=el("div","ttxt");t.append(el("b","",x.path),el("small","",(x.size/1048576).toFixed(0)+" Mo · "+"GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »)."));const r2=el("div","trow");r2.append(t);l.append(r2)}
   w.append(l);const lab=el("label","tchk");lab.append(PSURE," ","J'ai vérifié : envoyer quand même");w.append(lab)}
-function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.length)return"";
-  const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"Supprime ",renomme:"Renomme ",conflit:"Règle le conflit dans "},g={};for(const f of fs)(g[f.state]=g[f.state]||[]).push(f.path.split("/").pop());
-  return Object.keys(V).filter(k=>g[k]).map(k=>{const n=g[k];return V[k]+(n.length<=3?n.join(", "):n.slice(0,2).join(", ")+" "+"et"+" "+(n.length-2)+" "+"autres fichiers")}).join(" ; ")}
-let SUG="";function updSug(){const m=$("message"),t=sugText();SUG=t;m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim()}
+const DESC=new Map();let DSEQ=0;
+const pl=(n,one,many)=>n+(n===1?one:many);
+function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"Supprime ",renomme:"Renomme ",conflit:"Règle le conflit dans "},cnt={};
+  for(const f of list)cnt[f.state]=(cnt[f.state]||0)+1;
+  const head=Object.keys(V).filter(k=>cnt[k]).map((k,i)=>{const v=V[k].trim();return (i?v.toLowerCase():v)+" "+pl(cnt[k]," fichier"," fichiers")}).join(", ");
+  const kb=n=>n<1024?pl(n," octet"," octets"):n<1048576?Math.round(n/1024)+" Ko":(n/1048576).toFixed(1).replace(".",",")+" Mo";
+  const lines=list.map(f=>{const parts=f.path.split("/"),name=parts.pop(),dir=parts.join("/"),ty=(t=>t.charAt(0).toLowerCase()+t.slice(1))(type({name})),det=[ty];
+    if(f.state==="renomme"){const o=(f.old||"").split("/").pop();return "- "+"Renomme "+o+" en "+name+(dir?" "+"dans le dossier"+" "+dir:"")+"."}
+    if(f.state==="nouveau"){if(f.lines!=null&&!f.binary)det.push(pl(f.lines," ligne"," lignes"));else if(f.size!=null)det.push(kb(f.size))}
+    let extra="";if((f.state==="modifie"||f.state==="conflit")&&f.added!=null){const a=[],c=Math.min(f.added,f.removed),ad=f.added-c,rm=f.removed-c;if(c)a.push(pl(c," ligne modifiée"," lignes modifiées"));if(ad)a.push(pl(ad," ligne ajoutée"," lignes ajoutées"));if(rm)a.push(pl(rm," ligne enlevée"," lignes enlevées"));if(a.length)extra=" : "+(a.length>1?a.slice(0,-1).join(", ")+" "+"et"+" "+a[a.length-1]:a[0])}
+    else if(f.state==="modifie"&&f.binary)extra=" : "+"nouvelle version du fichier";
+    return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+"."});
+  return head+"\n\n"+lines.join("\n")}
+function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.length)return"";const k=fs.map(f=>f.path+":"+f.state).join("|");
+  if(DESC.has(k))return sugBuild(DESC.get(k));
+  const n=++DSEQ;api("describe",{repo,paths:fs.map(f=>f.path)}).then(r=>{DESC.set(k,r.files);if(n===DSEQ)updSug()}).catch(()=>{});
+  return sugBuild(fs)}
+let SUG="";function updSug(){const m=$("message"),t=sugText();SUG=t;m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
 function suggestMsg(){const m=$("message");if(!SUG)return;m.value=SUG;m.focus();m.dispatchEvent(new Event("input"));updSug()}
 $("message").addEventListener("input",updSug);document.addEventListener("change",e=>{if(e.target&&e.target.type==="checkbox")setTimeout(updSug,0)});document.addEventListener("click",()=>setTimeout(updSug,0));
 let HQ="",HRES=null,HQN=0;
@@ -4781,6 +4837,22 @@ Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à com
 Aucun fichier choisi⇒No file chosen
 Choisir un fichier…⇒Choose a file…
 Utiliser ce message⇒Use this message
+ octet⇒ byte
+ octets⇒ bytes
+ Ko⇒ KB
+ Mo⇒ MB
+dans le dossier⇒in the folder
+ ligne⇒ line
+ lignes⇒ lines
+ ligne ajoutée⇒ line added
+ lignes ajoutées⇒ lines added
+ ligne enlevée⇒ line removed
+ lignes enlevées⇒ lines removed
+nouvelle version du fichier⇒new version of the file
+ : ⇒: 
+ en ⇒ to 
+ ligne modifiée⇒ line changed
+ lignes modifiées⇒ lines changed
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -5671,6 +5743,22 @@ Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à com
 Aucun fichier choisi⇒Ningún archivo elegido
 Choisir un fichier…⇒Elegir un archivo…
 Utiliser ce message⇒Usar este mensaje
+ octet⇒ byte
+ octets⇒ bytes
+ Ko⇒ KB
+ Mo⇒ MB
+dans le dossier⇒en la carpeta
+ ligne⇒ línea
+ lignes⇒ líneas
+ ligne ajoutée⇒ línea añadida
+ lignes ajoutées⇒ líneas añadidas
+ ligne enlevée⇒ línea quitada
+ lignes enlevées⇒ líneas quitadas
+nouvelle version du fichier⇒nueva versión del archivo
+ : ⇒: 
+ en ⇒ a 
+ ligne modifiée⇒ línea modificada
+ lignes modifiées⇒ líneas modificadas
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -5872,7 +5960,7 @@ GUIDE = {
    ("Annuler ce changement", "Dans « Historique », à côté de chaque enregistrement : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub. L'historique reste intact."),
    ("Chercher dans l'historique", "La case en haut de « Historique » trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."),
    ("Régler ce conflit", "Dans « Changements », un fichier en conflit montre le bouton « Régler ce conflit… ». La fenêtre affiche votre version et la version reçue : « Garder ma version », « Garder la version reçue », « Garder les deux », ou « J'ai corrigé le fichier moi-même »."),
-   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message écrit à partir des fichiers cochés (ex. : « Ajoute contact.html ; Modifie index.html »). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre.")],
+   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre.")],
   "Si un mot de passe est déjà parti sur GitHub, changez-le tout de suite : le retirer ensuite ne suffit pas, car d'autres ont pu le copier."]),
 ]),
 
@@ -6023,7 +6111,7 @@ GUIDE = {
    ("Undo this change", "In “History”, next to each save: creates a new save that reverses this change, even if it is already on GitHub. The history stays intact."),
    ("Search the history", "The box at the top of “History” finds saves by their message, their author or a file name."),
    ("Resolve this conflict", "In “Changes”, a file in conflict shows the “Resolve this conflict…” button. The window shows your version and the incoming version: “Keep my version”, “Keep the incoming version”, “Keep both”, or “I fixed the file myself”."),
-   ("Suggested message", "The “What did you change?” box shows in grey a message written from the ticked files (e.g. “Add contact.html ; Update index.html”). Click “Use this message” to keep it, or write your own.")],
+   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed). Click “Use this message” to keep it, or write your own.")],
   "If a password has already gone to GitHub, change it right away: removing it afterwards is not enough, because others may have copied it."]),
 ]),
 
@@ -6175,7 +6263,7 @@ GUIDE = {
    ("Deshacer este cambio", "En «Historial», junto a cada guardado: crea un nuevo guardado que deshace este cambio, aunque ya esté en GitHub. El historial queda intacto."),
    ("Buscar en el historial", "La casilla de arriba de «Historial» encuentra los guardados por su mensaje, su autor o el nombre de un archivo."),
    ("Resolver este conflicto", "En «Cambios», un archivo en conflicto muestra el botón «Resolver este conflicto…». La ventana muestra su versión y la versión recibida: «Conservar mi versión», «Conservar la versión recibida», «Conservar las dos», o «Corregí el archivo yo mismo»."),
-   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje escrito a partir de los archivos marcados (p. ej.: «Añade contact.html ; Modifica index.html»). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo.")],
+   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo.")],
   "Si una contraseña ya se fue a GitHub, cámbiela enseguida: quitarla después no basta, porque otros pueden haberla copiado."]),
 ]),
 }
