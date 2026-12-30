@@ -1,5 +1,11 @@
 # Nouveautés de Sloop
 
+## 1.10.21 — Message proposé qui ne restait plus figé (VS Code)
+- VS Code garde le texte de la case « Qu'avez-vous changé ? » quand on le ferme. Au redémarrage, l'extension ne
+  reconnaissait plus son propre message et le prenait pour le vôtre : il ne se mettait plus à jour. Elle retient
+  maintenant ses derniers messages proposés (et reconnaît ceux des anciennes versions) et les remplace comme prévu.
+  Ce que vous écrivez vous-même n'est toujours jamais remplacé.
+
 ## 1.10.20 — Cases à cocher par fichier et par ligne dans VS Code
 - Dans « Contrôle de code source », la liste devient une **arborescence avec cases à cocher** (« Sloop : changements ») :
   chaque fichier changé, et sous lui chaque ligne changée avec son **numéro** et son texte (+ ajoutée, − enlevée).

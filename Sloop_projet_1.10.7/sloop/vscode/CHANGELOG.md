@@ -1,5 +1,10 @@
 # Nouveautés
 
+## 1.10.21
+- Correction : le message proposé restait figé. VS Code garde le texte de la case quand on le ferme ; au
+  redémarrage, Sloop ne reconnaissait plus son propre message et le prenait pour le vôtre. Sloop retient maintenant
+  ses derniers messages (et reconnaît ceux des versions précédentes), et les remplace comme prévu.
+
 ## 1.10.20
 - **Arborescence avec cases à cocher** dans « Contrôle de code source » (« Sloop : changements ») : chaque fichier
   changé, et sous lui chaque ligne changée avec son numéro et son texte (+ ajoutée, − enlevée).
