@@ -24,6 +24,11 @@ const TXT = {
     ferme: "Sloop s'est fermé. Cliquez sur « Sloop » dans la barre du bas pour le rouvrir.",
     rouvrir: "Rouvrir",
     details: "Détails",
+    gitQ: "Sloop s'occupe de Git pour vous. Voulez-vous cacher le Git intégré de VS Code (vue « Contrôle de code source », lettres U et M à côté des fichiers) pour ne pas avoir deux fois les mêmes boutons ?",
+    gitOui: "Oui, laisser Sloop s'en occuper",
+    gitNon: "Non, garder les deux",
+    gitFait: "Le Git de VS Code est caché. Pour retirer aussi son icône : clic droit sur l'icône « Contrôle de code source » à gauche, puis « Masquer ». Pour le remettre : commande « Sloop : Remettre le Git de VS Code ».",
+    gitRemis: "Le Git de VS Code est de nouveau actif.",
   },
   en: {
     ouvrir: "Open Sloop",
@@ -40,6 +45,11 @@ const TXT = {
     ferme: "Sloop has closed. Click “Sloop” in the status bar to open it again.",
     rouvrir: "Reopen",
     details: "Details",
+    gitQ: "Sloop takes care of Git for you. Do you want to hide VS Code's built-in Git (the “Source Control” view, the U and M letters next to files) so you don't have the same buttons twice?",
+    gitOui: "Yes, let Sloop handle it",
+    gitNon: "No, keep both",
+    gitFait: "VS Code's Git is hidden. To also remove its icon: right-click the “Source Control” icon on the left, then “Hide”. To bring it back: the command “Sloop: Restore VS Code Git”.",
+    gitRemis: "VS Code's Git is active again.",
   },
   es: {
     ouvrir: "Abrir Sloop",
@@ -56,6 +66,11 @@ const TXT = {
     ferme: "Sloop se cerró. Pulse «Sloop» en la barra inferior para abrirlo de nuevo.",
     rouvrir: "Volver a abrir",
     details: "Detalles",
+    gitQ: "Sloop se ocupa de Git por usted. ¿Quiere ocultar el Git integrado de VS Code (la vista «Control de código fuente», las letras U y M junto a los archivos) para no tener dos veces los mismos botones?",
+    gitOui: "Sí, que Sloop se encargue",
+    gitNon: "No, conservar los dos",
+    gitFait: "El Git de VS Code está oculto. Para quitar también su icono: clic derecho en el icono «Control de código fuente» a la izquierda y luego «Ocultar». Para recuperarlo: el comando «Sloop: Restaurar el Git de VS Code».",
+    gitRemis: "El Git de VS Code vuelve a estar activo.",
   },
 };
 const LANGUE = (() => {
@@ -350,6 +365,24 @@ function barre() {
   BARRE.show();
 }
 
+// Une seule fois, après l'installation : proposer de cacher le Git intégré de VS Code.
+async function proposerCacherGit() {
+  if (CTX.globalState.get("sloop.gitPropose")) return;
+  await CTX.globalState.update("sloop.gitPropose", true);
+  const g = vscode.workspace.getConfiguration("git");
+  if (g.get("enabled") === false) return;
+  const r = await vscode.window.showInformationMessage(t("gitQ"), t("gitOui"), t("gitNon"));
+  if (r === t("gitOui")) {
+    await g.update("enabled", false, vscode.ConfigurationTarget.Global);
+    vscode.window.showInformationMessage(t("gitFait"));
+  }
+}
+
+async function remettreGit() {
+  await vscode.workspace.getConfiguration("git").update("enabled", undefined, vscode.ConfigurationTarget.Global);
+  vscode.window.showInformationMessage(t("gitRemis"));
+}
+
 function activate(context) {
   CTX = context;
   context.subscriptions.push(
@@ -368,6 +401,7 @@ function activate(context) {
       if (srv) vscode.env.openExternal(vscode.Uri.parse(await adresse(srv, d), true));
     }),
     vscode.commands.registerCommand("sloop.arreter", () => arreter(false)),
+    vscode.commands.registerCommand("sloop.remettreGit", () => remettreGit()),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("sloop.barreDuBas")) barre(); }),
     { dispose: () => arreter(true) }
   );
@@ -376,6 +410,7 @@ function activate(context) {
     if (e.visible && !PANEL) vscode.commands.executeCommand("sloop.ouvrir");
   }));
   barre();
+  setTimeout(() => { proposerCacherGit().catch(() => {}); }, 3000);
 }
 
 function deactivate() {

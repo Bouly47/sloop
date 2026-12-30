@@ -35,6 +35,10 @@ La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous dema
 
 ## Bon à savoir
 
+- Après l'installation, Sloop propose une fois de cacher le Git intégré de VS Code (« Contrôle de code source »).
+  Si vous dites oui, son icône peut aussi être retirée : clic droit dessus, puis « Masquer ». Pour tout remettre :
+  commande **Sloop : Remettre le Git de VS Code**.
+
 - Sloop tourne seulement sur votre ordinateur : personne d'autre n'y a accès.
 - Fermer l'onglet Sloop arrête Sloop au bout de quelques secondes.
 - Quand le curseur est dans Sloop, certains raccourcis de VS Code (Ctrl + P, par exemple) peuvent passer avant ceux de Sloop.

@@ -9,5 +9,6 @@
  "cfg.dansVSCode": "Mostrar Sloop en una pestaña de VS Code. Desmarque para abrirlo en su navegador.",
  "cfg.barre": "Mostrar el botón **Sloop** en la barra inferior.",
  "vue.accueil": "Sloop",
- "vue.texte": "Sloop pone sus archivos a salvo en GitHub.\n[Abrir Sloop](command:sloop.ouvrir)\nAtajo: Ctrl + Alt + S. También puede pulsar **Sloop** en la barra inferior, a la izquierda."
+ "vue.texte": "Sloop pone sus archivos a salvo en GitHub.\n[Abrir Sloop](command:sloop.ouvrir)\nAtajo: Ctrl + Alt + S. También puede pulsar **Sloop** en la barra inferior, a la izquierda.",
+ "cmd.remettreGit": "Restaurar el Git de VS Code"
 }

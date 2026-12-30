@@ -9,5 +9,6 @@
  "cfg.dansVSCode": "Show Sloop in a VS Code tab. Untick to open it in your web browser instead.",
  "cfg.barre": "Show the **Sloop** button in the status bar at the bottom.",
  "vue.accueil": "Sloop",
- "vue.texte": "Sloop puts your files safely on GitHub.\n[Open Sloop](command:sloop.ouvrir)\nShortcut: Ctrl + Alt + S. You can also click **Sloop** in the status bar at the bottom left."
+ "vue.texte": "Sloop puts your files safely on GitHub.\n[Open Sloop](command:sloop.ouvrir)\nShortcut: Ctrl + Alt + S. You can also click **Sloop** in the status bar at the bottom left.",
+ "cmd.remettreGit": "Restore VS Code Git"
 }

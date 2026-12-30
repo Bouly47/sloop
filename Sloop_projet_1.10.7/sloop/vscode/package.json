@@ -58,6 +58,11 @@
         "command": "sloop.arreter",
         "title": "%cmd.arreter%",
         "category": "Sloop"
+      },
+      {
+        "command": "sloop.remettreGit",
+        "title": "%cmd.remettreGit%",
+        "category": "Sloop"
       }
     ],
     "menus": {

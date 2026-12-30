@@ -1,5 +1,15 @@
 # Nouveautés de Sloop
 
+## 1.10.11 — Extension VS Code : un seul Git à l'écran
+- Après l'installation, l'extension propose **une seule fois** de cacher le Git intégré de VS Code (vue « Contrôle
+  de code source », lettres U et M à côté des fichiers). Rien ne change sans votre « Oui ». Pour revenir en arrière :
+  commande **Sloop : Remettre le Git de VS Code**.
+
+## 1.10.10 — Plus de place pour les fichiers
+- **Changements** : la case « Qu'avez-vous changé ? » prend moins de place (4 lignes au plus au lieu de 10). La liste
+  des fichiers et les lignes changées gagnent environ 130 pixels de hauteur, ce qui compte surtout dans un onglet de
+  VS Code. Le message complet reste là : faites défiler la case, ou tirez son coin en bas à droite pour l'agrandir.
+
 ## 1.10.9 — Extension VS Code : Python trouvé tout seul
 - L'extension utilise d'abord le Python que VS Code connaît déjà (celui affiché en bas à droite, choisi par
   l'extension Python de Microsoft). Plus besoin du PATH ni d'aucun réglage.

@@ -1,5 +1,12 @@
 # Nouveautés
 
+## 1.10.11
+- Après l'installation, Sloop propose une fois de cacher le Git intégré de VS Code (vue « Contrôle de code source »,
+  lettres U et M), pour ne pas avoir deux fois les mêmes boutons. Commande « Sloop : Remettre le Git de VS Code » pour revenir.
+
+## 1.10.10
+- La case « Qu'avez-vous changé ? » prend moins de place : plus de hauteur pour les fichiers et les lignes changées.
+
 ## 1.10.9
 - Sloop utilise d'abord le Python que VS Code connaît déjà (celui affiché en bas à droite). Plus rien à régler.
 

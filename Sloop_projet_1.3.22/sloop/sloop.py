@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.9"
+VERSION = "1.10.11"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -4541,8 +4541,8 @@ option{background:var(--panel);color:var(--ink)}
 #diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
 pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
 #diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .h{color:var(--mute)}
-.commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 18px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
-.commit textarea{resize:vertical;min-height:62px;display:block;margin-top:4px}
+.commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 12px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
+.commit textarea{resize:vertical;min-height:48px;max-height:40vh;display:block;margin-top:4px}
 .commit div{display:flex;flex-direction:column;gap:6px}
 #history{flex:1;min-height:0;margin:14px 20px 20px}
 #history div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:11px 16px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#history small{color:var(--mute);font-size:13px}
@@ -5442,7 +5442,7 @@ function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.l
   if(DESC.has(k)){if(DOLD.has(k))ask();return sugBuild(adj(DESC.get(k)))}
   ask();const old=new Map();for(const v of DESC.values())for(const f of v)old.set(f.path+":"+f.state,f);return sugBuild(adj(fs.map(f=>old.get(f.path+":"+f.state)||f)))}
 let SUG="";function sugState(t){const e=$("sugst");if(!e)return;const k=DKEY,st=!t?"":DESC.has(k)?"ok":DREQ.has(k)?"busy":"";e.hidden=!st;e.className="sugst "+st;e.textContent=st==="busy"?"Analyse des fichiers en cours…":st==="ok"?"Message prêt":""}
-function updSug(){const m=$("message"),t=sugText();SUG=t;sugState(t);m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
+function updSug(){const m=$("message"),t=sugText();SUG=t;sugState(t);m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(4,Math.max(2,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
 function suggestMsg(){const m=$("message");if(!SUG)return;m.value=SUG;m.focus();m.dispatchEvent(new Event("input"));updSug()}
 $("message").addEventListener("input",updSug);document.addEventListener("change",e=>{if(e.target&&e.target.type==="checkbox")setTimeout(updSug,0)});document.addEventListener("click",()=>setTimeout(updSug,0));
 let HQ="",HRES=null,HQN=0;
