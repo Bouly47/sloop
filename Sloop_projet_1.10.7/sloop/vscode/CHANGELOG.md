@@ -1,5 +1,10 @@
 # Nouveautés
 
+## 1.10.19
+- Correction (Windows) : le message proposé ne se mettait plus à jour. Sous Windows, la case du message rend les
+  retours à la ligne autrement, et Sloop croyait que vous aviez écrit votre propre message. Il compare maintenant
+  sans tenir compte des retours à la ligne.
+
 ## 1.10.18
 - Le message proposé compte les lignes **pendant que vous tapez** : nombre de lignes modifiées, ajoutées, enlevées et
   leurs numéros suivent le texte de l'éditeur, même avant Ctrl + S (mise à jour après une petite pause de frappe).

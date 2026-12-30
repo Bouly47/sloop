@@ -1,5 +1,10 @@
 # Nouveautés de Sloop
 
+## 1.10.19 — Message proposé réparé sous Windows (VS Code)
+- Sous Windows, la case « Qu'avez-vous changé ? » de VS Code rend les retours à la ligne en « \r\n ». Sloop croyait
+  alors que vous aviez écrit votre propre message et ne le mettait plus à jour. Il compare maintenant le texte sans
+  tenir compte des retours à la ligne ; le message envoyé à Git est aussi nettoyé.
+
 ## 1.10.18 — Message proposé en temps réel dans VS Code
 - Dans « Contrôle de code source », le message proposé (« 1 ligne modifiée et 2 lignes ajoutées (lignes 31 à 33) »)
   suit maintenant le texte de l'éditeur pendant que vous tapez, même avant Ctrl + S. Avant, il ne comptait que ce qui
