@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.5"
+VERSION = "1.10.6"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -811,8 +811,19 @@ def _copier_retour(base, repo, p):
         cible = Path(repo, p)
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(str(src), str(cible), follow_symlinks=False)
+        _toucher(cible)
         return True
     return False
+
+
+def _toucher(chemin):
+    """Remet l'heure du fichier à maintenant. Sinon, un fichier remis avec son ancienne heure et la même taille peut
+    sembler « pas changé » pour Git (surtout sous Windows), et il n'apparaîtrait pas dans « Changements »."""
+    try:
+        if not os.path.islink(chemin):
+            os.utime(chemin, None)
+    except OSError:
+        pass
 
 
 def _mettre_a_la_corbeille(repo, paths):
@@ -847,6 +858,7 @@ def defaire(repo):
             if e.get("trash") and os.path.lexists(src):
                 Path(repo, p).parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(Path(repo, p)))
+                _toucher(Path(repo, p))
         suivis_avant = [p for p, x in (e.get("etats") or {}).items() if x == "suivi"]
         if suivis_avant:
             git(repo, "add", "-f", "--", *suivis_avant, check=False)
@@ -3937,6 +3949,7 @@ def importer(repo, chemins, remplacer, beaucoup):
         if cible.is_symlink():
             cible.unlink()
         shutil.copy2(src, cible)
+        _toucher(cible)
     noter_liens(repo, [(src, rel) for src, rel in a_copier.values()],
                 [(p, p.name) for p in sources if p.is_dir() and relatif(repo, p) is None])
     ecrire_masques(repo, set(lire_masques(repo)) - set(choisis))
@@ -4429,7 +4442,7 @@ option{background:var(--panel);color:var(--ink)}
 .gsv .z-bar{fill:var(--bar)}.gsv .z-barb{fill:#ffffff40}.gsv .z-acc{fill:var(--brass)}.gsv .z-num{fill:var(--accent)}.gsv .z-numt{fill:var(--on)}.gsv .z-baron{fill:#fff}.gsv .z-spin{fill:none;stroke:var(--brass);stroke-width:3;stroke-dasharray:40 20}.gsv .z-stop{fill:#fff}.gsv .z-stopt{fill:#0a2a5c}
 .gsv .z-add{fill:var(--addbg);stroke:var(--add);stroke-width:1}.gsv .z-del{fill:var(--delbg);stroke:var(--del);stroke-width:1}.gsv .z-chk{fill:var(--panel);stroke:var(--accent);stroke-width:1.5}.gsv .z-btn{fill:var(--accent)}.gsv .z-bt{fill:var(--on)}.gsv .z-chip{fill:var(--sel);stroke:var(--line)}.gsv .z-fade{fill:var(--delbg);stroke:var(--line);stroke-dasharray:4 3}
 .gsv .z-sun{fill:var(--brass)}.gsv .z-mont{fill:var(--add)}.gsv .z-maison{fill:var(--del)}.gsv .z-dark{fill:#111;stroke:var(--line)}.gsv .z-glow{fill:#fff}
-#gbody p.gnote,.pgb p.gnote,p.gnote{margin:10px 0;padding:9px 13px;border-left:4px solid var(--accent);border-radius:0 6px 6px 0;background:var(--sel)}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
+.prefwrap{display:flex;flex-direction:column;gap:12px}fieldset.prefs{margin:6px 0 0;padding:10px 14px 8px;border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;gap:6px}fieldset.prefs legend{padding:0 6px;font-weight:600;font-size:14px}fieldset.prefs .gopt{display:flex;align-items:center;gap:8px;font-weight:400}.prefrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.prefrow button{height:30px;padding:0 12px;font-size:13px}.prefnote{margin:2px 0 0;font-size:12.5px;color:var(--mute)}#gbody p.gnote,.pgb p.gnote,p.gnote{margin:10px 0;padding:9px 13px;border-left:4px solid var(--accent);border-radius:0 6px 6px 0;background:var(--sel)}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:0 22px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 .strip>button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;height:48px;padding:2px 0 0;color:var(--mute)}
 .strip>button:hover:not([aria-pressed=true]){color:var(--ink);border-bottom-color:var(--line)}
@@ -4631,7 +4644,8 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout cocher</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vedit" type="button">Ouvrir dans mon éditeur</button><button id="vreveal" type="button">Afficher dans l'Explorateur</button><span style="flex:1"></span><button id="vno">Fermer</button></div></dialog>
 <dialog id="cad" aria-labelledby="cah"><h3 id="cah">Co-auteurs de cet enregistrement</h3><p class="brcur">Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.</p><div id="cal"></div><div class="caadd"><input id="canew" type="text" placeholder="Marie Tremblay <marie@exemple.com>" aria-label="Autre personne : nom et courriel"><button id="caadd" type="button" data-fix="1" title="Ajouter cette personne aux co-auteurs.">Ajouter</button></div><div class="end"><button id="caclear" type="button">Aucun co-auteur</button><span style="flex:1"></span><button id="cano" class="main" type="button" data-fix="1" title="Garder ces co-auteurs pour le prochain enregistrement.">OK</button></div></dialog><dialog id="prd" aria-labelledby="prh"><h3 id="prh">Demandes de fusion sur GitHub</h3><p class="brcur">Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.</p><div id="prl"></div><div class="end"><button id="prall" type="button">Voir toutes sur GitHub</button><button id="prre" type="button" data-fix="1" title="Relire tout de suite les demandes de fusion sur GitHub.">Actualiser</button><span style="flex:1"></span><button id="prno" type="button">Fermer</button></div></dialog><dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvsplit" type="button">Côte à côte</button><button id="tvws" type="button" aria-pressed="false">Ignorer les espaces</button><button id="tvctx" type="button">Plus de lignes autour</button><button id="tvnorm" type="button">Affichage normal</button><span style="flex:1"></span><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brpurge" type="button" class="del" hidden>Supprimer les branches déjà fusionnées</button><span style="flex:1"></span><button id="brno">Fermer</button></div></dialog><dialog id="pgd" class="pgd" aria-labelledby="pgt"><div class="pgdrag" id="pgdrag" title="Glissez ici pour déplacer la fenêtre"><span class="pggrip" aria-hidden="true">⠿</span><h3 id="pgt"></h3></div><div id="pgb" class="pgb"></div><div class="end"><label class="gopt"><input type="checkbox" id="pgauto"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="pgall" type="button">Voir tout le guide</button><button class="main" id="pgok" type="button">J'ai compris</button></div></dialog>
-<dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><label class="gopt"><input type="checkbox" id="gpages"><span>Afficher les fenêtres guide</span></label><label class="gopt"><input type="checkbox" id="gupd"><span>Prévenir quand une nouvelle version de Sloop existe</span></label><label class="gopt"><input type="checkbox" id="gfetch"><span>Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau</span></label><button id="gupdnow" type="button">Vérifier maintenant</button><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
+<dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><button id="hprefs" type="button" data-fix="1" title="Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.">Préférences…</button><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
+<div id="prefpark" hidden><fieldset id="prefs" class="prefs"><legend>Préférences de Sloop (pour tous vos projets)</legend><label class="gopt"><input type="checkbox" id="gpages"><span>Afficher les fenêtres guide</span></label><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><label class="gopt"><input type="checkbox" id="gfetch"><span>Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau</span></label><div class="prefrow"><label class="gopt"><input type="checkbox" id="gupd"><span>Prévenir quand une nouvelle version de Sloop existe</span></label><button id="gupdnow" type="button">Vérifier maintenant</button></div><p class="prefnote">Ces cases s'appliquent tout de suite, sans « Enregistrer ».</p></fieldset></div>
 <dialog id="rd" aria-labelledby="rh"><h3 id="rh">Choisir un dépôt</h3><input id="rq" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="rl"></div>
 <div class="rf"><button id="radd">+ Ajouter un dépôt</button><button id="rno">Fermer</button></div></dialog>
 <dialog id="ad"><h3>Ajouter un dépôt</h3>
@@ -4701,9 +4715,9 @@ function pgOpen(sec,auto){const box=document.createElement("div");box.innerHTML=
   const h=t.querySelector("h4");$("pgt").textContent="Guide : "+(h?h.textContent:"");if(h)h.remove();$("pgb").replaceChildren(...t.childNodes);$("pgb").scrollTop=0;$("pgauto").checked=pgOn();$("pgd").dataset.sec=sec;
   if(!$("pgd").open)$("pgd").showModal();if(!GD.seen.includes("s"+sec)){GD.seen.push("s"+sec);api("guide",{seen:"s"+sec}).catch(()=>{})}}
 function pgAuto(){if(!pgOn()||busy||$("helpd").open||$("pgd").open)return;const sec=pgSec();if(!sec||sec===1||GD.seen.includes("s"+sec))return;pgOpen(sec,true)}
-function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.","ok")}
+function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.","ok")}
 function pgDraw(){const on=pgOn();document.body.classList.toggle("nopg",!on);if($("gpages"))$("gpages").checked=on;if($("ptoggle"))$("ptoggle").setAttribute("aria-pressed",on)}
-function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.","ok")}
+function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.","ok")}
 async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force,pages:r.guide.pages!==false,seen:r.guide.seen||[]};pgDraw();const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
   for(const p of l){try{await open(p,false,true);history.replaceState({r:p},"");return}catch{}}
   repo=null;render(null);$("home").hidden=false;document.title="Sloop";history.replaceState({},"");await loadHome()}
@@ -4960,13 +4974,14 @@ $("branch").onchange=()=>{const v=$("branch").value;$("branch").value=S.branch?"
   if(v==="manage")brOpen();
   else if(v==="new")dialog("Nouvelle branche","Créer",[["branch","Nom de la branche","","ex. : page-contact"]],async d=>act("branch",d,"Branche créée."));
   else if(v)run(()=>act("switch",{branch:v.slice(2)},"Vous êtes sur « "+v.slice(2)+" »."))};
-function dialog(title,ok,fields,cb,extra,intro,no="Annuler"){const f=$("form");$("cancel").textContent=no;f.querySelector("h3").textContent=title;$("ok").textContent=ok;
+function prefPark(){const p=$("prefs");if(p&&p.parentElement!==$("prefpark"))$("prefpark").append(p)}
+function dialog(title,ok,fields,cb,extra,intro,no="Annuler"){prefPark();const f=$("form");$("cancel").textContent=no;f.querySelector("h3").textContent=title;$("ok").textContent=ok;
   $("fields").replaceChildren(...(intro?[el("p","intro",intro)]:[]),...fields.map(([n,l,v,ph,opt])=>{const w=el("label","",l),i=el("input"),row=el("div","row");i.name=n;i.value=v||"";i.placeholder=ph||"";i.required=!opt;i.autocomplete="off";row.append(i);
     if(n==="path"||n==="backupdir")for(const[m,t]of n==="path"&&l.includes("fichier")?[["folder","Dossier…"],["file","Fichier…"]]:[["folder","Parcourir"]]){const b=el("button","",t);b.type="button";
       b.onclick=()=>run(async()=>{try{const p=(await api("browse",{mode:m,start:i.value,"for":n==="backupdir"?"export":"",repo})).paths[0];if(p)i.value=p}catch(e){if(n==="backupdir"){const t2=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",i.value);if(t2)i.value=t2.trim();return}$("dlg").close();throw e}});row.append(b)}
     w.append(row);return w}),...(extra?[extra]:[]));
   f.onsubmit=e=>{e.preventDefault();if(busy)return;const d=Object.fromEntries(new FormData(f));$("dlg").close();run(()=>cb(d))};$("dlg").showModal()}
-$("cancel").onclick=()=>$("dlg").close();
+$("cancel").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",prefPark);
 async function take(paths){const o={repo,paths};let r=await api("import",o);
   if(r.many){if(!confirm("Ce choix contient "+r.many+" fichiers à copier dans le projet. Continuer ?"))return;o.many=true;r=await api("import",o)}
   if(r.exists){const x=r.exists;if(!confirm("Ces fichiers existent déjà dans le projet :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer ?"))return;o.overwrite=true;r=await api("import",o)}
@@ -5087,11 +5102,11 @@ async function github(name,priv){const o={repo,name,private:!!priv};say("Créati
   render(r.state);say("");return r}
 const done=r=>settings(true,r.suggest,(r.linked?"Le projet est relié à « "+r.full+" »":"« "+r.full+" » est créé sur GitHub")+(r.private?" (privé).":" (public).")+" Vérifiez votre nom et votre courriel : ils accompagnent chaque enregistrement.");
 function ghDialog(first,name){dialog("Créer sur GitHub","Créer",[["name","Nom du dépôt",name||S.title,""]],async d=>{done(await github(d.name,d.private))},visibility(false))}
-function settings(first,sug,note){let x;if(!first){x=el("button","","Retirer ce projet de la liste");x.type="button";x.onclick=()=>{$("dlg").close();run(()=>forget(repo,S.title))}}
+function settings(first,sug,note){let x;const prefWrap=()=>{const w=el("div","prefwrap");if(x)w.append(x);w.append($("prefs"));return w};if(!first){x=el("button","","Retirer ce projet de la liste");x.type="button";x.onclick=()=>{$("dlg").close();run(()=>forget(repo,S.title))}}
   if(!S.remote){const g=el("div","gh"),b=el("button","","Créer ce dépôt sur GitHub");b.type="button";b.onclick=()=>{$("dlg").close();ghDialog(first)};
     g.append(b,el("span","","L'adresse sera remplie pour vous."));if(x)g.append(x);x=g}
   dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1],["backupdir","Répertoire de sauvegarde",S.backup||"","Dossier où « Enregistrer sur mon ordinateur » s'ouvre",1],["ghuser","Compte GitHub pour ce projet (vide : votre compte habituel)",S.ghuser||"","Nom du compte, par exemple : nordily",1]],
-    d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),x,note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
+    d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),prefWrap(),note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
 $("settings").onclick=()=>{settings(false);setTimeout(ghAccList,0)};$("brpurge").onclick=()=>brPurge();
 async function ghAccList(){const i=document.querySelector("#dlg [name=ghuser]");if(!i)return;let l=$("ghaccs");if(!l){l=document.createElement("datalist");l.id="ghaccs";document.body.append(l)}i.setAttribute("list","ghaccs");i.autocomplete="off";
   try{const r=await api("ghaccounts",{});l.replaceChildren(...r.accounts.map(a=>new Option(a,a)))}catch{}}
@@ -5454,7 +5469,9 @@ function pickFile(cb){PFCB=cb;if(!PFX)PFX=Explorer($("pfx"),{state:true,load:PXL
   PFX.sel.clear();PFX.go("");$("pfok").disabled=true;$("pfd").showModal()}
 $("pfno").onclick=()=>$("pfd").close();
 $("pfok").onclick=()=>{const f=[...PFX.sel.values()].filter(e=>!e.dir);if(f.length!==1)return;$("pfd").close();PFCB&&PFCB(f[0].path)};
-$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return GS(d.querySelector("[name=email]")?"gs-reglages":"gs-depots");return GS({cfd:"gs-conflit",tvd:"gs-outils",rod:"gs-outils",pfd:"gs-outils",pushd:"gs-github",prd:"gs-github",brd:"gs-branches",ld:"gs-disparus",cd:"gs-serveur",kd:"gs-lien",rd:"gs-depots",ad:"gs-depots",gd:"gs-haut",ex:"gs-fichiers",view:"gs-fichiers",cad:"gs-message",choice:$("t1").getAttribute("aria-pressed")==="true"?"gs-changements":"gs-fichiers"}[d.id]||"gs-debut")}const el=survol;if(el&&el.closest){if(el.closest("#tools")||el.closest("#bisbar")||el.closest("#t4"))return GS("gs-outils");if(el.closest("#lost"))return GS("gs-disparus");if(el.closest("#save,#pick"))return GS("gs-fichiers");if(el.closest("#check"))return GS("gs-serveur");if(el.closest("#ghlink"))return GS("gs-lien");if(el.closest("#settings"))return GS("gs-reglages");if(el.closest("#theme,.lang"))return GS("gs-preferences");if(el.closest("#head"))return GS("gs-haut");if(el.closest("#updbar"))return GS("gs-haut");if(el.closest("#coab,#coal,#message,#suggest"))return GS("gs-message");if(el.closest("#tabs .ops"))return GS("gs-github")}if(!$("home").hidden)return GS("gs-depots");if($("t4").getAttribute("aria-pressed")==="true")return GS("gs-outils");if($("t1").getAttribute("aria-pressed")==="true")return GS("gs-changements");if($("t2").getAttribute("aria-pressed")==="true")return GS("gs-historique");return GS("gs-fichiers")};const GS=k=>(GUIDE.fr.keys||{})[k]||1;document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.fix)return;if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
+$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return GS(d.querySelector("[name=email]")?"gs-reglages":"gs-depots");return GS({cfd:"gs-conflit",tvd:"gs-outils",rod:"gs-outils",pfd:"gs-outils",pushd:"gs-github",prd:"gs-github",brd:"gs-branches",ld:"gs-disparus",cd:"gs-serveur",kd:"gs-lien",rd:"gs-depots",ad:"gs-depots",gd:"gs-haut",ex:"gs-fichiers",view:"gs-fichiers",cad:"gs-message",choice:$("t1").getAttribute("aria-pressed")==="true"?"gs-changements":"gs-fichiers"}[d.id]||"gs-debut")}const el=survol;if(el&&el.closest){if(el.closest("#tools")||el.closest("#bisbar")||el.closest("#t4"))return GS("gs-outils");if(el.closest("#lost"))return GS("gs-disparus");if(el.closest("#save,#pick"))return GS("gs-fichiers");if(el.closest("#check"))return GS("gs-serveur");if(el.closest("#ghlink"))return GS("gs-lien");if(el.closest("#settings"))return GS("gs-reglages");if(el.closest("#theme,.lang"))return GS("gs-preferences");if(el.closest("#head"))return GS("gs-haut");if(el.closest("#updbar"))return GS("gs-haut");if(el.closest("#coab,#coal,#message,#suggest"))return GS("gs-message");if(el.closest("#tabs .ops"))return GS("gs-github")}if(!$("home").hidden)return GS("gs-depots");if($("t4").getAttribute("aria-pressed")==="true")return GS("gs-outils");if($("t1").getAttribute("aria-pressed")==="true")return GS("gs-changements");if($("t2").getAttribute("aria-pressed")==="true")return GS("gs-historique");return GS("gs-fichiers")};const GS=k=>(GUIDE.fr.keys||{})[k]||1;document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.fix)return;if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();$("hprefs").onclick=()=>{$("helpd").close();prefsOpen()};
+function prefsOpen(){if(repo&&S){settings(false);setTimeout(ghAccList,0);setTimeout(()=>{const p=$("prefs");if(p)p.scrollIntoView({block:"nearest"})},50);return}
+  dialog("Préférences de Sloop","Fermer",[],()=>{},$("prefs"),"",null);$("cancel").hidden=true;$("dlg").addEventListener("close",()=>{$("cancel").hidden=false},{once:true})}
 window.addEventListener("focus",()=>{if(!S&&H&&!busy&&!document.querySelector("dialog[open]"))loadHome();if(repo&&S&&!busy&&!$("dlg").open&&!$("choice").open&&!$("ex").open&&!$("view").open&&!$("ld").open&&!$("cd").open&&!$("kd").open&&!$("rd").open)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})});
 const PAGEID=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");let leaving=false,lostN=0;
 async function alive(){while(!leaving){try{const r=await fetch("/vie",{method:"POST",headers:{"X-Token":TOKEN,"X-Page":PAGEID}});if(r.status===403){say("L'application a été relancée. Rechargez cette page.","err");return}
@@ -6481,8 +6498,8 @@ Fichier chargé :⇒File loaded:
 Chargement de « ⇒Loading “
 Fenêtres guide⇒Guide windows
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Shows or hides the guide windows of each page and the “?” buttons.
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box at the bottom of the help.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box at the bottom of the help.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box in ⚙ Project settings.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box in ⚙ Project settings.
 Glissez ici pour déplacer la fenêtre⇒Drag here to move the window
 Outils utiles⇒Useful tools
 Outils avancés⇒Advanced tools
@@ -6678,6 +6695,11 @@ Garder ces co-auteurs pour le prochain enregistrement.⇒Keep these co-authors f
 Voir tout le texte⇒Show the full text
 Réduire le texte⇒Show less
 Afficher ou réduire la description complète de ce changement.⇒Show or hide the full description of this change.
+Préférences…⇒Preferences…
+Préférences de Sloop⇒Sloop preferences
+Préférences de Sloop (pour tous vos projets)⇒Sloop preferences (for all your projects)
+Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒These boxes take effect right away, without “Save”.
+Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.⇒Open Sloop's preferences: guide windows, “Getting started” guide, new versions, news on GitHub.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -7698,8 +7720,8 @@ Fichier chargé :⇒Archivo cargado:
 Chargement de « ⇒Cargando «
 Fenêtres guide⇒Ventanas de guía
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Muestra u oculta las ventanas de guía de cada página y los botones «?».
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla al pie de la ayuda.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla al pie de la ayuda.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla en ⚙ Ajustes del proyecto.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla en ⚙ Ajustes del proyecto.
 Glissez ici pour déplacer la fenêtre⇒Arrastre aquí para mover la ventana
 Outils utiles⇒Herramientas útiles
 Outils avancés⇒Herramientas avanzadas
@@ -7895,6 +7917,11 @@ Garder ces co-auteurs pour le prochain enregistrement.⇒Conservar estos coautor
 Voir tout le texte⇒Ver todo el texto
 Réduire le texte⇒Ver menos
 Afficher ou réduire la description complète de ce changement.⇒Mostrar u ocultar la descripción completa de este cambio.
+Préférences…⇒Preferencias…
+Préférences de Sloop⇒Preferencias de Sloop
+Préférences de Sloop (pour tous vos projets)⇒Preferencias de Sloop (para todos sus proyectos)
+Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒Estas casillas se aplican enseguida, sin «Guardar».
+Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.⇒Abrir las preferencias de Sloop: ventanas de guía, guía «Para empezar», nuevas versiones, novedades en GitHub.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -8470,15 +8497,16 @@ GFR = [
    ("Compte GitHub pour ce projet", "Le compte à utiliser pour ce projet seulement, si vous en avez plusieurs ; Sloop propose ceux déjà connectés sur l'ordinateur. Vide : votre compte habituel. Au prochain envoi, une fenêtre peut s'ouvrir pour vous connecter à ce compte."),
    ("Créer ce dépôt sur GitHub", "Apparaît si le dépôt n'est pas encore relié : l'adresse est remplie pour vous."),
    ("Retirer ce projet de la liste", "Le projet disparaît de Sloop, sans effacer de fichier.")],
-  "**Enregistrer** garde les réglages ; **Annuler** ferme sans rien changer."]),
+  "**Enregistrer** garde les réglages ; **Annuler** ferme sans rien changer.",
+  "**En bas de la fenêtre**, le cadre « Préférences de Sloop » regroupe les réglages valables pour tous vos projets : fenêtres guide, guide « Pour commencer », nouveautés sur GitHub toutes les 20 minutes, nouvelles versions de Sloop. Voir « Vos préférences »."]),
  ("preferences", "Vos préférences", [
-  "Ces réglages valent pour tous vos projets.",
+  "Ces réglages valent pour tous vos projets. Ils sont en bas de la fenêtre **Réglages du projet** (bouton ⚙ en haut), dans le cadre « Préférences de Sloop ». Depuis cette aide, le bouton **Préférences…** les ouvre. Une case cochée ou décochée s'applique tout de suite.",
   [("Fenêtres guide", "La première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Glissez son titre pour la déplacer ; un double-clic la remet au centre. Pour la revoir : le bouton **?** de chaque fenêtre, ou **Guide de cette page**. Pour les afficher ou les masquer : le bouton **Fenêtres guide**, à droite des onglets."),
    ("Thème ◐", "Automatique (comme Windows), clair ou sombre."),
    ("Langue", "Français, English ou Español, en haut à droite."),
-   ("Prévenir quand une nouvelle version de Sloop existe", "En bas de cette aide. **Vérifier maintenant** regarde tout de suite."),
-   ("Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau", "En bas de cette aide. Décochez pour que Sloop ne regarde que lorsque vous cliquez sur « Récupérer » ou « Actualiser »."),
-   ("Afficher le guide « Pour commencer »", "En bas de cette aide : le cadre des premières étapes sur l'écran d'accueil.")]]),
+   ("Prévenir quand une nouvelle version de Sloop existe", "Dans les préférences. **Vérifier maintenant** regarde tout de suite."),
+   ("Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau", "Dans les préférences. Décochez pour que Sloop ne regarde que lorsque vous cliquez sur « Récupérer » ou « Actualiser »."),
+   ("Afficher le guide « Pour commencer »", "Dans les préférences : le cadre des premières étapes sur l'écran d'accueil.")]]),
  ("probleme", "Si quelque chose ne va pas", [
   "Les messages de Sloop disent toujours quoi faire. Voici les cas les plus fréquents.",
   [("« Pas connecté à GitHub » / « Connexion refusée »", "**Lien GitHub › Se connecter à GitHub**. Si vous avez plusieurs comptes, vérifiez **Compte GitHub pour ce projet** dans les réglages."),
@@ -8731,15 +8759,16 @@ GEN = [
    ("GitHub account for this project", "The account to use for this project only, if you have several; Sloop suggests those already signed in on the computer. Empty: your usual account. On the next push, a window may open to sign you in to that account."),
    ("Create this repository on GitHub", "Appears if the repository is not linked yet: the address is filled in for you."),
    ("Remove this project from the list", "The project disappears from Sloop, without deleting any file.")],
-  "**Save** keeps the settings; **Cancel** closes without changing anything."]),
+  "**Save** keeps the settings; **Cancel** closes without changing anything.",
+  "**At the bottom of the window**, the “Sloop preferences” frame holds the settings for all your projects: guide windows, “Getting started” guide, news on GitHub every 20 minutes, new Sloop versions. See “Your preferences”."]),
  ("preferences", "Your preferences", [
-  "These settings apply to all your projects.",
+  "These settings apply to all your projects. They are at the bottom of the **Project settings** window (⚙ button at the top), in the “Sloop preferences” frame. From this help, the **Preferences…** button opens them. Ticking or unticking a box takes effect right away.",
   [("Guide windows", "The first time you open a page or a window, a guide window explains its functions. Drag its title to move it; a double-click puts it back in the centre. To see it again: the **?** button of each window, or **Guide for this page**. To show or hide them: the **Guide windows** button, to the right of the tabs."),
    ("Theme ◐", "Automatic (like Windows), light or dark."),
    ("Language", "Français, English or Español, at the top right."),
-   ("Tell me when a new version of Sloop exists", "At the bottom of this help. **Check now** looks right away."),
-   ("Check GitHub every 20 minutes for anything new", "At the bottom of this help. Untick it so that Sloop only checks when you click “Pull” or “Refresh”."),
-   ("Show the “Getting started” guide", "At the bottom of this help: the frame with the first steps on the home screen.")]]),
+   ("Tell me when a new version of Sloop exists", "In the preferences. **Check now** looks right away."),
+   ("Check GitHub every 20 minutes for anything new", "In the preferences. Untick it so that Sloop only checks when you click “Pull” or “Refresh”."),
+   ("Show the “Getting started” guide", "In the preferences: the frame with the first steps on the home screen.")]]),
  ("probleme", "If something goes wrong", [
   "Sloop's messages always say what to do. Here are the most frequent cases.",
   [("“Not connected to GitHub” / “Connection refused”", "**GitHub link › Sign in to GitHub**. If you have several accounts, check **GitHub account for this project** in the settings."),
@@ -8992,15 +9021,16 @@ GES = [
    ("Cuenta de GitHub para este proyecto", "La cuenta que se usará solo para este proyecto, si tiene varias; Sloop propone las que ya están conectadas en el ordenador. Vacío: su cuenta habitual. En el próximo envío, puede abrirse una ventana para conectarle a esa cuenta."),
    ("Crear este repositorio en GitHub", "Aparece si el repositorio aún no está vinculado: la dirección se rellena por usted."),
    ("Quitar este proyecto de la lista", "El proyecto desaparece de Sloop, sin borrar ningún archivo.")],
-  "**Guardar** conserva los ajustes; **Cancelar** cierra sin cambiar nada."]),
+  "**Guardar** conserva los ajustes; **Cancelar** cierra sin cambiar nada.",
+  "**Abajo de la ventana**, el marco «Preferencias de Sloop» reúne los ajustes válidos para todos sus proyectos: ventanas de guía, guía «Para empezar», novedades en GitHub cada 20 minutos, nuevas versiones de Sloop. Vea «Sus preferencias»."]),
  ("preferences", "Sus preferencias", [
-  "Estos ajustes valen para todos sus proyectos.",
+  "Estos ajustes valen para todos sus proyectos. Están abajo de la ventana **Ajustes del proyecto** (botón ⚙ arriba), en el marco «Preferencias de Sloop». Desde esta ayuda, el botón **Preferencias…** los abre. Marcar o desmarcar una casilla se aplica enseguida.",
   [("Ventanas de guía", "La primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Arrastre su título para moverla; un doble clic la devuelve al centro. Para volver a verla: el botón **?** de cada ventana, o **Guía de esta página**. Para mostrarlas u ocultarlas: el botón **Ventanas de guía**, a la derecha de las pestañas."),
    ("Tema ◐", "Automático (como Windows), claro u oscuro."),
    ("Idioma", "Français, English o Español, arriba a la derecha."),
-   ("Avisar cuando exista una nueva versión de Sloop", "Abajo de esta ayuda. **Comprobar ahora** mira enseguida."),
-   ("Mirar en GitHub cada 20 minutos si hay novedades", "Abajo de esta ayuda. Desmárquelo para que Sloop solo mire cuando pulse «Recibir» o «Actualizar»."),
-   ("Mostrar la guía «Para empezar»", "Abajo de esta ayuda: el recuadro de los primeros pasos en la pantalla de inicio.")]]),
+   ("Avisar cuando exista una nueva versión de Sloop", "En las preferencias. **Comprobar ahora** mira enseguida."),
+   ("Mirar en GitHub cada 20 minutos si hay novedades", "En las preferencias. Desmárquelo para que Sloop solo mire cuando pulse «Recibir» o «Actualizar»."),
+   ("Mostrar la guía «Para empezar»", "En las preferencias: el recuadro de los primeros pasos en la pantalla de inicio.")]]),
  ("probleme", "Si algo va mal", [
   "Los mensajes de Sloop siempre dicen qué hacer. Estos son los casos más frecuentes.",
   [("«No está conectado a GitHub» / «Conexión rechazada»", "**Vínculo GitHub › Iniciar sesión en GitHub**. Si tiene varias cuentas, compruebe **Cuenta de GitHub para este proyecto** en los ajustes."),
@@ -9074,7 +9104,7 @@ BULLES = [
  ("Aide", "Ouvrir le guide de Sloop. F1 l'ouvre à la section de l'écran où vous êtes ; Ctrl + / montre les raccourcis.", "Open the Sloop guide. F1 opens it at the section of the screen you are on; Ctrl + / shows the shortcuts.", "Abrir la guía de Sloop. F1 la abre en la sección de la pantalla donde está; Ctrl + / muestra los atajos."),
  ("Réglages", "Les réglages du projet : nom affiché, adresse sur GitHub, votre nom et courriel, dossier de sauvegarde et compte GitHub.", "The project settings: display name, GitHub address, your name and email, backup folder and GitHub account.", "Los ajustes del proyecto: nombre mostrado, dirección en GitHub, su nombre y correo, carpeta de copia y cuenta de GitHub."),
  ("Langue / Language / Idioma", "Changer la langue de Sloop.", "Change Sloop's language.", "Cambiar el idioma de Sloop."),
- ("Masquer ce guide", "Cacher le cadre « Pour commencer ». Pour le revoir : la case en bas de l'aide.", "Hide the “Getting started” box. To see it again: the box at the bottom of the help.", "Ocultar el recuadro «Para empezar». Para volver a verlo: la casilla abajo de la ayuda."),
+ ("Masquer ce guide", "Cacher le cadre « Pour commencer ». Pour le revoir : la case dans ⚙ Réglages du projet.", "Hide the “Getting started” box. To see it again: the box in ⚙ Project settings.", "Ocultar el recuadro «Para empezar». Para volver a verlo: la casilla en ⚙ Ajustes del proyecto."),
  ("Actualiser", "Relire les fichiers du projet et l'état de GitHub.", "Read the project files and GitHub's state again.", "Volver a leer los archivos del proyecto y el estado de GitHub."),
  ("+ Ajouter un dépôt", "Ajouter un dossier de votre ordinateur, copier un dépôt en ligne ou en créer un nouveau.", "Add a folder from your computer, copy an online repository or create a new one.", "Añadir una carpeta de su ordenador, copiar un repositorio en línea o crear uno nuevo."),
  ("Chercher un dépôt", "Tapez quelques lettres pour filtrer la liste.", "Type a few letters to filter the list.", "Escriba algunas letras para filtrar la lista."),
