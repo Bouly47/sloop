@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.3"
+VERSION = "1.10.5"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -4422,7 +4422,14 @@ option{background:var(--panel);color:var(--ink)}
 .bar .right>button{white-space:nowrap}.bar .ic{width:38px;padding:0;font-size:0;display:inline-grid;place-items:center}.bar .ic::before{width:20px;height:20px;margin:0}
 #settings{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.700 1.700 0 0 0 .3 1.800l.1.100a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 0 1-4 0v-.1A1.700 1.700 0 0 0 9 19.400a1.700 1.700 0 0 0-1.800.3l-.1.100a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 0 1 0-4h.1A1.700 1.700 0 0 0 4.600 9a1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.100a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 0 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.100a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 0 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z'/%3E%3C/svg%3E")}#help{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.500'/%3E%3Cpath d='M9.300 9.200a2.800 2.800 0 0 1 5.400 1c0 1.900-2.700 2.500-2.700 4.100'/%3E%3Cpath d='M12 17.600h.01'/%3E%3C/svg%3E")}
 .ver{align-self:flex-end;margin:0 0 4px -8px;font-size:12px;font-weight:600;color:#c3d2ec;white-space:nowrap}
-#helpd{max-width:940px;width:calc(100vw - 32px)}.ghd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ghd h3{margin:0}.glang{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.glang button{border:0;border-radius:0;height:32px;padding:0 12px;background:transparent;font-size:13px}.glang button[aria-pressed=true]{background:var(--navy,#0a2a5c);color:#fff}.gwrap{display:grid;grid-template-columns:200px 1fr;gap:18px;height:min(62vh,620px)}#gtoc{overflow:auto;border-right:1px solid var(--line);padding-right:10px;display:flex;flex-direction:column;gap:2px}#gtoc a{color:inherit;text-decoration:none;font-size:13px;padding:5px 8px;border-radius:6px;line-height:1.3}#gtoc a:hover,#gtoc a:focus-visible{background:rgba(10,42,92,.08)}#gbody{overflow:auto;padding-right:8px;line-height:1.55;font-size:14px}#gbody h4{font-size:16px;margin:18px 0 6px}#gbody section:first-child h4{margin-top:0}#gbody p{margin:6px 0}#gbody p.gnote,.pgb p.gnote,p.gnote{margin:10px 0;padding:9px 13px;border-left:4px solid var(--accent);border-radius:0 6px 6px 0;background:var(--sel)}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
+#helpd{max-width:940px;width:calc(100vw - 32px)}.ghd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ghd h3{margin:0}.glang{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.glang button{border:0;border-radius:0;height:32px;padding:0 12px;background:transparent;font-size:13px}.glang button[aria-pressed=true]{background:var(--navy,#0a2a5c);color:#fff}.gwrap{display:grid;grid-template-columns:200px 1fr;gap:18px;height:min(62vh,620px)}#gtoc{overflow:auto;border-right:1px solid var(--line);padding-right:10px;display:flex;flex-direction:column;gap:2px}#gtoc a{color:inherit;text-decoration:none;font-size:13px;padding:5px 8px;border-radius:6px;line-height:1.3}#gtoc a:hover,#gtoc a:focus-visible{background:rgba(10,42,92,.08)}#gbody{overflow:auto;padding-right:8px;line-height:1.55;font-size:14px}#gbody h4{font-size:16px;margin:18px 0 6px}#gbody section:first-child h4{margin-top:0}#gbody p{margin:6px 0}.gfig{margin:14px 0;padding:12px 12px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.gfig figcaption{margin-top:6px;font-size:13px;color:var(--mute);line-height:1.45}.gsv{display:block;width:100%;height:auto;max-width:640px;margin:0 auto;font-family:inherit}
+.gsv .z-b{fill:var(--panel);stroke:var(--line);stroke-width:1.5}.gsv .z-a{fill:var(--sel);stroke:var(--accent);stroke-width:1.5}.gsv .z-bg{fill:var(--panel);stroke:var(--line)}.gsv .z-t{fill:var(--ink)}.gsv .z-m{fill:var(--mute)}.gsv .z-k,.gsv .z-k2{fill:var(--accent)}.gsv .z-ka{fill:var(--add)}.gsv .z-kd{fill:var(--del)}
+.gsv .z-ln{stroke:var(--accent);stroke-width:2.5;fill:none}.gsv .z-ln2{stroke:var(--brass);stroke-width:2.5;fill:none}.gsv .z-ln3{fill:var(--line)}.gsv .z-ln3s{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}.gsv .z-arr{fill:var(--accent)}
+.gsv .z-pt{fill:var(--accent);stroke:var(--panel);stroke-width:2}.gsv .z-pt2{fill:var(--brass);stroke:var(--panel);stroke-width:2}.gsv .z-ptx{fill:none;stroke:var(--mute);stroke-width:2;stroke-dasharray:3 2}
+.gsv .z-bar{fill:var(--bar)}.gsv .z-barb{fill:#ffffff40}.gsv .z-acc{fill:var(--brass)}.gsv .z-num{fill:var(--accent)}.gsv .z-numt{fill:var(--on)}.gsv .z-baron{fill:#fff}.gsv .z-spin{fill:none;stroke:var(--brass);stroke-width:3;stroke-dasharray:40 20}.gsv .z-stop{fill:#fff}.gsv .z-stopt{fill:#0a2a5c}
+.gsv .z-add{fill:var(--addbg);stroke:var(--add);stroke-width:1}.gsv .z-del{fill:var(--delbg);stroke:var(--del);stroke-width:1}.gsv .z-chk{fill:var(--panel);stroke:var(--accent);stroke-width:1.5}.gsv .z-btn{fill:var(--accent)}.gsv .z-bt{fill:var(--on)}.gsv .z-chip{fill:var(--sel);stroke:var(--line)}.gsv .z-fade{fill:var(--delbg);stroke:var(--line);stroke-dasharray:4 3}
+.gsv .z-sun{fill:var(--brass)}.gsv .z-mont{fill:var(--add)}.gsv .z-maison{fill:var(--del)}.gsv .z-dark{fill:#111;stroke:var(--line)}.gsv .z-glow{fill:#fff}
+#gbody p.gnote,.pgb p.gnote,p.gnote{margin:10px 0;padding:9px 13px;border-left:4px solid var(--accent);border-radius:0 6px 6px 0;background:var(--sel)}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:0 22px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 .strip>button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;height:48px;padding:2px 0 0;color:var(--mute)}
 .strip>button:hover:not([aria-pressed=true]){color:var(--ink);border-bottom-color:var(--line)}
@@ -4501,7 +4508,7 @@ option{background:var(--panel);color:var(--ink)}
 #diff .dhead .dhb{font:13px/1.2 system-ui,sans-serif;padding:4px 10px;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:5px;color:var(--ink)}#diff .dhead .dhb:hover{background:var(--sel)}#diff .dhead .dhb.del{color:var(--del)}
 #diff .sbsnote{margin:8px 14px;color:var(--mute);font:13px system-ui,sans-serif;white-space:normal}
 #diff.split{min-width:0;white-space:normal}#theme{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 3.5a8.5 8.5 0 0 1 0 17z' fill='%23000'/%3E%3C/svg%3E")}
-#msg>span{flex:1;min-width:0}#msg .msgb{flex:none;height:28px!important;width:auto!important;padding:0 12px!important;margin-left:8px;font-size:13px!important;font-weight:600;border:1px solid currentColor!important;border-radius:6px;background:transparent;color:inherit;opacity:1}#msg .msgb:hover{background:rgba(127,127,127,.15)}.imgbody .sbsnote{flex-basis:100%;margin:0}#msg .msgb[hidden]{display:none}#bstop{margin-left:10px;height:28px;padding:0 12px;font-size:13px}#bstop[hidden]{display:none}
+#msg>span{flex:1;min-width:0}#msg .msgb{flex:none;height:28px!important;width:auto!important;padding:0 12px!important;margin-left:8px;font-size:13px!important;font-weight:600;border:1px solid currentColor!important;border-radius:6px;background:transparent;color:inherit;opacity:1}#msg .msgb:hover{background:rgba(127,127,127,.15)}.imgbody .sbsnote{flex-basis:100%;margin:0}#msg .msgb[hidden]{display:none}#busy #bstop{margin-left:10px;height:30px;padding:0 14px;font-size:13px;font-weight:600;color:#0a2a5c;background:#fff;border:1px solid #fff;border-radius:999px;opacity:1;cursor:pointer}#busy #bstop:hover{background:#ffcb3d;border-color:#ffcb3d;color:#0a2a5c}#busy #bstop:focus-visible{outline:2px solid #ffcb3d;outline-offset:2px}#busy #bstop:disabled{opacity:.6;cursor:default}#bstop[hidden]{display:none}
 #coal{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}#coal[hidden]{display:none}.coh{color:var(--mute);font-size:13px}.coc{display:inline-flex;align-items:center;gap:4px;padding:1px 4px 1px 9px;border-radius:12px;background:var(--sel);font-size:13px}.coc button{border:0;background:none;height:20px;width:20px;padding:0;font-size:11px;color:var(--mute)}
 #cad{max-width:560px;width:calc(100vw - 32px)}#cal{display:grid;gap:2px;max-height:45vh;overflow:auto;margin:8px 0}.cap{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}.cap:hover{background:var(--sel)}.cap small{color:var(--mute)}.caadd{display:flex;gap:8px;margin:6px 0 4px}.caadd input{flex:1;min-width:0}
 .imgcmp{padding:10px 14px;white-space:normal;font:13px/1.4 system-ui,sans-serif}.imgbar{display:flex;gap:6px;margin-bottom:10px}.imgbody{display:flex;flex-wrap:wrap;gap:14px}.imgf{margin:0;flex:1 1 240px;min-width:0;display:grid;gap:6px;align-content:start}.imgf figcaption{font-weight:600}.imgf small{color:var(--mute)}.imgbox,.imgstack{background:repeating-conic-gradient(#d8dde6 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:6px;padding:6px;display:grid;place-items:center;min-height:60px}.imgbox img,.imgstack img{max-width:100%;max-height:48vh;object-fit:contain}
@@ -7920,7 +7927,301 @@ def _g(texte):
     return re.sub(r"`(.+?)`", r"<code>\1</code>", texte)
 
 
-def _guide(titre, sections):
+# ---------- Images du guide (schémas dessinés, dans les 3 langues, aux couleurs du thème) ----------
+
+_SL = {  # textes des schémas : (français, anglais, espagnol)
+    "dossier": ("Votre dossier", "Your folder", "Su carpeta"),
+    "dossier2": ("les fichiers où vous travaillez", "the files you work on", "sus archivos de trabajo"),
+    "enreg": ("Vos enregistrements", "Your saves", "Sus guardados"),
+    "enreg2": ("sur votre ordinateur", "on your computer", "en su ordenador"),
+    "github2": ("en ligne, à l'abri", "online, kept safe", "en línea, a salvo"),
+    "b_enreg": ("Enregistrer", "Save", "Guardar"),
+    "b_envoyer": ("Envoyer", "Push", "Enviar"),
+    "b_recup": ("Récupérer", "Pull", "Recibir"),
+    "z_haut": ("Barre du haut : dépôt, synchroniser, lien, thème, réglages, aide, langue",
+               "Top bar: repository, sync, link, theme, settings, help, language",
+               "Barra superior: repositorio, sincronizar, ajustes, ayuda, idioma"),
+    "z_onglets": ("Les 4 onglets : Fichiers, Changements, Historique, Outils",
+                  "The 4 tabs: Files, Changes, History, Tools",
+                  "Las 4 pestañas: Archivos, Cambios, Historial, Herramientas"),
+    "z_cadre": ("Cadre GitHub : branches, récupérer, envoyer", "GitHub frame: branches, pull, push",
+                "Marco GitHub: ramas, recibir, enviar"),
+    "z_contenu": ("Le contenu de l'onglet choisi", "The content of the chosen tab", "El contenido de la pestaña elegida"),
+    "z_msg": ("Les messages de Sloop apparaissent ici", "Sloop's messages appear here", "Los mensajes de Sloop aparecen aquí"),
+    "main": ("main (branche principale)", "main (main branch)", "main (rama principal)"),
+    "idee": ("nouvelle-idee", "new-idea", "nueva-idea"),
+    "creer": ("1. Créer la branche", "1. Create the branch", "1. Crear la rama"),
+    "travail": ("2. Enregistrer dessus", "2. Save on it", "2. Guardar en ella"),
+    "fusion": ("3. Fusionner dans main", "3. Merge into main", "3. Fusionar en main"),
+    "intacte": ("main reste intacte pendant l'essai", "main stays untouched during the trial",
+                "main queda intacta durante la prueba"),
+    "votre": ("Votre version", "Your version", "Su versión"),
+    "recue": ("Version reçue", "Received version", "Versión recibida"),
+    "ligne_v": ("Bonjour à tous", "Hello everyone", "Hola a todos"),
+    "ligne_r": ("Salut tout le monde", "Hi everybody", "Buenas a todos"),
+    "meme": ("Même ligne, changée des deux côtés", "Same line, changed on both sides", "Misma línea, cambiada en los dos lados"),
+    "garder_m": ("Garder la mienne", "Keep mine", "Conservar la mía"),
+    "garder_r": ("Garder la reçue", "Keep received", "Conservar la recibida"),
+    "garder_d": ("Garder les deux", "Keep both", "Conservar las dos"),
+    "ctrlz": ("Ctrl + Z : défait la dernière action, pas encore envoyée",
+              "Ctrl + Z: undoes the last action, not pushed yet",
+              "Ctrl + Z: deshace la última acción, aún no enviada"),
+    "annch": ("« Annuler ce changement » : ajoute un enregistrement qui défait l'ancien",
+              "“Undo this change”: adds a save that undoes the old one",
+              "«Deshacer este cambio»: añade un guardado que deshace el antiguo"),
+    "e_a": ("Ajoute le menu", "Add the menu", "Añade el menú"),
+    "e_b": ("Change les couleurs", "Change the colours", "Cambia los colores"),
+    "e_c": ("Annule « Change les couleurs »", "Undo “Change the colours”", "Deshace «Cambia los colores»"),
+    "historique_garde": ("L'historique garde tout", "The history keeps everything", "El historial lo guarda todo"),
+    "avant": ("Avant", "Before", "Antes"),
+    "apres": ("Maintenant", "Now", "Ahora"),
+    "retire": ("ligne retirée", "line removed", "línea quitada"),
+    "ajoutee": ("ligne ajoutée", "line added", "línea añadida"),
+    "num": ("numéro de ligne", "line number", "número de línea"),
+    "case": ("case : n'enregistrer que ces lignes", "box: save only these lines", "casilla: guardar solo estas líneas"),
+    "cote": ("Côte à côte", "Side by side", "Lado a lado"),
+    "diffs": ("Différences", "Differences", "Diferencias"),
+    "diffs2": ("ce qui a changé s'allume", "what changed lights up", "lo que cambió se ilumina"),
+    "titre": ("Titre : une ligne courte", "Title: one short line", "Título: una línea corta"),
+    "desc": ("Description : le détail, sur plusieurs lignes", "Description: the details, on several lines",
+             "Descripción: el detalle, en varias líneas"),
+    "coaut": ("Co-auteurs : ceux qui ont travaillé avec vous", "Co-authors: those who worked with you",
+              "Coautores: quienes trabajaron con usted"),
+    "m_titre": ("Corrige le menu du site", "Fix the site menu", "Corrige el menú del sitio"),
+    "m_l1": ("- index.html : lien Contact réparé", "- index.html: Contact link fixed", "- index.html: enlace Contacto arreglado"),
+    "m_l2": ("- style.css : menu lisible sur téléphone", "- style.css: menu readable on phones",
+             "- style.css: menú legible en el teléfono"),
+    "voirtout": ("Voir tout le texte", "Show the full text", "Ver todo el texto"),
+    "hist_l": ("Dans l'Historique : titre, description complète, auteur et date",
+               "In the History: title, full description, author and date",
+               "En el Historial: título, descripción completa, autor y fecha"),
+    "fusionnee": ("déjà fusionnée : peut partir", "already merged: can go", "ya fusionada: puede irse"),
+    "actuelle": ("branche actuelle : gardée", "current branch: kept", "rama actual: se conserva"),
+    "pasfus": ("pas fusionnée : gardée", "not merged: kept", "no fusionada: se conserva"),
+    "nettoyer": ("Supprimer les branches déjà fusionnées", "Delete branches already merged",
+                 "Eliminar las ramas ya fusionadas"),
+    "envoi": ("Envoi vers GitHub…", "Pushing to GitHub…", "Enviando a GitHub…"),
+    "arreter": ("Arrêter", "Stop", "Detener"),
+    "arr2": ("Trop long ? « Arrêter » coupe l'opération. Rien n'est abîmé, vous pouvez recommencer.",
+             "Too long? “Stop” ends the operation. Nothing is damaged; you can start again.",
+             "¿Demasiado largo? «Detener» corta la operación. Nada se estropea; puede volver a empezar."),
+}
+_SLI = {"fr": 0, "en": 1, "es": 2}
+
+
+def _schema(nom, lg):
+    """Un schéma SVG simple, pour montrer d'un coup d'œil ce que le texte explique."""
+    i = _SLI.get(lg, 0)
+    t = lambda k: html.escape(_SL[k][i])
+
+    def txt(x, y, k, c="t", a="start", w="400", s=13):
+        return '<text x="%d" y="%d" class="z-%s" text-anchor="%s" font-weight="%s" font-size="%d">%s</text>' % (
+            x, y, c, a, w, s, t(k) if k in _SL else html.escape(k))
+
+    def boite(x, y, w, h, c="b", r=10):
+        return '<rect x="%d" y="%d" width="%d" height="%d" rx="%d" class="z-%s"/>' % (x, y, w, h, r, c)
+
+    def fleche(x1, y1, x2, y2, c="ln"):
+        return '<line x1="%d" y1="%d" x2="%d" y2="%d" class="z-%s" marker-end="url(#gfa-%s)"/>' % (x1, y1, x2, y2, c, nom)
+
+    def point(x, y, c="pt"):
+        return '<circle cx="%d" cy="%d" r="7" class="z-%s"/>' % (x, y, c)
+
+    W, H, p = 640, 200, []
+    if nom == "trajet":
+        H = 190
+        for n, (x, k1, k2) in enumerate(((10, "dossier", "dossier2"), (235, "enreg", "enreg2"), (460, "GitHub", "github2"))):
+            p += [boite(x, 30, 170, 78, "a" if n == 2 else "b"), txt(x + 85, 62, k1, a="middle", w="700", s=15),
+                  txt(x + 85, 84, k2, "m", "middle", s=12)]
+        p += [fleche(182, 58, 230, 58), txt(206, 22, "b_enreg", "k", "middle", "700", 12),
+              fleche(407, 58, 455, 58), txt(431, 22, "b_envoyer", "k", "middle", "700", 12),
+              '<path d="M545 112 C545 165 95 165 95 116" class="z-ln2" marker-end="url(#gfa-%s)"/>' % nom,
+              txt(320, 178, "b_recup", "k", "middle", "700", 12)]
+    elif nom == "ecran":
+        H = 320
+        p += [boite(10, 10, 400, 300, "b", 8), '<rect x="10" y="10" width="400" height="34" rx="8" class="z-bar"/>',
+              '<rect x="10" y="30" width="400" height="14" class="z-bar"/>']
+        for x in (60, 150, 290, 330, 360, 385):
+            p.append('<rect x="%d" y="19" width="%d" height="16" rx="4" class="z-barb"/>' % (x, 70 if x == 150 else 18))
+        for n, x in enumerate((24, 104, 184, 264)):
+            p.append('<rect x="%d" y="54" width="%d" height="8" rx="3" class="z-%s"/>' % (x, 60, "acc" if n == 0 else "ln3"))
+        p += ['<rect x="70" y="74" width="280" height="24" rx="6" class="z-bar"/>']
+        for x in (82, 150, 220, 290):
+            p.append('<rect x="%d" y="82" width="45" height="8" rx="3" class="z-barb"/>' % x)
+        p += [boite(24, 108, 372, 150, "bg", 6)]
+        for y in (122, 142, 162, 182, 202):
+            p.append('<rect x="36" y="%d" width="%d" height="9" rx="3" class="z-ln3"/>' % (y, 300 if y % 40 else 220))
+        p += ['<rect x="110" y="272" width="200" height="22" rx="11" class="z-bar"/>']
+        zones = ((210, 27, "z_haut"), (300, 58, "z_onglets"), (350, 86, "z_cadre"), (396, 175, "z_contenu"), (310, 283, "z_msg"))
+        for n, (x, y, k) in enumerate(zones, 1):
+            ty = 26 + (n - 1) * 62
+            p += ['<line x1="%d" y1="%d" x2="438" y2="%d" class="z-ln3s"/>' % (x, y, ty - 4),
+                  '<circle cx="450" cy="%d" r="11" class="z-num"/>' % (ty - 4),
+                  '<text x="450" y="%d" class="z-numt" text-anchor="middle" font-weight="700" font-size="12">%d</text>' % (ty, n)]
+            mots, lignes, cur = _SL[k][i].split(" "), [], ""
+            for m in mots:
+                if len(cur) + len(m) > 25 and cur:
+                    lignes.append(cur)
+                    cur = m
+                else:
+                    cur = (cur + " " + m).strip()
+            lignes.append(cur)
+            for j, l in enumerate(lignes[:4]):
+                p.append('<text x="468" y="%d" class="z-t" font-size="12">%s</text>' % (ty + j * 15, html.escape(l)))
+    elif nom == "branches":
+        H = 200
+        p += ['<line x1="30" y1="130" x2="610" y2="130" class="z-ln"/>',
+              '<path d="M150 130 C190 130 190 60 230 60 L430 60 C470 60 470 130 510 130" class="z-ln2"/>']
+        for x in (60, 110, 150, 300, 510, 570):
+            p.append(point(x, 130))
+        for x in (260, 340, 400):
+            p.append(point(x, 60, "pt2"))
+        p += ['<rect x="470" y="140" width="0" height="0"/>', txt(30, 160, "main", "t", w="700"),
+              txt(260, 40, "idee", "k2", w="700"), txt(150, 185, "creer", "m", "middle", s=12),
+              txt(340, 90, "travail", "m", "middle", s=12), txt(510, 185, "fusion", "m", "middle", s=12),
+              txt(330, 155, "intacte", "m", "middle", s=12)]
+    elif nom == "conflit":
+        H = 210
+        p += [txt(320, 22, "meme", "m", "middle", s=12),
+              boite(20, 34, 280, 92, "add"), txt(36, 58, "votre", "t", w="700"),
+              '<text x="36" y="92" class="z-t" font-family="monospace" font-size="14">%s</text>' % t("ligne_v"),
+              boite(340, 34, 280, 92, "del"), txt(356, 58, "recue", "t", w="700"),
+              '<text x="356" y="92" class="z-t" font-family="monospace" font-size="14">%s</text>' % t("ligne_r")]
+        for n, (x, k) in enumerate(((40, "garder_m"), (240, "garder_r"), (440, "garder_d"))):
+            p += [boite(x, 150, 160, 36, "btn", 8), txt(x + 80, 173, k, "bt", "middle", "700")]
+    elif nom == "annuler":
+        H = 230
+        p += [txt(20, 24, "ctrlz", "t", w="700"), '<line x1="40" y1="70" x2="300" y2="70" class="z-ln"/>']
+        for x in (60, 140, 220):
+            p.append(point(x, 70))
+        p += ['<circle cx="290" cy="70" r="7" class="z-ptx"/>', '<path d="M286 60 C272 38 238 40 228 58" class="z-ln2" marker-end="url(#gfa-%s)"/>' % nom,
+              txt(20, 120, "annch", "t", w="700"), '<line x1="40" y1="150" x2="560" y2="150" class="z-ln"/>']
+        for x, k in ((70, "e_a"), (250, "e_b")):
+            p += [point(x, 150), txt(x, 178, k, "m", "middle", s=12)]
+        p += [point(450, 150, "pt2"), txt(450, 178, "e_c", "k2", "middle", "700", 12),
+              txt(320, 212, "historique_garde", "m", "middle", s=12)]
+    elif nom == "diff":
+        H = 200
+        rows = (("12", " ", "  <h1>Bienvenue</h1>", "b"), ("13", "-", "  <p>Ouvert le lundi</p>", "del"),
+                ("13", "+", "  <p>Ouvert du lundi au samedi</p>", "add"), ("14", " ", "  <img src=\"logo.png\">", "b"))
+        for n, (num, s, code, c) in enumerate(rows):
+            y = 20 + n * 34
+            p += [boite(20, y, 400, 30, c, 4),
+                  '<text x="34" y="%d" class="z-m" font-family="monospace" font-size="12">%s</text>' % (y + 20, num),
+                  '<text x="64" y="%d" class="z-t" font-family="monospace" font-size="13">%s %s</text>' % (y + 20, s, html.escape(code))]
+            if c != "b":
+                p.append('<rect x="392" y="%d" width="16" height="16" rx="3" class="z-chk"/>' % (y + 7))
+        p += ['<line x1="430" y1="69" x2="470" y2="69" class="z-ln3s"/>', txt(476, 73, "retire", "kd", w="700"),
+              '<line x1="430" y1="103" x2="470" y2="103" class="z-ln3s"/>', txt(476, 107, "ajoutee", "ka", w="700"),
+              '<line x1="40" y1="158" x2="40" y2="176" class="z-ln3s"/>', txt(28, 192, "num", "m", s=12),
+              '<line x1="400" y1="158" x2="400" y2="176" class="z-ln3s"/>', txt(250, 192, "case", "m", s=12)]
+    elif nom == "images":
+        H = 152
+
+        def dessin(x, y, chg):
+            r = [boite(x, y, 120, 90, "bg", 6), '<circle cx="%d" cy="%d" r="18" class="z-sun"/>' % (x + 34, y + 30),
+                 '<path d="M%d %d l30 -34 l22 22 l14 -14 l34 26 z" class="z-mont"/>' % (x + 4, y + 86)]
+            if chg:
+                r.append('<rect x="%d" y="%d" width="26" height="20" rx="3" class="z-maison"/>' % (x + 82, y + 18))
+            return r
+        p += [txt(150, 22, "cote", "t", "middle", "700")] + dessin(20, 34, False) + dessin(160, 34, True)
+        p += [txt(80, 142, "avant", "m", "middle", s=12), txt(220, 142, "apres", "m", "middle", s=12),
+              txt(470, 22, "diffs", "t", "middle", "700"), boite(410, 34, 120, 90, "dark", 6),
+              '<rect x="492" y="52" width="26" height="20" rx="3" class="z-glow"/>',
+              txt(470, 142, "diffs2", "m", "middle", s=12), fleche(300, 79, 400, 79)]
+    elif nom == "message":
+        H = 250
+        p += [boite(20, 16, 380, 150, "b", 8),
+              '<text x="36" y="44" class="z-t" font-weight="700" font-size="14">%s</text>' % t("m_titre"),
+              '<text x="36" y="80" class="z-t" font-size="13">%s</text>' % t("m_l1"),
+              '<text x="36" y="100" class="z-t" font-size="13">%s</text>' % t("m_l2"),
+              boite(36, 128, 96, 24, "chip", 12), '<text x="84" y="145" class="z-t" text-anchor="middle" font-size="12">Marie L.</text>',
+              boite(140, 128, 92, 24, "chip", 12), '<text x="186" y="145" class="z-t" text-anchor="middle" font-size="12">Paul R.</text>']
+        for y, k in ((40, "titre"), (90, "desc"), (140, "coaut")):
+            p += ['<line x1="404" y1="%d" x2="424" y2="%d" class="z-ln3s"/>' % (y, y)]
+            mots, lignes, cur = _SL[k][i].split(" "), [], ""
+            for m in mots:
+                if len(cur) + len(m) > 26 and cur:
+                    lignes.append(cur)
+                    cur = m
+                else:
+                    cur = (cur + " " + m).strip()
+            lignes.append(cur)
+            for j, l in enumerate(lignes[:3]):
+                p.append('<text x="430" y="%d" class="z-t" font-size="12">%s</text>' % (y + 4 + j * 15, html.escape(l)))
+        p += [txt(20, 196, "hist_l", "m", s=12), boite(20, 204, 380, 40, "bg", 6),
+              '<text x="32" y="221" class="z-t" font-weight="600" font-size="12">%s</text>' % t("m_titre"),
+              '<text x="32" y="237" class="z-k" font-size="11" text-decoration="underline">%s</text>' % t("voirtout")]
+    elif nom == "nettoyer":
+        H = 200
+        for n, (k, c, nm) in enumerate((("actuelle", "b", "main"), ("fusionnee", "fade", "ancien-menu"),
+                                        ("fusionnee", "fade", "correction-logo"), ("pasfus", "b", "essai-couleurs"))):
+            y = 14 + n * 38
+            p += [boite(20, y, 300, 32, c, 6), '<text x="34" y="%d" class="z-t" font-weight="700" font-size="13">%s</text>' % (y + 21, nm),
+                  txt(340, y + 21, k, "kd" if c == "fade" else "m", w="700" if c == "fade" else "400", s=12)]
+        p += [boite(20, 166, 300, 30, "btn", 8), txt(170, 186, "nettoyer", "bt", "middle", "700", 12)]
+    elif nom == "arreter":
+        H = 130
+        p += ['<rect x="120" y="14" width="400" height="52" rx="26" class="z-bar"/>',
+              '<circle cx="152" cy="40" r="10" class="z-spin"/>',
+              '<text x="174" y="45" class="z-baron" font-weight="700" font-size="14">%s</text>' % t("envoi"),
+              '<rect x="410" y="25" width="90" height="30" rx="15" class="z-stop"/>',
+              '<text x="455" y="45" class="z-stopt" text-anchor="middle" font-weight="700" font-size="13">%s</text>' % t("arreter"),
+              txt(320, 100, "arr2", "m", "middle", s=12)]
+    else:
+        return ""
+    defs = ('<defs><marker id="gfa-%s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            '<path d="M0 0L10 5L0 10z" class="z-arr"/></marker></defs>' % nom)
+    return '<svg class="gsv" viewBox="0 0 %d %d" role="img" aria-hidden="true">%s%s</svg>' % (W, H, defs, "".join(p))
+
+
+_IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
+ "debut": [("trajet", 4, ("Le trajet de votre travail. « Enregistrer » garde une photo de vos fichiers sur votre ordinateur ; « Envoyer » la met sur GitHub ; « Récupérer » ramène ce qui a changé en ligne.",
+                          "How your work travels. “Save” keeps a snapshot of your files on your computer; “Push” puts it on GitHub; “Pull” brings back what changed online.",
+                          "El camino de su trabajo. «Guardar» conserva una foto de sus archivos en su ordenador; «Enviar» la pone en GitHub; «Recibir» trae lo que cambió en línea."))],
+ "haut": [("ecran", 1, ("Le plan de l'écran. Chaque numéro est une zone : ce guide les explique dans le même ordre.",
+                        "The screen map. Each number is an area; this guide explains them in the same order.",
+                        "El plano de la pantalla. Cada número es una zona; esta guía las explica en el mismo orden."))],
+ "github": [("arreter", 4, ("La bulle d'attente pendant un envoi ou une récupération. Le bouton « Arrêter » coupe l'opération sans rien abîmer.",
+                            "The waiting bubble during a push or pull. The “Stop” button ends the operation without damaging anything.",
+                            "La burbuja de espera durante un envío o una recepción. El botón «Detener» corta la operación sin estropear nada."))],
+ "changements": [("diff", 2, ("Lire les différences. En rouge ce qui est retiré, en vert ce qui est ajouté ; le numéro dit à quelle ligne du fichier. Les cases permettent de n'enregistrer que certaines lignes.",
+                              "Reading the differences. Red is what was removed, green what was added; the number says which line of the file. The boxes let you save only some lines.",
+                              "Leer las diferencias. En rojo lo quitado, en verde lo añadido; el número indica la línea del archivo. Las casillas permiten guardar solo algunas líneas.")),
+                 ("images", 8, ("Pour une image. « Côte à côte » montre l'avant et maintenant ; « Différences » éteint ce qui est pareil et allume seulement ce qui a changé.",
+                                "For an image. “Side by side” shows before and now; “Differences” darkens what is the same and lights up only what changed.",
+                                "Para una imagen. «Lado a lado» muestra el antes y el ahora; «Diferencias» oscurece lo igual e ilumina solo lo que cambió."))],
+ "message": [("message", 2, ("Un bon message : un titre court sur la première ligne, puis le détail. Les co-auteurs s'ajoutent en bas. L'Historique affiche ensuite tout le texte (« Voir tout le texte »).",
+                             "A good message: a short title on the first line, then the details. Co-authors are added at the bottom. The History then shows the whole text (“Show the full text”).",
+                             "Un buen mensaje: un título corto en la primera línea y luego el detalle. Los coautores se añaden abajo. El Historial muestra después todo el texto («Ver todo el texto»)."))],
+ "branches": [("branches", 1, ("Une branche est un chemin d'essai. Vous enregistrez dessus autant que vous voulez ; main ne change pas tant que vous ne fusionnez pas.",
+                               "A branch is a trial path. You save on it as much as you like; main does not change until you merge.",
+                               "Una rama es un camino de prueba. Guarde en ella cuanto quiera; main no cambia hasta que fusione.")),
+              ("nettoyer", 4, ("Le nettoyage des branches : seules les branches déjà fusionnées partent. La branche actuelle et celles encore en travail sont gardées.",
+                               "Cleaning up branches: only branches already merged go. The current branch and those still in progress are kept.",
+                               "Limpieza de ramas: solo se van las ramas ya fusionadas. La rama actual y las que siguen en curso se conservan."))],
+ "annuler": [("annuler", 2, ("Deux façons de revenir en arrière. Ctrl + Z efface la dernière action tant qu'elle n'est pas envoyée. « Annuler ce changement » ajoute un nouvel enregistrement : rien ne disparaît de l'historique.",
+                             "Two ways to go back. Ctrl + Z erases the last action while it is not pushed. “Undo this change” adds a new save: nothing disappears from the history.",
+                             "Dos maneras de volver atrás. Ctrl + Z borra la última acción mientras no esté enviada. «Deshacer este cambio» añade un guardado nuevo: nada desaparece del historial."))],
+ "conflit": [("conflit", 1, ("Un conflit : la même ligne a changé chez vous et sur GitHub. Sloop ne choisit pas à votre place ; un clic suffit pour décider.",
+                             "A conflict: the same line changed on your side and on GitHub. Sloop does not choose for you; one click decides.",
+                             "Un conflicto: la misma línea cambió en su lado y en GitHub. Sloop no elige por usted; un clic basta para decidir."))],
+}
+
+
+def _avec_images(sections, lg):
+    """Ajoute les schémas aux bons endroits du guide (même place dans les trois langues)."""
+    i = _SLI.get(lg, 0)
+    out = []
+    for cle, tit, blocs in sections:
+        blocs = list(blocs)
+        for nom, pos, leg in sorted(_IMAGES.get(cle, []), key=lambda x: -x[1]):
+            blocs.insert(min(pos, len(blocs)), ("img", nom, leg[i]))
+        out.append((cle, tit, blocs))
+    return out
+
+
+def _guide(titre, sections, lg="fr"):
     """sections : [(clé, titre, [bloc, ...])] ; bloc = texte, [puces], [(gauche, droite), ...] pour un tableau,
     ("1.", [étapes]) pour une liste numérotée, ou ("!", texte) pour un encadré « bon à savoir »."""
     toc, corps, cles = [], [], {}
@@ -7931,6 +8232,8 @@ def _guide(titre, sections):
         for b in blocs:
             if isinstance(b, str):
                 corps.append("<p>%s</p>" % _g(b))
+            elif isinstance(b, tuple) and b[0] == "img":
+                corps.append('<figure class="gfig">%s<figcaption>%s</figcaption></figure>' % (_schema(b[1], lg), _g(b[2])))
             elif isinstance(b, tuple) and b[0] == "!":
                 corps.append('<p class="gnote">%s</p>' % _g(b[1]))
             elif isinstance(b, tuple):
@@ -8727,9 +9030,9 @@ GES = [
 ]
 
 
-GUIDE = {"fr": _guide("Guide de Sloop __VERSION__", GFR),
-         "en": _guide("Sloop __VERSION__ guide", GEN),
-         "es": _guide("Guía de Sloop __VERSION__", GES)}
+GUIDE = {"fr": _guide("Guide de Sloop __VERSION__", _avec_images(GFR, "fr"), "fr"),
+         "en": _guide("Sloop __VERSION__ guide", _avec_images(GEN, "en"), "en"),
+         "es": _guide("Guía de Sloop __VERSION__", _avec_images(GES, "es"), "es")}
 
 
 # ---------- Info-bulles : (libellé français du bouton, français, anglais, espagnol) ----------
