@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.10"
+VERSION = "1.6.11"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3915,7 +3915,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   try{await act("open")}catch(e){if(quiet)throw e;let ok=false;if(prev&&prev!==p)try{await open(prev,false,true);history.replaceState({r:prev},"");ok=true}catch{}if(!ok)await start([p]);throw e}
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
-let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
+let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}for(const i of["save","lost","pick"])$(i).hidden=!s||tab!==3}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DESC.clear();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
   $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
@@ -6659,7 +6659,7 @@ GUIDE = {
    "**+ Ajouter un dépôt** → **Créer un nouveau dépôt** : un projet vide. Cochez **Créer aussi ce dépôt sur GitHub**, puis choisissez **Privé** (vous seul) ou **Public** (tout le monde).",
    "**Retirer ce projet de la liste** : il disparaît de Sloop, mais **aucun fichier n'est effacé**."]]),
  ("La barre des onglets", [
-  "Le cadre bleu marine regroupe les actions sur votre dépôt en ligne, sur GitHub. La ligne du dessous regroupe les actions sur votre ordinateur.", [
+  "Le cadre bleu marine regroupe les actions sur votre dépôt en ligne, sur GitHub. La ligne du dessous regroupe les actions sur votre ordinateur : « Enregistrer sur mon ordinateur », « Récupérer des fichiers disparus » et « Ajouter des fichiers ou des dossiers » apparaissent seulement dans « Fichiers du projet ».", [
   ("Fichiers du projet", "Vos fichiers et dossiers, comme dans l'Explorateur Windows."),
   ("Changements (3)", "Les fichiers modifiés depuis le dernier enregistrement. Le chiffre indique combien."),
   ("Historique", "Tous les enregistrements, avec la date et l'auteur."),
@@ -6710,7 +6710,7 @@ GUIDE = {
    "**Annuler ce changement** (à côté de chaque enregistrement) : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub.",
    "La case de recherche en haut trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."]]),
  ("Récupérer des fichiers disparus", [
-  ("1.", ["Cliquez sur **Récupérer des fichiers disparus**.",
+  ("1.", ["Dans « Fichiers du projet », cliquez sur **Récupérer des fichiers disparus**.",
           "Pour chaque fichier, Sloop indique quand et pourquoi il a été supprimé.",
           "Cochez ceux que vous voulez, puis **Récupérer ces fichiers**."]),
   "Les fichiers reviennent dans le projet, au même endroit. **Un fichier jamais enregistré ne peut pas être récupéré** : enregistrez souvent."]),
@@ -6826,7 +6826,7 @@ GUIDE = {
    "**+ Add a repository** → **Create a new repository**: an empty project. Tick **Also create this repository on GitHub**, then choose **Private** (only you) or **Public** (everyone).",
    "**Remove this project from the list**: it leaves Sloop, but **no file is erased**."]]),
  ("The tab bar", [
-  "The navy box groups the actions on your online repository, on GitHub. The row below groups the actions on your computer.", [
+  "The navy box groups the actions on your online repository, on GitHub. The row below groups the actions on your computer: “Save to my computer”, “Recover missing files” and “Add files or folders” only show in “Project files”.", [
   ("Project files", "Your files and folders, just like in Windows Explorer."),
   ("Changes (3)", "Files changed since the last save. The number says how many."),
   ("History", "Every save, with the date and the author."),
@@ -6877,7 +6877,7 @@ GUIDE = {
    "**Undo this change** (next to each save): creates a new save that undoes that change, even if it is already on GitHub.",
    "The search box at the top finds saves by their message, their author or a file name."]]),
  ("Recover missing files", [
-  ("1.", ["Click **Recover missing files**.",
+  ("1.", ["In “Project files”, click **Recover missing files**.",
           "For each file, Sloop says when and why it was deleted.",
           "Tick the ones you want, then **Recover**."]),
   "The files come back to the project, in the same place. **A file that was never saved cannot be recovered**: save often."]),
@@ -6994,7 +6994,7 @@ GUIDE = {
    "**+ Añadir un repositorio** → **Crear un repositorio nuevo**: un proyecto vacío. Marque **Crear también este repositorio en GitHub** y elija **Privado** (solo usted) o **Público** (todo el mundo).",
    "**Quitar este proyecto de la lista**: desaparece de Sloop, pero **no se borra ningún archivo**."]]),
  ("La barra de pestañas", [
-  "El recuadro azul marino agrupa las acciones sobre su repositorio en línea, en GitHub. La fila de abajo agrupa las acciones sobre su ordenador.", [
+  "El recuadro azul marino agrupa las acciones sobre su repositorio en línea, en GitHub. La fila de abajo agrupa las acciones sobre su ordenador: «Guardar en mi ordenador», «Recuperar archivos desaparecidos» y «Añadir archivos o carpetas» solo aparecen en «Archivos del proyecto».", [
   ("Archivos del proyecto", "Sus archivos y carpetas, como en el Explorador de Windows."),
   ("Cambios (3)", "Los archivos cambiados desde el último guardado. El número indica cuántos."),
   ("Historial", "Todos los guardados, con la fecha y el autor."),
@@ -7045,7 +7045,7 @@ GUIDE = {
    "**Deshacer este cambio** (junto a cada guardado): crea un guardado nuevo que deshace ese cambio, aunque ya esté en GitHub.",
    "La casilla de búsqueda de arriba encuentra los guardados por su mensaje, su autor o el nombre de un archivo."]]),
  ("Recuperar archivos desaparecidos", [
-  ("1.", ["Haga clic en **Recuperar archivos desaparecidos**.",
+  ("1.", ["En «Archivos del proyecto», haga clic en **Recuperar archivos desaparecidos**.",
           "Para cada archivo, Sloop indica cuándo y por qué se borró.",
           "Marque los que quiera y luego **Recuperar**."]),
   "Los archivos vuelven al proyecto, en el mismo lugar. **Un archivo nunca guardado no se puede recuperar**: guarde a menudo."]),
