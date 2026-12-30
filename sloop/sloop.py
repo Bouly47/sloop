@@ -6,7 +6,6 @@ Créé par Nordily (Alain Boily). © 2026 Nordily.
 Lancer :  double-clic sur Sloop.pyw (sans terminal)
 Requis :  Python 3.8+ et Git 2.26+. Aucun paquet à installer.
 """
-import base64
 import filecmp
 import html
 import json
@@ -30,12 +29,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.13"
+VERSION = "1.8.0"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
 PORT = int(os.environ.get("DEPOT_GIT_PORT", "8765"))
-TOKEN = (os.environ.get("DEPOT_GIT_JETON") or "") if len(os.environ.get("DEPOT_GIT_JETON") or "") >= 32 else secrets.token_urlsafe(24)
+TOKEN = secrets.token_urlsafe(24)
 LOCK = threading.Lock()
 MAX_DIFF = 200_000
 BIG_FILE = 50 * 1024 * 1024
@@ -59,9 +58,6 @@ def git(cwd, *args, data=None, check=True, timeout=300, index=None, muet=False, 
         args = ("-c", "credential.interactive=false", *args)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     kw = {"input": data} if data is not None else {"stdin": subprocess.DEVNULL}
-    commande = next((a for a in args if not a.startswith("-") and "=" not in a), "")
-    if commande in RESEAU:
-        return _git_arretable(cwd, args, data, check, timeout, env, flags)
     try:
         r = subprocess.run(["git", "-c", "core.quotepath=false",
                             "-c", "user.useConfigOnly=true", *args], cwd=cwd,
@@ -76,90 +72,6 @@ def git(cwd, *args, data=None, check=True, timeout=300, index=None, muet=False, 
     if check and r.returncode:
         raise Erreur(expliquer((err + "\n" + out).strip()))
     return out if check else (r.returncode, out, err)
-
-
-RESEAU = ("fetch", "pull", "push", "clone", "ls-remote", "submodule")
-EN_COURS = set()
-VERROU_ARRET = threading.Lock()
-ARRET = {"demande": False}
-MSG_ARRET = "Vous avez arrêté l'opération. Rien n'est abîmé : vous pouvez la recommencer quand vous voulez."
-
-
-def _git_arretable(cwd, args, data, check, timeout, env, flags):
-    """Comme git(), pour les commandes qui passent par internet : le bouton « Arrêter » peut les interrompre."""
-    if ARRET["demande"]:
-        raise Erreur(MSG_ARRET)
-    try:
-        p = subprocess.Popen(["git", "-c", "core.quotepath=false", "-c", "user.useConfigOnly=true", *args], cwd=cwd,
-                             stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=flags,
-                             start_new_session=os.name != "nt")
-    except FileNotFoundError:
-        raise Erreur("Git n'est pas installé, ou ce dossier n'existe plus.")
-    with VERROU_ARRET:
-        EN_COURS.add(p)
-    try:
-        sortie, erreur = p.communicate(data, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _tuer(p)
-        try:
-            p.communicate(timeout=20)
-        except subprocess.TimeoutExpired:
-            pass
-        raise Erreur("Git n'a pas répondu à temps. Vérifiez votre connexion et votre authentification.")
-    finally:
-        with VERROU_ARRET:
-            EN_COURS.discard(p)
-    if getattr(p, "arrete", False):
-        raise Erreur(MSG_ARRET)
-    out = sortie.decode("utf-8", "replace")
-    err = erreur.decode("utf-8", "replace")
-    if check and p.returncode:
-        raise Erreur(expliquer((err + "\n" + out).strip()))
-    return out if check else (p.returncode, out, err)
-
-
-def _tuer(p):
-    """Arrête le programme et tout ce qu'il a lancé (sous Windows, Git lance d'autres programmes pour internet)."""
-    fait = False
-    try:
-        if os.name == "nt":
-            fait = subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=20,
-                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
-        else:
-            os.killpg(p.pid, 9)
-            fait = True
-    except (OSError, ProcessLookupError, subprocess.SubprocessError):
-        pass
-    if not fait:
-        try:
-            p.kill()
-        except OSError:
-            pass
-
-
-def _cloner(parent, url, nom):
-    """Copie un dépôt ; si la copie est arrêtée ou échoue, le dossier à moitié rempli est retiré."""
-    cible = Path(parent, nom)
-    neuf = not os.path.lexists(cible)
-    try:
-        git(parent, "clone", "--recurse-submodules", "--", url, nom, timeout=1800)
-    except Erreur:
-        if neuf and cible.is_dir():
-            shutil.rmtree(cible, ignore_errors=True)
-        raise
-
-
-def arreter():
-    """Interrompt les envois, récupérations et copies en cours."""
-    ARRET["demande"] = True
-    with VERROU_ARRET:
-        liste = list(EN_COURS)
-    for p in liste:
-        p.arrete = True
-        _tuer(p)
-    return {"stopped": len(liste)}
 
 
 def expliquer(msg):
@@ -202,6 +114,7 @@ def sans_option(v, nom):
         raise Erreur(nom + " : valeur invalide.")
     return v
 
+'ceci est un '
 
 def branche(repo):
     code, out, _ = git(repo, "symbolic-ref", "--short", "-q", "HEAD", check=False)
@@ -313,15 +226,15 @@ def etat(repo):
     if a_commit(repo):
         out = git(repo, "log", "-60", "-z", "--topo-order", "--date=format:%Y-%m-%d %H:%M", "--decorate-refs=refs/tags",
                   "--decorate-refs=refs/heads", "--decorate-refs=refs/remotes", "--decorate-refs-exclude=refs/remotes/*/HEAD",
-                  "--format=%h%x1f%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1f%B")
+                  "--format=%h%x1f%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s")
         for l in out.split("\0"):
             if l:
-                h, full, par, a, d, deco, s, corps = l.strip("\n").split("\x1f", 7)
+                h, full, par, a, d, deco, s = l.strip("\n").split("\x1f", 6)
                 refs = [x.strip() for x in deco.split(",") if x.strip()]
                 tags = [x[5:] for x in refs if x.startswith("tag: ")]
                 heads = [x.replace("HEAD -> ", "") for x in refs if not x.startswith("tag: ") and x != "HEAD"]
                 journal.append({"hash": h, "full": full, "parents": par.split(), "author": a, "date": d, "subject": s,
-                                "body": corps.strip(), "tags": tags, "heads": heads})
+                                "tags": tags, "heads": heads})
     return {
         "repo": repo, "title": titre(repo), "branch": b, "remote": url, "tracking": suivi,
         "ahead": avance, "behind": retard, "log": journal, "backup": dossier_sauvegarde(repo),
@@ -330,22 +243,10 @@ def etat(repo):
         "merging": en_fusion(repo), "bisect": recherche_etat(repo),
         "name": git(repo, "config", "user.name", check=False)[1].strip(),
         "email": git(repo, "config", "user.email", check=False)[1].strip(),
-        "ghuser": compte_du_depot(repo),
     }
 
 
-def _vue(espaces, contexte):
-    """Options d'affichage des changements : ignorer les espaces, nombre de lignes autour (-1 = tout le fichier)."""
-    try:
-        n = int(contexte if contexte is not None else 3)
-    except (TypeError, ValueError):
-        n = 3
-    if n < 0 or n > 100000:
-        n = 100000
-    return (["--ignore-all-space"] if espaces else []) + ["-U%d" % n]
-
-
-def voir(repo, path, espaces=False, contexte=3):
+def voir(repo, path):
     f = next((x for x in fichiers(repo) if x["path"] == path), None)
     if not f:
         raise Erreur("Ce fichier n'a plus de changement.")
@@ -360,9 +261,7 @@ def voir(repo, path, espaces=False, contexte=3):
         return "\n".join("+" + l for l in brut.decode("utf-8", "replace").splitlines()) or "(fichier vide)"
     chemins = [path] + ([f["old"]] if f["old"] else [])
     base = ["HEAD"] if a_commit(repo) else ["--cached"]
-    d = git(repo, "diff", "--no-color", "--no-ext-diff", "-M", *_vue(espaces, contexte), *base, "--", *chemins)
-    if espaces and "@@" not in d and "Binary files" not in d:
-        return "(Seuls des espaces ont changé dans ce fichier.)"
+    d = git(repo, "diff", "--no-color", "--no-ext-diff", "-M", *base, "--", *chemins)
     return d[:MAX_DIFF] or "(aucune différence de contenu)"
 
 
@@ -594,485 +493,6 @@ def ouvrir_fichier(repo, chemin, mode):
     return {"opened": str(cible), "mode": mode}
 
 
-# --- Co-auteurs ---
-
-def avec_coauteurs(message, liste):
-    """Ajoute à la fin du message les lignes « Co-authored-by » que GitHub reconnaît."""
-    message = (message or "").rstrip()
-    lignes = []
-    for c in liste if isinstance(liste, list) else []:
-        nom = " ".join(str((c or {}).get("name") or "").split())[:100]
-        mail = str((c or {}).get("email") or "").strip()[:200]
-        if not nom or not re.fullmatch(r"[^\s<>@]+@[^\s<>@]+", mail) or any(x in nom for x in "<>"):
-            raise Erreur("Co-auteur invalide : indiquez un nom et un courriel, par exemple « Marie Tremblay <marie@exemple.com> ».")
-        l = "Co-authored-by: %s <%s>" % (nom, mail)
-        if l not in lignes:
-            lignes.append(l)
-    if not lignes or not message:
-        return message
-    return message + "\n\n" + "\n".join(lignes)
-
-
-def personnes(repo):
-    """Les personnes qui ont déjà enregistré dans ce dépôt (pour choisir des co-auteurs)."""
-    moi = git(repo, "config", "--get", "user.email", check=False)[1].strip().lower()
-    vus, res = set(), []
-    if a_commit(repo):
-        for l in git(repo, "log", "-800", "--format=%aN%x1f%aE%n%(trailers:key=Co-authored-by,valueonly,separator=%x0a)").splitlines():
-            if "\x1f" in l:
-                nom, mail = l.split("\x1f", 1)
-            else:
-                m = re.fullmatch(r"\s*(.+?)\s*<([^<>]+)>\s*", l)
-                if not m:
-                    continue
-                nom, mail = m[1], m[2]
-            k = mail.strip().lower()
-            if k and k != moi and k not in vus and "noreply" not in k.split("@")[0]:
-                vus.add(k)
-                res.append({"name": nom.strip(), "email": mail.strip()})
-    return {"people": res[:60]}
-
-
-# --- Images : l'ancienne et la nouvelle version ---
-
-IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-          ".bmp": "image/bmp", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".avif": "image/avif"}
-
-
-def image(repo, path, ref):
-    path = _chemin(repo, path)
-    genre = IMAGES.get(Path(path).suffix.lower())
-    if not genre:
-        raise Erreur("Ce fichier n'est pas une image.")
-    if ref:
-        code, _, _ = git(repo, "cat-file", "-e", "%s:%s" % (_commit(repo, ref), path), check=False)
-        if code:
-            return {"missing": True}
-        r = subprocess.run(["git", "cat-file", "blob", "%s:%s" % (_commit(repo, ref), path)], cwd=repo,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        contenu = r.stdout
-    else:
-        f = Path(repo, path)
-        if not f.is_file():
-            return {"missing": True}
-        contenu = f.read_bytes() if f.stat().st_size <= 20 * 1024 * 1024 else None
-    if contenu is None or len(contenu) > 20 * 1024 * 1024:
-        return {"toobig": True}
-    return {"data": "data:%s;base64,%s" % (genre, base64.b64encode(contenu).decode()), "size": len(contenu)}
-
-
-# --- Annuler la dernière action (Ctrl + Z) ---
-
-ANNULABLES = ("commit", "commitparts", "amend", "undolast", "undo", "pick", "reorder", "brmerge", "pull", "branch",
-              "tag", "brdelete", "brpurge", "brrename", "tagdelete", "switch", "discard", "trash", "drop", "stash", "stashdrop")
-DOUX = ("commit", "commitparts", "amend", "undolast")     # les changements reviennent dans « Changements »
-NOUVEAUX = ("commit", "commitparts", "amend", "undo", "pick", "reorder", "brmerge")
-
-
-def _journal(repo):
-    return Path(repo, git(repo, "rev-parse", "--git-dir").strip(), "sloop-annuler.json")
-
-
-def _lire_journal(repo):
-    try:
-        j = json.loads(_journal(repo).read_text("utf-8"))
-        return j if isinstance(j, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _ecrire_journal(repo, j):
-    j["undo"], j["redo"] = (j.get("undo") or [])[-30:], (j.get("redo") or [])[-30:]
-    _journal(repo).write_text(json.dumps(j, ensure_ascii=False), "utf-8")
-
-
-def _photo(repo):
-    refs = {}
-    for l in git(repo, "for-each-ref", "--format=%(refname)%00%(objectname)").splitlines():
-        n, _, o = l.partition("\0")
-        if n.startswith(("refs/heads/", "refs/tags/")):
-            refs[n] = o
-    sym = git(repo, "symbolic-ref", "-q", "HEAD", check=False)[1].strip()
-    head = git(repo, "rev-parse", "-q", "--verify", "HEAD", check=False)[1].strip()
-    pile = git(repo, "rev-parse", "-q", "--verify", "refs/stash", check=False)[1].strip()
-    return {"refs": refs, "sym": sym, "head": head, "stash": pile}
-
-
-def _court(t, n=60):
-    t = " ".join(str(t or "").split("\n")[0].split())
-    return t if len(t) <= n else t[:n - 1] + "…"
-
-
-def _libelle(action, d, res):
-    n = lambda k: len(d.get(k) or [])
-    return {
-        "commit": "l'enregistrement « %s »" % _court(d.get("message")),
-        "commitparts": "l'enregistrement « %s »" % _court(d.get("message")),
-        "amend": "la correction du dernier enregistrement",
-        "undolast": "l'annulation du dernier enregistrement",
-        "undo": "l'annulation d'un changement de l'historique",
-        "pick": "la prise d'un enregistrement d'une autre branche",
-        "reorder": "la réorganisation des enregistrements",
-        "brmerge": "la fusion de la branche « %s »" % _court(d.get("branch")),
-        "pull": "la récupération depuis GitHub",
-        "branch": "la création de la branche « %s »" % _court(d.get("branch")),
-        "tag": "la création de l'étiquette « %s »" % _court(d.get("name")),
-        "brdelete": "la suppression de la branche « %s »" % _court(d.get("branch")),
-        "brpurge": "la suppression de %d branche(s) déjà fusionnée(s)" % len(res.get("deleted") or []),
-        "brrename": "le renommage de la branche « %s »" % _court(d.get("branch")),
-        "tagdelete": "la suppression de l'étiquette « %s »" % _court(d.get("name")),
-        "switch": "le passage à la branche « %s »" % _court(d.get("branch")),
-        "discard": "l'annulation des changements de %d fichier(s)" % n("paths"),
-        "trash": "la suppression de %d fichier(s)" % n("paths"),
-        "drop": "l'ajout de %d fichier(s) glissé(s)" % len(res.get("select") or []),
-        "stash": "la mise de côté de vos changements",
-        "stashdrop": "la suppression de changements mis de côté",
-    }[action]
-
-
-def noter_action(repo, action, d, avant, res):
-    """Après une action réussie, garde de quoi la défaire."""
-    if not isinstance(res, dict) or res.get("error") or (action == "drop" and d.get("check")):
-        return res
-    apres = _photo(repo)
-    e = {"action": action, "label": _libelle(action, d, res), "t": time.time(), "avant": avant, "apres": apres,
-         "d": {k: d.get(k) for k in ("paths", "branch", "branches", "to", "name", "hash", "message", "remote", "force") if k in d}}
-    if action in ("discard", "trash"):
-        e["trash"] = res.get("trash") or ""
-        e["etats"] = avant.get("etats") or {}
-    elif action == "drop":
-        if not res.get("count"):
-            return res
-        e["trash"], e["files"] = res.get("trash") or "", res.get("select") or []
-    elif action == "stash":
-        if apres["stash"] == avant["stash"]:
-            return res
-    elif action == "stashdrop":
-        e["dropped"] = avant.get("dropped")
-        if not e["dropped"]:
-            return res
-    elif apres["refs"] == avant["refs"] and apres["sym"] == avant["sym"] and apres["head"] == avant["head"]:
-        return res      # rien n'a changé (par exemple une fusion arrêtée par un conflit)
-    j = _lire_journal(repo)
-    j.setdefault("undo", []).append(e)
-    j["redo"] = []
-    _ecrire_journal(repo, j)
-    res["undo"] = e["label"]
-    return res
-
-
-def _sur_github(repo, sha):
-    return bool(sha) and bool(git(repo, "branch", "-r", "--contains", sha, check=False)[1].strip())
-
-
-def _remettre_refs(repo, depuis, vers, mode):
-    """Remet les branches et étiquettes de « depuis » à leur état « vers » ; la branche ouverte avec reset."""
-    ici = _photo(repo)
-    if ici["sym"] != depuis["sym"] or ici["head"] != depuis["head"] or any(
-            ici["refs"].get(r) != depuis["refs"].get(r) for r in set(depuis["refs"]) | set(vers["refs"])
-            if depuis["refs"].get(r) != vers["refs"].get(r)):
-        raise Erreur("D'autres changements ont eu lieu depuis cette action : elle ne peut plus être défaite ainsi. "
-                     "Utilisez l'Historique, ou Outils › Retrouver un travail perdu.")
-    if en_fusion(repo):
-        raise Erreur("Terminez d'abord la fusion en cours.")
-    if ici["sym"] != vers["sym"] and vers["sym"].startswith("refs/heads/"):
-        cible = vers["sym"][len("refs/heads/"):]
-        if vers["sym"] in ici["refs"]:
-            git(repo, "switch", "-q", cible)
-        elif vers["refs"].get(vers["sym"]):
-            git(repo, "switch", "-q", "-c", cible, vers["refs"][vers["sym"]])
-    courante = vers["sym"] if vers["sym"] else ""
-    for r in sorted(set(depuis["refs"]) | set(vers["refs"])):
-        a, b = depuis["refs"].get(r), vers["refs"].get(r)
-        if a == b or r == courante:
-            continue
-        if b:
-            git(repo, "update-ref", r, b)
-            dist = distant(repo)[0]
-            if not a and r.startswith("refs/heads/") and dist and git(
-                    repo, "rev-parse", "-q", "--verify", "refs/remotes/%s/%s" % (dist, r[11:]), check=False)[0] == 0:
-                git(repo, "branch", "-q", "--set-upstream-to=%s/%s" % (dist, r[11:]), r[11:], check=False)
-        else:
-            git(repo, "update-ref", "-d", r)
-    if courante and vers["refs"].get(courante) and _photo(repo)["head"] != vers["refs"][courante]:
-        if mode == "soft":
-            git(repo, "reset", "-q", "--soft", vers["refs"][courante])
-        else:
-            code, out, err = git(repo, "reset", "-q", "--keep", vers["refs"][courante], check=False)
-            if code:
-                raise Erreur("Vos changements en cours touchent les mêmes fichiers : enregistrez-les ou mettez-les "
-                             "de côté, puis recommencez.\n\nDétail de Git :\n" + (err or out).strip())
-
-
-def _copier_retour(base, repo, p):
-    src = Path(base, p)
-    if base and (src.is_file() or src.is_symlink()):
-        cible = Path(repo, p)
-        cible.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(src), str(cible), follow_symlinks=False)
-        _toucher(cible)
-        return True
-    return False
-
-
-def _toucher(chemin):
-    """Remet l'heure du fichier à maintenant. Sinon, un fichier remis avec son ancienne heure et la même taille peut
-    sembler « pas changé » pour Git (surtout sous Windows), et il n'apparaîtrait pas dans « Changements »."""
-    try:
-        if not os.path.islink(chemin):
-            os.utime(chemin, None)
-    except OSError:
-        pass
-
-
-def _mettre_a_la_corbeille(repo, paths):
-    base = CORBEILLE / (time.strftime("%Y-%m-%d %Hh%M %S") + " " + secrets.token_hex(2)) / Path(repo).name
-    for p in paths:
-        src = Path(repo, p)
-        if src.is_file() or src.is_symlink():
-            (base / p).parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(base / p))
-    return base
-
-
-def defaire(repo):
-    j = _lire_journal(repo)
-    if not j.get("undo"):
-        raise Erreur("Il n'y a rien à annuler pour le moment.")
-    e = j["undo"][-1]
-    a, d = e["action"], e.get("d") or {}
-    refaisable = True
-    if a in NOUVEAUX and e["apres"]["head"] != e["avant"]["head"] and _sur_github(repo, e["apres"]["head"]):
-        raise Erreur("Cet enregistrement est déjà sur GitHub : il ne peut plus être défait ici. "
-                     "Utilisez plutôt Historique › Annuler ce changement.")
-    if a == "discard":
-        for p, etat_ in (e.get("etats") or {}).items():
-            if etat_ == "supprime":
-                _mettre_a_la_corbeille(repo, [p])
-            else:
-                _copier_retour(e.get("trash"), repo, p)
-    elif a == "trash":
-        for p in d.get("paths") or []:
-            src = Path(e.get("trash") or "", p)
-            if e.get("trash") and os.path.lexists(src):
-                Path(repo, p).parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(src), str(Path(repo, p)))
-                _toucher(Path(repo, p))
-        suivis_avant = [p for p, x in (e.get("etats") or {}).items() if x == "suivi"]
-        if suivis_avant:
-            git(repo, "add", "-f", "--", *suivis_avant, check=False)
-        refaisable = True
-    elif a == "drop":
-        for p in e.get("files") or []:
-            if not _copier_retour(e.get("trash"), repo, p):
-                _mettre_a_la_corbeille(repo, [p])
-        refaisable = False
-    elif a == "stash":
-        remettre_cote(repo, e["apres"]["stash"])
-    elif a == "stashdrop":
-        x = e["dropped"]
-        git(repo, "stash", "store", "-m", x.get("subject") or "Mis de côté", x["hash"])
-    else:
-        _remettre_refs(repo, e["apres"], e["avant"], "soft" if a in DOUX else "keep")
-    j["undo"].pop()
-    if refaisable:
-        e["refait"] = _photo(repo)
-        j.setdefault("redo", []).append(e)
-    _ecrire_journal(repo, j)
-    return {"state": etat(repo), "done": e["label"], "redo": bool(refaisable), "next": j["undo"][-1]["label"] if j["undo"] else ""}
-
-
-def refaire(repo):
-    j = _lire_journal(repo)
-    if not j.get("redo"):
-        raise Erreur("Il n'y a rien à refaire.")
-    e = j["redo"][-1]
-    a, d = e["action"], e.get("d") or {}
-    if a == "discard":
-        annuler_fichiers(repo, d.get("paths"))
-    elif a == "trash":
-        supprimer(repo, d.get("paths") or [])
-    elif a == "stash":
-        mettre_de_cote(repo, d.get("message"), d.get("paths"))
-    elif a == "stashdrop":
-        jeter_cote(repo, e["dropped"]["hash"])
-    else:
-        _remettre_refs(repo, e.get("refait") or e["avant"], e["apres"], "soft" if a in DOUX else "keep")
-    j["redo"].pop()
-    e.pop("refait", None)
-    e["apres"] = _photo(repo) if a in ("stash", "discard", "trash") else e["apres"]
-    j.setdefault("undo", []).append(e)
-    _ecrire_journal(repo, j)
-    return {"state": etat(repo), "done": e["label"]}
-
-
-def avant_action(repo, action, d):
-    avant = _photo(repo)
-    if action in ("discard", "trash"):
-        actuels = {f["path"]: f["state"] for f in fichiers(repo)}
-        suivi = set(suivis(repo))
-        tete = set(git(repo, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0")) if a_commit(repo) else set()
-        avant["etats"] = {p: (actuels.get(p) if action == "discard" else "suivi" if p in suivi and p not in tete else "libre")
-                          for p in d.get("paths") or [] if isinstance(p, str)}
-    elif action == "stashdrop":
-        h = str(d.get("hash") or "")
-        for l in git(repo, "stash", "list", "--format=%H%x1f%s").splitlines():
-            x, _, sujet = l.partition("\x1f")
-            if h and x.startswith(h):
-                avant["dropped"] = {"hash": x, "subject": sujet}
-    return avant
-
-
-DEPOSE_MAX = 400 * 1024 * 1024
-
-
-def deposer(repo, dossier, liste, remplacer=False, verifier=False):
-    """Ajoute au projet des fichiers glissés depuis l'Explorateur (leur contenu arrive du navigateur)."""
-    racine = Path(repo).resolve()
-    base = Path(dossier) if dossier and os.path.isabs(str(dossier)) else racine / str(dossier or "")
-    base = base.resolve()
-    if base != racine and racine not in base.parents:
-        raise Erreur("Ce dossier n'est pas dans le projet.")
-    if not isinstance(liste, list) or not liste:
-        raise Erreur("Aucun fichier à ajouter.")
-    cibles = []
-    for f in liste:
-        rel = f.get("path") if isinstance(f, dict) else None
-        morceaux = str(rel or "").replace("\\", "/").split("/")
-        if not rel or any(m in ("", ".", "..") or m.lower() == ".git" or ":" in m for m in morceaux):
-            raise Erreur("Ce nom de fichier ne peut pas être ajouté : %s" % rel)
-        c = base.joinpath(*morceaux)
-        if racine not in c.parent.resolve().parents and c.parent.resolve() != racine:
-            raise Erreur("Ce fichier n'est pas dans le projet : %s" % rel)
-        cibles.append((c, f))
-    nom = lambda c: c.relative_to(racine).as_posix()
-    if verifier:
-        return {"exists": [nom(c) for c, _ in cibles if c.exists()], "dir": nom(base) if base != racine else ""}
-    corbeille = CORBEILLE / (time.strftime("%Y-%m-%d %Hh%M %S") + " " + secrets.token_hex(2)) / Path(repo).name
-    ecrits, total, copies = [], 0, 0
-    for c, f in cibles:
-        if c.is_dir():
-            raise Erreur("Un dossier porte déjà ce nom : %s" % nom(c))
-        if c.exists() and not remplacer:
-            continue
-        try:
-            contenu = base64.b64decode(f.get("data") or "", validate=True)
-        except ValueError:
-            raise Erreur("Le fichier « %s » n'a pas pu être lu." % f.get("path"))
-        total += len(contenu)
-        if total > DEPOSE_MAX:
-            raise Erreur("Trop de données d'un coup. Ajoutez moins de fichiers à la fois.")
-        if c.exists():
-            garde = corbeille / nom(c)
-            garde.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(c), str(garde), follow_symlinks=False)
-            copies += 1
-        c.parent.mkdir(parents=True, exist_ok=True)
-        c.write_bytes(contenu)
-        ecrits.append(nom(c))
-    return {"state": etat(repo), "count": len(ecrits), "select": ecrits, "trash": str(corbeille) if copies else "",
-            "dir": nom(base) if base != racine else ""}
-
-
-SLOOP_GITHUB = "Bouly47/sloop"
-
-
-def _numero(v):
-    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:3])
-
-
-def nouvelle_version(force=False):
-    """Regarde au plus une fois par jour s'il existe une version plus récente de Sloop sur GitHub."""
-    u = dict(charger().get("upd") or {})
-    if u.get("off") and not force:
-        return {"off": True, "current": VERSION}
-    maintenant = time.time()
-    if force or not isinstance(u.get("t"), (int, float)) or maintenant - u["t"] > 86400:
-        u["t"] = maintenant
-        adresse = os.environ.get("DEPOT_GIT_MAJ_URL") or GITHUB_API + "/repos/%s/releases/latest" % SLOOP_GITHUB
-        try:
-            req = urllib.request.Request(adresse, headers={"Accept": "application/vnd.github+json", "User-Agent": "Sloop"})
-            opener = urllib.request.build_opener(SansRedirection, urllib.request.HTTPSHandler(context=certificats()))
-            with opener.open(req, timeout=8) as r:
-                rel = json.loads(r.read(200000) or b"{}")
-            v = str(rel.get("tag_name") or "").lstrip("vV")[:20]
-            if re.fullmatch(r"\d+(\.\d+){0,2}", v):
-                page = str(rel.get("html_url") or "")
-                if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/releases/tag/[\w.+-]+", page):
-                    page = "https://github.com/%s/releases/latest" % SLOOP_GITHUB
-                u.update(v=v, url=page)
-        except (OSError, ValueError, AttributeError):
-            pass
-        noter(upd=u)
-    v = u.get("v") or ""
-    return {"latest": v, "url": u.get("url") or "", "current": VERSION, "off": bool(u.get("off")),
-            "newer": bool(v) and _numero(v) > _numero(VERSION) and (force or v != u.get("skip"))}
-
-
-def regler_version(off=None, skip=None):
-    u = dict(charger().get("upd") or {})
-    if off is not None:
-        u["off"] = bool(off)
-    if skip:
-        u["skip"] = str(skip)[:20]
-    noter(upd=u)
-    return {"off": bool(u.get("off"))}
-
-
-def demandes_fusion(repo, muet=False):
-    """Les demandes de fusion ouvertes sur GitHub, avec l'état de leurs vérifications et de leur relecture."""
-    cle = depot_github(repo)
-    if not cle:
-        raise Erreur("Ce projet n'est pas relié à GitHub.")
-    jeton, _ = connexion_github(repo, muet=muet)
-    code, prs = github(jeton, "GET", "/repos/%s/pulls?state=open&per_page=20" % cle)
-    if code in (401, 403):
-        raise Erreur("GitHub refuse l'accès. Reconnectez votre compte GitHub dans les réglages, puis réessayez.")
-    if code == 404:
-        raise Erreur("GitHub ne trouve pas ce dépôt, ou votre compte n'y a pas accès.")
-    if code != 200 or not isinstance(prs, list):
-        raise Erreur("GitHub n'a pas répondu correctement (code %s). Réessayez plus tard." % code)
-    res = []
-    for p in prs[:15]:
-        try:
-            n, sha = int(p["number"]), str(p["head"]["sha"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        _, avis = github(jeton, "GET", "/repos/%s/pulls/%d/reviews?per_page=100" % (cle, n))
-        dernier = {}
-        for a in avis if isinstance(avis, list) else []:
-            qui, etat_ = (a.get("user") or {}).get("login") or "?", a.get("state")
-            if etat_ in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-                dernier[qui] = etat_
-            elif etat_ == "COMMENTED":
-                dernier.setdefault(qui, etat_)
-        v = set(dernier.values())
-        relecture = ("changes" if "CHANGES_REQUESTED" in v else "approved" if "APPROVED" in v
-                     else "commented" if "COMMENTED" in v else "waiting")
-        compte = {"ok": 0, "fail": 0, "run": 0}
-        _, ch = github(jeton, "GET", "/repos/%s/commits/%s/check-runs?per_page=100" % (cle, sha))
-        for r in (ch.get("check_runs") if isinstance(ch, dict) else None) or []:
-            if r.get("status") != "completed":
-                compte["run"] += 1
-            elif r.get("conclusion") in ("failure", "timed_out", "cancelled", "action_required", "startup_failure"):
-                compte["fail"] += 1
-            else:
-                compte["ok"] += 1
-        _, st = github(jeton, "GET", "/repos/%s/commits/%s/status" % (cle, sha))
-        for r in (st.get("statuses") if isinstance(st, dict) else None) or []:
-            k = {"pending": "run", "failure": "fail", "error": "fail", "success": "ok"}.get(r.get("state"))
-            if k:
-                compte[k] += 1
-        verif = "fail" if compte["fail"] else "run" if compte["run"] else "ok" if compte["ok"] else "none"
-        res.append({"number": n, "title": str(p.get("title") or "")[:200], "url": str(p.get("html_url") or ""),
-                    "branch": str((p.get("head") or {}).get("ref") or ""), "base": str((p.get("base") or {}).get("ref") or ""),
-                    "author": str((p.get("user") or {}).get("login") or ""), "draft": bool(p.get("draft")),
-                    "updated": str(p.get("updated_at") or "")[:16].replace("T", " "),
-                    "review": relecture, "checks": verif, "counts": compte, "sha": sha[:12]})
-    return {"pulls": res, "repo": cle}
-
-
 # ---------- GitHub ----------
 
 GITHUB_API = "https://api.github.com"
@@ -1109,39 +529,6 @@ def connexion_github(repo, muet=False):
                      "tapez « gh auth login » dans un terminal, puis réessayez.")
     raise Erreur("Git n'est pas connecté à GitHub sur cet ordinateur. Réessayez et connectez-vous dans la fenêtre qui s'ouvre. "
                  "Si aucune fenêtre ne s'ouvre, réinstallez Git pour Windows avec l'option « Git Credential Manager ».")
-
-
-CLE_COMPTE = "credential.https://github.com.username"
-
-
-def compte_du_depot(repo):
-    """Le compte GitHub choisi pour ce projet seulement (vide : le compte habituel de l'ordinateur)."""
-    return git(repo, "config", "--local", "--get", CLE_COMPTE, check=False)[1].strip()
-
-
-def choisir_compte(repo, login):
-    login = (login or "").strip().lstrip("@")
-    if not login:
-        git(repo, "config", "--local", "--unset-all", CLE_COMPTE, check=False)
-        return ""
-    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", login):
-        raise Erreur("Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».")
-    git(repo, "config", "--local", CLE_COMPTE, login)
-    return login
-
-
-def comptes_github():
-    """Les comptes GitHub déjà connectés sur cet ordinateur (Git Credential Manager), sans ouvrir de fenêtre."""
-    res = []
-    for cmd in (["credential-manager", "github", "list"], ["credential-manager-core", "github", "list"]):
-        code, out, _ = git(Path.home(), *cmd, check=False, muet=True, timeout=20)
-        if code == 0:
-            res = [l.strip() for l in out.splitlines() if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", l.strip())]
-            break
-    habituel = charger().get("github")
-    if habituel and habituel not in res:
-        res.insert(0, habituel)
-    return {"accounts": res}
 
 
 def certificats():
@@ -1335,7 +722,7 @@ def copier_github(complet, parent):
                 and depot_github(cible) == complet.lower():
             break
         if not os.path.lexists(cible) or (cible.is_dir() and not any(cible.iterdir())):
-            _cloner(parent, "https://github.com/" + complet + ".git", dossier)
+            git(parent, "clone", "--recurse-submodules", "--", "https://github.com/" + complet + ".git", dossier, timeout=1800)
             break
     else:
         raise Erreur("Un autre dossier porte déjà ce nom : " + str(parent / nom))
@@ -1723,32 +1110,6 @@ def supprimer_branche(repo, nom, forcer=False, aussi_distant=False):
     return {"state": etat(repo)}
 
 
-def nettoyer_branches(repo, noms, aussi_distant=False):
-    """Supprime d'un coup les branches déjà fusionnées dans la branche actuelle."""
-    actuelle = branche(repo)
-    faits, gardes, distants = [], [], []
-    for nom in noms if isinstance(noms, list) else []:
-        nom = _nom_branche(repo, nom)
-        if nom == actuelle or not _existe(repo, nom):
-            continue
-        if git(repo, "merge-base", "--is-ancestor", nom, "HEAD", check=False)[0] != 0:
-            gardes.append(nom)      # pas (ou plus) fusionnée : on ne touche à rien
-            continue
-        amont = git(repo, "rev-parse", "--abbrev-ref", nom + "@{upstream}", check=False)
-        git(repo, "branch", "-D", nom)
-        faits.append(nom)
-        if aussi_distant and amont[0] == 0 and "/" in amont[1].strip():
-            dist, nom_distant = amont[1].strip().split("/", 1)
-            code, out, err = git(repo, "push", dist, "--delete", nom_distant, check=False)
-            if code == 0:
-                distants.append(nom)
-    if aussi_distant and distants:
-        git(repo, "fetch", "--prune", check=False)
-    if not faits:
-        raise Erreur("Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.")
-    return {"state": etat(repo), "deleted": faits, "kept": gardes, "remote": distants}
-
-
 def recuperer_branche(repo, nom):
     """Crée sur l'ordinateur une branche qui n'existe que sur le serveur, et va dessus."""
     nom = _nom_branche(repo, nom)
@@ -2051,7 +1412,7 @@ def versions_fichier(repo, path):
     return {"versions": res, "disk": Path(repo, path).is_file()}
 
 
-def comparer(repo, path, a, b, espaces=False, contexte=3):
+def comparer(repo, path, a, b):
     path = _chemin(repo, path)
     a = _commit(repo, a) if a else ""
     b = _commit(repo, b) if b else ""
@@ -2061,9 +1422,7 @@ def comparer(repo, path, a, b, espaces=False, contexte=3):
         args = [a, b]
     else:
         args = [a or b]
-    texte = git(repo, "diff", "--no-color", "--no-ext-diff", "-M", *_vue(espaces, contexte), *args, "--", path)
-    if espaces and texte.strip() and "@@" not in texte and "Binary files" not in texte:
-        return {"diff": "(Seuls des espaces sont différents entre ces deux versions.)"}
+    texte = git(repo, "diff", "--no-color", "--no-ext-diff", "-M", *args, "--", path)
     if not texte.strip():
         return {"diff": "(Aucune différence entre ces deux versions.)"}
     if "Binary files" in texte and "@@" not in texte:
@@ -2935,7 +2294,7 @@ def chercher(repo, q):
     q = str(q or "").strip()
     if not q or not a_commit(repo):
         return {"results": []}
-    fmt = "--format=%h%x1f%H%x1f%an%x1f%ad%x1f%at%x1f%s%x1f%B"
+    fmt = "--format=%h%x1f%H%x1f%an%x1f%ad%x1f%at%x1f%s"
     vus, res = set(), []
     sorties = [git(repo, "log", "-80", "-z", "-i", "--fixed-strings", "--grep=" + q, "--date=format:%Y-%m-%d %H:%M", fmt, check=False)[1],
                git(repo, "log", "-80", "-z", "-i", "--fixed-strings", "--author=" + q, "--date=format:%Y-%m-%d %H:%M", fmt, check=False)[1]]
@@ -2945,10 +2304,10 @@ def chercher(repo, q):
         for l in out.split("\0"):
             l = l.strip("\n")
             if l:
-                h, full, a, d, t, s, corps = l.split("\x1f", 6)
+                h, full, a, d, t, s = l.split("\x1f", 5)
                 if full not in vus:
                     vus.add(full)
-                    res.append({"hash": h, "full": full, "author": a, "date": d, "t": int(t), "subject": s, "body": corps.strip(), "tags": []})
+                    res.append({"hash": h, "full": full, "author": a, "date": d, "t": int(t), "subject": s, "tags": []})
     res.sort(key=lambda x: -x["t"])
     return {"results": res[:100]}
 
@@ -3949,7 +3308,6 @@ def importer(repo, chemins, remplacer, beaucoup):
         if cible.is_symlink():
             cible.unlink()
         shutil.copy2(src, cible)
-        _toucher(cible)
     noter_liens(repo, [(src, rel) for src, rel in a_copier.values()],
                 [(p, p.name) for p in sources if p.is_dir() and relatif(repo, p) is None])
     ecrire_masques(repo, set(lire_masques(repo)) - set(choisis))
@@ -4044,41 +3402,6 @@ def resume(repo):
 
 
 def api(action, d):
-    if action == "cancel":
-        return arreter()
-    if action not in ("pulls", "newver", "describe", "tracked", "state", "diff", "hunks", "image", "people"):
-        ARRET["demande"] = False     # une nouvelle action de l'utilisateur repart sans l'arrêt précédent
-    repo = d.get("repo") if isinstance(d, dict) else None
-    if repo in lire_config() and Path(str(repo)).is_dir():
-        if action == "undoaction":
-            _sans_recherche(repo)
-            return defaire(repo)
-        if action == "redoaction":
-            _sans_recherche(repo)
-            return refaire(repo)
-        if action == "undoinfo":
-            j = _lire_journal(repo)
-            return {"undo": j["undo"][-1]["label"] if j.get("undo") else "", "redo": j["redo"][-1]["label"] if j.get("redo") else ""}
-        if action == "people":
-            return personnes(repo)
-        if action == "image":
-            return image(repo, d.get("path"), d.get("ref"))
-        if action in ANNULABLES and not (action == "drop" and d.get("check")):
-            try:
-                avant = avant_action(repo, action, d)
-            except Erreur:
-                avant = None
-            res = _api(action, d)
-            if avant is not None:
-                try:
-                    res = noter_action(repo, action, d, avant, res)
-                except (Erreur, OSError):
-                    pass
-            return res
-    return _api(action, d)
-
-
-def _api(action, d):
     if action == "repos":
         d = charger()
         return {"repos": lire_config(), "github": d.get("github"), "asked": bool(d.get("asked")), "last": d.get("last"),
@@ -4111,8 +3434,6 @@ def _api(action, d):
         return etat_github()
     if action == "ghconnect":
         return {"login": compte_github(Path.home())[1]["login"]}
-    if action == "ghaccounts":
-        return comptes_github()
     if action == "ghlogout":
         deconnecter()
         return {}
@@ -4126,16 +3447,9 @@ def _api(action, d):
     if action == "home":
         with ThreadPoolExecutor(8) as ex:
             return {"repos": list(ex.map(resume, lire_config()))}
-    if action == "newver":
-        return nouvelle_version(bool(d.get("force")))
-    if action == "newverset":
-        return regler_version(d.get("off"), d.get("skip"))
-    if action == "theme":
-        noter(theme=d.get("theme") if d.get("theme") in ("auto", "light", "dark") else "auto")
-        return {}
     if action == "web":
         url = str(d.get("url") or "")
-        if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+(/tree/[\w./%-]+|/compare/[\w./%-]+\?expand=1|/pull/\d+|/pulls|/releases/tag/[\w.+-]+|/releases/latest)?|https://git-lfs\.com/", url):
+        if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+(/tree/[\w./%-]+|/compare/[\w./%-]+\?expand=1)?|https://git-lfs\.com/", url):
             raise Erreur("Adresse invalide.")
         webbrowser.open(url)
         return {"ok": True}
@@ -4175,7 +3489,7 @@ def _api(action, d):
         nom = nom[:-4] if nom.endswith(".git") else nom
         if nom in ("", ".", ".."):
             raise Erreur("Adresse invalide.")
-        _cloner(parent, url, nom)
+        git(parent, "clone", "--recurse-submodules", "--", url, nom, timeout=1800)
         r = racine(parent / nom)
         memoriser(r)
         return {"repo": r}
@@ -4189,14 +3503,10 @@ def _api(action, d):
         return {}
     if not Path(repo).is_dir():
         raise Erreur("Ce dossier n'existe plus : " + repo)
-    if action in ("commit", "push", "pull", "revert", "undo", "undolast", "commitparts", "purge", "discard", "switch", "branch", "brmerge", "brget", "unify", "sync", "resend", "restore", "import", "update", "drop"):
+    if action in ("commit", "push", "pull", "revert", "undo", "undolast", "commitparts", "purge", "discard", "switch", "branch", "brmerge", "brget", "unify", "sync", "resend", "restore", "import", "update"):
         _sans_recherche(repo)
     if action == "discard":
         return annuler_fichiers(repo, d.get("paths"))
-    if action == "drop":
-        return deposer(repo, d.get("dir"), d.get("files"), bool(d.get("overwrite")), bool(d.get("check")))
-    if action == "pulls":
-        return demandes_fusion(repo, bool(d.get("quiet")))
     if action == "openfile":
         return ouvrir_fichier(repo, d.get("path"), "reveal" if d.get("mode") == "reveal" else "edit")
     if action == "describe":
@@ -4234,7 +3544,7 @@ def _api(action, d):
     if action == "fileversions":
         return versions_fichier(repo, d.get("path"))
     if action == "compare":
-        return comparer(repo, d.get("path"), d.get("a"), d.get("b"), bool(d.get("ws")), d.get("ctx"))
+        return comparer(repo, d.get("path"), d.get("a"), d.get("b"))
     if action == "blame":
         return auteurs(repo, d.get("path"), d.get("ref"))
     if action == "tag":
@@ -4274,7 +3584,7 @@ def _api(action, d):
     if action == "wtremove":
         return retirer_dossier_travail(repo, d.get("path"))
     if action == "diff":
-        return {"diff": voir(repo, d.get("path"), bool(d.get("ws")), d.get("ctx"))}
+        return {"diff": voir(repo, d.get("path"))}
     if action == "tracked":
         liens = lire_liens(repo)
         origines = {**liens["dirs"], **{r: i.get("src") for r, i in liens["files"].items()}}
@@ -4297,8 +3607,6 @@ def _api(action, d):
         return fusionner(repo, d.get("branch"))
     if action == "brrename":
         return renommer_branche(repo, d.get("branch"), d.get("to"))
-    if action == "brpurge":
-        return nettoyer_branches(repo, d.get("branches"), bool(d.get("remote")))
     if action == "brdelete":
         return supprimer_branche(repo, d.get("branch"), bool(d.get("force")), bool(d.get("remote")))
     if action == "brget":
@@ -4339,7 +3647,7 @@ def _api(action, d):
     if action == "list":
         return explorer(d.get("path"), repo)
     if action == "commit":
-        enregistrer(repo, d.get("paths") or [], avec_coauteurs(d.get("message"), d.get("coauthors")), d.get("lines"))
+        enregistrer(repo, d.get("paths") or [], d.get("message"), d.get("lines"))
         if d.get("push"):
             try:
                 envoyer(repo)
@@ -4362,10 +3670,7 @@ def _api(action, d):
             return {"state": etat(repo), "warning": str(e)}
     elif action == "fetch":
         if distant(repo)[0]:
-            if d.get("quiet"):
-                git(repo, "fetch", "--prune", muet=True, check=False, timeout=60)
-            else:
-                git(repo, "fetch", "--prune")
+            git(repo, "fetch", "--prune")
     elif action == "abort":
         git(repo, "merge", "--abort")
     elif action == "switch":
@@ -4382,8 +3687,6 @@ def _api(action, d):
         if url and url != ancien:
             sans_option(url, "Adresse distante")
             git(repo, "remote", *(["set-url", nom] if nom else ["add", "origin"]), "--", url)
-        if "ghuser" in d:
-            choisir_compte(repo, d.get("ghuser"))
         for cle in ("name", "email"):
             v = (d.get(cle) or "").strip()
             if v and v != git(repo, "config", "user." + cle, check=False)[1].strip():
@@ -4398,14 +3701,13 @@ def _api(action, d):
 # ---------- Page ----------
 
 PAGE = r"""<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><script>document.documentElement.dataset.theme="__THEME__";(()=>{try{const q=new URLSearchParams(location.search),t=q.get("theme"),d=document.documentElement;if(q.get("vscode"))d.classList.add("vscode");if((t==="dark"||t==="light")&&(!d.dataset.theme||d.dataset.theme==="auto"))d.dataset.theme=t}catch(e){}})()</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sloop</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a2a5c'/%3E%3Cpath d='M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z' fill='%23e3a21a'/%3E%3Cg transform='translate(0 -.500) scale(.83)'%3E%3Cpath d='M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z' fill='%23fff'/%3E%3Cpath d='M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z' fill='%23dbe3f1'/%3E%3Cpath d='M46 6.5C44.5 13 48.5 18.8 57.5 18z' fill='%23b7c4dc'/%3E%3C/g%3E%3Cpath d='M35 2.7V50' fill='none' stroke='%23b0701f' stroke-width='2.5' stroke-linecap='round'/%3E%3Cpath d='M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.6Q48.41 62.2 43.82 57.6T34.64 57.6T25.46 57.6T16.28 57.6T7.1 57.6L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z' fill='%23ffcb3d'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--bg:#f5f6f9;--panel:#fff;--ink:#1a2233;--mute:#5d677a;--line:#dde1e9;--sel:#e6eef9;
 --accent:#0d3b7a;--on:#fff;--bar:#0a2a5c;--bar2:#2f5089;--baron:#fff;--brass:#f0b01f;--add:#1f6a48;--addbg:#e8f3ed;--del:#9c2f36;--delbg:#f9ebec;--warn:#7a5410;--warnbg:#faf2e0}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark;--bg:#121722;--panel:#1a2130;--ink:#e6eaf2;--mute:#9ba6ba;--line:#2d3648;--sel:#25314a;
---accent:#9db8ee;--on:#101725;--bar:#081f45;--bar2:#29477b;--brass:#ffcb3d;--add:#8fd3b0;--addbg:#193128;--del:#f0a3a8;--delbg:#3a2226;--warn:#e9c27a;--warnbg:#352a17}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121722;--panel:#1a2130;--ink:#e6eaf2;--mute:#9ba6ba;--line:#2d3648;--sel:#25314a;
+@media(prefers-color-scheme:dark){:root{--bg:#121722;--panel:#1a2130;--ink:#e6eaf2;--mute:#9ba6ba;--line:#2d3648;--sel:#25314a;
 --accent:#9db8ee;--on:#101725;--bar:#081f45;--bar2:#29477b;--brass:#ffcb3d;--add:#8fd3b0;--addbg:#193128;--del:#f0a3a8;--delbg:#3a2226;--warn:#e9c27a;--warnbg:#352a17}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -4435,14 +3737,7 @@ option{background:var(--panel);color:var(--ink)}
 .bar .right>button{white-space:nowrap}.bar .ic{width:38px;padding:0;font-size:0;display:inline-grid;place-items:center}.bar .ic::before{width:20px;height:20px;margin:0}
 #settings{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.700 1.700 0 0 0 .3 1.800l.1.100a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 0 1-4 0v-.1A1.700 1.700 0 0 0 9 19.400a1.700 1.700 0 0 0-1.800.3l-.1.100a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 0 1 0-4h.1A1.700 1.700 0 0 0 4.600 9a1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.100a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 0 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.100a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 0 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z'/%3E%3C/svg%3E")}#help{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.500'/%3E%3Cpath d='M9.300 9.200a2.800 2.800 0 0 1 5.400 1c0 1.900-2.700 2.500-2.700 4.100'/%3E%3Cpath d='M12 17.600h.01'/%3E%3C/svg%3E")}
 .ver{align-self:flex-end;margin:0 0 4px -8px;font-size:12px;font-weight:600;color:#c3d2ec;white-space:nowrap}
-#helpd{max-width:940px;width:calc(100vw - 32px)}.ghd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ghd h3{margin:0}.glang{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.glang button{border:0;border-radius:0;height:32px;padding:0 12px;background:transparent;font-size:13px}.glang button[aria-pressed=true]{background:var(--navy,#0a2a5c);color:#fff}.gwrap{display:grid;grid-template-columns:200px 1fr;gap:18px;height:min(62vh,620px)}#gtoc{overflow:auto;border-right:1px solid var(--line);padding-right:10px;display:flex;flex-direction:column;gap:2px}#gtoc a{color:inherit;text-decoration:none;font-size:13px;padding:5px 8px;border-radius:6px;line-height:1.3}#gtoc a:hover,#gtoc a:focus-visible{background:rgba(10,42,92,.08)}#gbody{overflow:auto;padding-right:8px;line-height:1.55;font-size:14px}#gbody h4{font-size:16px;margin:18px 0 6px}#gbody section:first-child h4{margin-top:0}#gbody p{margin:6px 0}.gfig{margin:14px 0;padding:12px 12px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.gfig figcaption{margin-top:6px;font-size:13px;color:var(--mute);line-height:1.45}.gsv{display:block;width:100%;height:auto;max-width:640px;margin:0 auto;font-family:inherit}
-.gsv .z-b{fill:var(--panel);stroke:var(--line);stroke-width:1.5}.gsv .z-a{fill:var(--sel);stroke:var(--accent);stroke-width:1.5}.gsv .z-bg{fill:var(--panel);stroke:var(--line)}.gsv .z-t{fill:var(--ink)}.gsv .z-m{fill:var(--mute)}.gsv .z-k,.gsv .z-k2{fill:var(--accent)}.gsv .z-ka{fill:var(--add)}.gsv .z-kd{fill:var(--del)}
-.gsv .z-ln{stroke:var(--accent);stroke-width:2.5;fill:none}.gsv .z-ln2{stroke:var(--brass);stroke-width:2.5;fill:none}.gsv .z-ln3{fill:var(--line)}.gsv .z-ln3s{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}.gsv .z-arr{fill:var(--accent)}
-.gsv .z-pt{fill:var(--accent);stroke:var(--panel);stroke-width:2}.gsv .z-pt2{fill:var(--brass);stroke:var(--panel);stroke-width:2}.gsv .z-ptx{fill:none;stroke:var(--mute);stroke-width:2;stroke-dasharray:3 2}
-.gsv .z-bar{fill:var(--bar)}.gsv .z-barb{fill:#ffffff40}.gsv .z-acc{fill:var(--brass)}.gsv .z-num{fill:var(--accent)}.gsv .z-numt{fill:var(--on)}.gsv .z-baron{fill:#fff}.gsv .z-spin{fill:none;stroke:var(--brass);stroke-width:3;stroke-dasharray:40 20}.gsv .z-stop{fill:#fff}.gsv .z-stopt{fill:#0a2a5c}
-.gsv .z-add{fill:var(--addbg);stroke:var(--add);stroke-width:1}.gsv .z-del{fill:var(--delbg);stroke:var(--del);stroke-width:1}.gsv .z-chk{fill:var(--panel);stroke:var(--accent);stroke-width:1.5}.gsv .z-btn{fill:var(--accent)}.gsv .z-bt{fill:var(--on)}.gsv .z-chip{fill:var(--sel);stroke:var(--line)}.gsv .z-fade{fill:var(--delbg);stroke:var(--line);stroke-dasharray:4 3}
-.gsv .z-sun{fill:var(--brass)}.gsv .z-mont{fill:var(--add)}.gsv .z-maison{fill:var(--del)}.gsv .z-dark{fill:#111;stroke:var(--line)}.gsv .z-glow{fill:#fff}
-#askd{max-width:560px;width:min(560px,92vw)}#askm{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 14px;line-height:1.5}#aski{width:100%;box-sizing:border-box;margin:0 0 14px;height:34px;padding:0 10px}.prefwrap{display:flex;flex-direction:column;gap:12px}fieldset.prefs{margin:6px 0 0;padding:10px 14px 8px;border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;gap:6px}fieldset.prefs legend{padding:0 6px;font-weight:600;font-size:14px}fieldset.prefs .gopt{display:flex;align-items:center;gap:8px;font-weight:400}.prefrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.prefrow button{height:30px;padding:0 12px;font-size:13px}.prefnote{margin:2px 0 0;font-size:12.5px;color:var(--mute)}#gbody p.gnote,.pgb p.gnote,p.gnote{margin:10px 0;padding:9px 13px;border-left:4px solid var(--accent);border-radius:0 6px 6px 0;background:var(--sel)}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
+#helpd{max-width:940px;width:calc(100vw - 32px)}.ghd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ghd h3{margin:0}.glang{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.glang button{border:0;border-radius:0;height:32px;padding:0 12px;background:transparent;font-size:13px}.glang button[aria-pressed=true]{background:var(--navy,#0a2a5c);color:#fff}.gwrap{display:grid;grid-template-columns:200px 1fr;gap:18px;height:min(62vh,620px)}#gtoc{overflow:auto;border-right:1px solid var(--line);padding-right:10px;display:flex;flex-direction:column;gap:2px}#gtoc a{color:inherit;text-decoration:none;font-size:13px;padding:5px 8px;border-radius:6px;line-height:1.3}#gtoc a:hover,#gtoc a:focus-visible{background:rgba(10,42,92,.08)}#gbody{overflow:auto;padding-right:8px;line-height:1.55;font-size:14px}#gbody h4{font-size:16px;margin:18px 0 6px}#gbody section:first-child h4{margin-top:0}#gbody p{margin:6px 0}#gbody ul,#gbody ol{margin:6px 0 10px;padding-left:22px}#gbody li{margin:3px 0}#gbody table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px}#gbody th,#gbody td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}#gbody th{width:34%;font-weight:600;white-space:normal}#gbody code{font-size:12.5px;background:rgba(10,42,92,.07);padding:1px 4px;border-radius:4px;word-break:break-all}@media(max-width:680px){.gwrap{grid-template-columns:1fr;height:auto}#gtoc{display:none}#gbody{max-height:62vh}}#helpd .who{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:12px}.lang{width:auto;height:36px}
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:0 22px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 .strip>button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;height:48px;padding:2px 0 0;color:var(--mute)}
 .strip>button:hover:not([aria-pressed=true]){color:var(--ink);border-bottom-color:var(--line)}
@@ -4517,20 +3812,10 @@ option{background:var(--panel);color:var(--ink)}
 #diff.lines span{padding-left:41px}#diff.lines span.lck{padding-left:12px}#diff .lck input{display:inline-block;margin:0 14px 0 0;vertical-align:-3px;width:15px;height:15px;cursor:pointer}
 #diff .dhead{position:sticky;left:0;top:-10px;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-10px 0 0;padding:8px 14px;background:var(--sel);border-bottom:1px solid var(--line);font:14px/1.4 system-ui,sans-serif;white-space:normal}
 #diff .dhead span,#diff .dhead b{padding:0;min-height:0;display:inline}#diff .dhead .dhok{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#1f8a4c;color:#fff;font-size:11px;font-weight:700}
-#diff .dhead .tag{margin-left:4px}#diff .dhead .dhtools{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}#diff>.dhead,#diff>.sbsnote{contain:inline-size;max-width:var(--bw,none);box-sizing:border-box}
+#diff .dhead .tag{margin-left:4px}#diff .dhead .dhtools{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 #diff .dhead .dhb{font:13px/1.2 system-ui,sans-serif;padding:4px 10px;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:5px;color:var(--ink)}#diff .dhead .dhb:hover{background:var(--sel)}#diff .dhead .dhb.del{color:var(--del)}
 #diff .sbsnote{margin:8px 14px;color:var(--mute);font:13px system-ui,sans-serif;white-space:normal}
-#diff.split{min-width:0;white-space:normal}#theme{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 3.5a8.5 8.5 0 0 1 0 17z' fill='%23000'/%3E%3C/svg%3E")}
-#msg>span{flex:1;min-width:0}#msg .msgb{flex:none;height:28px!important;width:auto!important;padding:0 12px!important;margin-left:8px;font-size:13px!important;font-weight:600;border:1px solid currentColor!important;border-radius:6px;background:transparent;color:inherit;opacity:1}#msg .msgb:hover{background:rgba(127,127,127,.15)}.imgbody .sbsnote{flex-basis:100%;margin:0}#msg .msgb[hidden]{display:none}#busy #bstop{margin-left:10px;height:30px;padding:0 14px;font-size:13px;font-weight:600;color:#0a2a5c;background:#fff;border:1px solid #fff;border-radius:999px;opacity:1;cursor:pointer}#busy #bstop:hover{background:#ffcb3d;border-color:#ffcb3d;color:#0a2a5c}#busy #bstop:focus-visible{outline:2px solid #ffcb3d;outline-offset:2px}#busy #bstop:disabled{opacity:.6;cursor:default}#bstop[hidden]{display:none}
-#coal{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}#coal[hidden]{display:none}.coh{color:var(--mute);font-size:13px}.coc{display:inline-flex;align-items:center;gap:4px;padding:1px 4px 1px 9px;border-radius:12px;background:var(--sel);font-size:13px}.coc button{border:0;background:none;height:20px;width:20px;padding:0;font-size:11px;color:var(--mute)}
-#cad{max-width:560px;width:calc(100vw - 32px)}#cal{display:grid;gap:2px;max-height:45vh;overflow:auto;margin:8px 0}.cap{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}.cap:hover{background:var(--sel)}.cap small{color:var(--mute)}.caadd{display:flex;gap:8px;margin:6px 0 4px}.caadd input{flex:1;min-width:0}
-.imgcmp{padding:10px 14px;white-space:normal;font:13px/1.4 system-ui,sans-serif}.imgbar{display:flex;gap:6px;margin-bottom:10px}.imgbody{display:flex;flex-wrap:wrap;gap:14px}.imgf{margin:0;flex:1 1 240px;min-width:0;display:grid;gap:6px;align-content:start}.imgf figcaption{font-weight:600}.imgf small{color:var(--mute)}.imgbox,.imgstack{background:repeating-conic-gradient(#d8dde6 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:6px;padding:6px;display:grid;place-items:center;min-height:60px}.imgbox img,.imgstack img{max-width:100%;max-height:48vh;object-fit:contain}
-.imgstack{position:relative;background:#000;display:inline-grid;justify-items:start;place-items:start}.imgstack img{grid-area:1/1}.imgstack img.dif{mix-blend-mode:difference}#tvb .imgcmp{padding:0}
-#updbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 10px;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}#updbar[hidden]{display:none}#updt{flex:1;min-width:220px;font-weight:600}
-#dropz{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(10,42,92,.35);pointer-events:none}#dropz[hidden]{display:none}#dropz>div{display:grid;gap:6px;text-align:center;padding:28px 40px;border:3px dashed #fff;border-radius:14px;background:var(--bar);color:#fff;font-size:18px}#dropz span{font-size:14px;opacity:.9}
-#prd{max-width:760px;width:calc(100vw - 32px)}#prl{display:grid;gap:0;max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:8px}.prrow{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}.prrow:last-child{border-bottom:0}.prtxt{display:grid;gap:3px;min-width:0}.prtxt b{overflow-wrap:anywhere}.prtxt small{color:var(--mute)}.prchips{display:flex;flex-wrap:wrap;gap:6px}.prc{font-size:12px;font-weight:600;padding:1px 8px;border-radius:9px;background:var(--sel)}.prc.ok{background:var(--addbg);color:var(--add)}.prc.bad{background:var(--delbg);color:var(--del)}.prc.run{background:var(--warnbg);color:var(--warn)}.prrow button{flex:none}#prl .tnote{padding:12px 14px;margin:0}
-#prbtn.alert::after{content:"";width:8px;height:8px;border-radius:50%;background:#f0a3a8;margin-left:6px;display:inline-block}.dhb[aria-pressed=true],#tvws[aria-pressed=true]{background:var(--sel);border-color:var(--accent)}#gupdnow{height:30px}
-.sbs{border-collapse:collapse;width:100%;table-layout:fixed;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace}.sbs th{position:sticky;top:27px;background:var(--panel);text-align:left;font:600 13px system-ui,sans-serif;padding:6px 10px;border-bottom:1px solid var(--line)}
+#diff.split{min-width:0;white-space:normal}.sbs{border-collapse:collapse;width:100%;table-layout:fixed;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace}.sbs th{position:sticky;top:27px;background:var(--panel);text-align:left;font:600 13px system-ui,sans-serif;padding:6px 10px;border-bottom:1px solid var(--line)}
 .sbs td{vertical-align:top;padding:0 10px;white-space:pre-wrap;overflow-wrap:anywhere;width:50%;border-left:1px solid var(--line)}.sbs td:first-child{border-left:0}.sbs td.d{background:var(--delbg);color:var(--del)}.sbs td.a{background:var(--addbg);color:var(--add)}.sbs td.vide{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--line) 6px 7px);opacity:.5}
 .sbs td.sbshunk{color:var(--mute);padding:4px 10px;background:var(--bg)}.sbs .lnum{min-width:3ch;margin-right:8px}#tvb .sbs{max-height:none}
 #history .hrow{position:relative}.hg{position:relative;align-self:stretch;flex:none;margin:-11px 0}.hg svg{position:absolute;inset:0;width:100%;height:100%}.hdot{position:absolute;top:calc(50% - 5px);width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--panel)}.hdot.merge{width:12px;height:12px;top:calc(50% - 6px);margin-left:-1px}
@@ -4541,8 +3826,8 @@ option{background:var(--panel);color:var(--ink)}
 #diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
 pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
 #diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .h{color:var(--mute)}
-.commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 12px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
-.commit textarea{resize:vertical;min-height:48px;max-height:40vh;display:block;margin-top:4px}
+.commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 18px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
+.commit textarea{resize:vertical;min-height:62px;display:block;margin-top:4px}
 .commit div{display:flex;flex-direction:column;gap:6px}
 #history{flex:1;min-height:0;margin:14px 20px 20px}
 #history div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:11px 16px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#history small{color:var(--mute);font-size:13px}
@@ -4573,9 +3858,9 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 
 /* Groupe GitHub : fond bleu marine */
 .ops{background:#0a2a5c;border-color:#0a2a5c}.ops button{color:#fff}.ops button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:transparent}.ops button:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops button:disabled{opacity:.5}.ops .ghl,.ops .ghl:disabled{background:none;opacity:1;height:34px;padding:0 10px;margin-right:6px;font-size:inherit;font-weight:inherit;gap:7px}.ops .ghl:hover:not(:disabled){background:rgba(255,255,255,.14)}.ops select{background-color:#0a2a5c;color:#fff;border-color:rgba(255,255,255,.35)}.ops select:hover{background-color:#163f80}.ops select:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops select option{background:#fff;color:#0a2a5c}
-#history .hrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 16px;border-bottom:1px solid var(--line)}#history .htxt{display:block;padding:0;border:0;min-width:0;flex:1}#history .htxt small{display:block;margin-top:2px}#history .htxt .hbody{display:block;padding:0;border:0;max-width:none;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 2px;color:var(--mute,#555);font-size:.92em;line-height:1.45}#history .htxt .hbody.cut{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}#history .htxt .hmore{display:block;height:auto;margin:2px 0 4px;padding:0;border:0;background:none;color:var(--accent);font-weight:400;font-size:.9em;cursor:pointer;text-decoration:underline}#history .hback{flex:none;height:32px;padding:0 10px;background:none;border-color:transparent;color:var(--ink);font-weight:400;--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}#history .hback:hover:not(:disabled){background:var(--sel)}@media(max-width:620px){#history .hrow{flex-wrap:wrap}#history .hback{margin-left:-10px}}
+#history .hrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 16px;border-bottom:1px solid var(--line)}#history .htxt{display:block;padding:0;border:0;min-width:0;flex:1}#history .htxt small{display:block;margin-top:2px}#history .hback{flex:none;height:32px;padding:0 10px;background:none;border-color:transparent;color:var(--ink);font-weight:400;--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}#history .hback:hover:not(:disabled){background:var(--sel)}@media(max-width:620px){#history .hrow{flex-wrap:wrap}#history .hback{margin-left:-10px}}
 #brbtn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2.2'/%3E%3Ccircle cx='6' cy='19' r='2.2'/%3E%3Ccircle cx='18' cy='7' r='2.2'/%3E%3Cpath d='M6 7.2v9.6M18 9.2c0 5-7 3.5-11 7.8'/%3E%3C/svg%3E")}#brd{max-width:760px;width:calc(100vw - 32px)}.brcur{margin:0 0 8px;color:var(--mute)}#brlist{max-height:60vh;overflow:auto;border-top:1px solid var(--line)}.brrow{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid var(--line)}.brrow.now{background:var(--sel)}.brtxt{min-width:0;flex:1}.brtxt b{margin-right:8px;overflow-wrap:anywhere}.brtxt small{display:block;color:var(--mute);margin-top:3px;overflow-wrap:anywhere}.brtag{display:inline-block;font-size:12px;padding:1px 7px;margin:0 6px 2px 0;border-radius:10px;background:#eef1f6;color:var(--mute)}.brtag.now{background:#0a2a5c;color:#fff}.brtag.up{background:#e8f3ed;color:var(--add)}.bract{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:none;max-width:64%}.bract .lnk{height:30px;padding:0 9px;font-size:13px;background:none;border:1px solid var(--line);border-radius:7px;color:var(--ink)}.bract .lnk:hover{background:var(--sel)}.bract .lnk.strong{border-color:#0a2a5c;color:#0a2a5c;font-weight:600}.bract .lnk.del{color:var(--del)}.brh{margin:14px 4px 4px;font-size:13px;color:var(--mute);font-weight:600}#brnew{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}@media(max-width:620px){.brrow{flex-wrap:wrap}.bract{max-width:none;justify-content:flex-start}}
-.ops .brgrp{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border:1px solid rgba(255,255,255,.55);border-radius:9px}.ops .brgrp select{margin:0;border-color:transparent}.ops .brgrp #brbtn{height:30px}#prbtn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2.2'/%3E%3Ccircle cx='6' cy='19' r='2.2'/%3E%3Ccircle cx='18' cy='19' r='2.2'/%3E%3Cpath d='M6 7.2v9.6M18 16.8V9a3 3 0 0 0-3-3h-4M13 3.5L10.5 6L13 8.5'/%3E%3C/svg%3E")}
+.ops .brgrp{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border:1px solid rgba(255,255,255,.55);border-radius:9px}.ops .brgrp select{margin:0;border-color:transparent}.ops .brgrp #brbtn{height:30px}
 @media(min-width:761px){.xp.rs.rs.rs .xhead,.xp.rs.rs.rs .xrow{grid-template-columns:var(--cols);width:max-content;min-width:100%}}.xhead button{position:relative}.xhead .rz{position:absolute;top:2px;bottom:2px;right:-6px;width:9px;cursor:col-resize;z-index:2;touch-action:none}.xhead .rz::after{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:1px;background:var(--line)}.xhead .rz:hover::after,.rzing .xhead .rz::after{background:var(--accent);width:2px;left:3px}.rzing,.rzing *{cursor:col-resize!important;user-select:none!important}.xlist{overflow-x:auto}
 #pushd{max-width:720px;width:calc(100vw - 32px)}#pushlist{max-height:56vh;overflow:auto;border-top:1px solid var(--line)}.pushrow{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}.pushrow input{margin-top:3px;flex:none}.pushf{list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;color:var(--mute);columns:2;column-gap:18px}.pushf li{overflow-wrap:anywhere;break-inside:avoid}.pushf .st-A{color:var(--add)}.pushf .st-D{color:var(--del)}@media(max-width:620px){.pushf{columns:1}}
 #tools{flex:1;min-height:0;overflow:auto;padding:14px 20px 24px}.starter{flex:none;margin:10px 24px 0;padding:10px 16px;border:1px solid var(--line);border-left:4px solid #ffcb3d;border-radius:8px;background:var(--panel)}
@@ -4615,18 +3900,17 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
-<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="theme" type="button" title="Thème" aria-label="Thème">Thème</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
-<div id="updbar" role="status" hidden><span id="updt"></span><button id="updgo" class="main" type="button">Voir la nouvelle version</button><button id="updlater" type="button" data-fix="1" title="Cacher ce message jusqu'au prochain lancement de Sloop.">Plus tard</button><button id="updskip" type="button">Ne plus me prévenir pour cette version</button></div><div id="dropz" hidden><div><b>Déposez ici pour ajouter au projet</b><span id="dropt"></span></div></div>
+<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
 <section id="starter" class="starter" hidden aria-label="Pour commencer"></section><div id="home" hidden><div class="hello"><svg viewBox="0 0 198 64" role="img" aria-label="Sloop"><rect width="64" height="64" rx="14" fill="#0a2a5c"/><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><p>Vos fichiers ont le vent en poupe.</p></div><div class="hhead"><h1>Mes dépôts Git</h1><button id="hrefresh">Actualiser</button><button id="hsync">Synchroniser avec GitHub</button><button class="main" id="addrepo">+ Ajouter un dépôt</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div>
 <input id="hfind" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="hlist"></div></div>
 <div id="tabs" hidden><div class="strip"><button id="t3" aria-pressed="true">Fichiers du projet</button><button id="t1" aria-pressed="false">Changements</button><button id="t2" aria-pressed="false">Historique</button><button id="t4" aria-pressed="false">Outils</button>
-<div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><span class="brgrp"><button class="i" id="brbtn" type="button">Branches</button><select id="branch" aria-label="Branche" title="Branche"></select></span><button class="i" id="prbtn" type="button" hidden>Demandes de fusion</button><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></div>
+<div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><span class="brgrp"><button class="i" id="brbtn" type="button">Branches</button><select id="branch" aria-label="Branche" title="Branche"></select></span><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></div>
 <div class="line"><div class="path" id="path"></div><button id="abort" hidden>Annuler la fusion en cours</button><button class="i" id="save">Enregistrer sur mon ordinateur</button><button class="i" id="lost">Récupérer des fichiers disparus</button><button class="i" id="pick">Ajouter des fichiers ou des dossiers</button></div></div>
-<div id="busy" role="status" aria-live="polite" hidden><span class="bspin" aria-hidden="true"></span><span id="busyt"></span><span id="busys"></span><button id="bstop" type="button" data-fix="1" title="Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé." hidden>Arrêter</button></div><div id="msg" role="status" hidden><span></span><button id="msgundo" class="msgb" type="button" hidden>↶ Annuler</button><button id="msgredo" class="msgb" type="button" hidden>↷ Refaire</button><button aria-label="Fermer le message">✕</button></div>
+<div id="busy" role="status" aria-live="polite" hidden><span class="bspin" aria-hidden="true"></span><span id="busyt"></span><span id="busys"></span></div><div id="msg" role="status" hidden><span></span><button aria-label="Fermer le message">✕</button></div>
 <div id="bisbar" hidden><p id="bist"></p><div><button id="bisgood" class="main">Ça marche</button><button id="bisbad" class="main">Ça ne marche pas</button><button id="bisskip">Je ne peux pas tester</button><button id="bisstop">Arrêter la recherche</button></div></div>
 <div class="work" id="work" hidden><div class="box"><div class="all"><span id="count"></span><button id="all">Tout cocher</button><button class="del" id="del">Supprimer</button></div><div id="files"></div><div id="hidden" hidden><span></span> <button>Remettre</button></div></div>
 <div class="box"><pre id="diff"></pre></div></div>
-<div class="commit" id="commit" hidden><label><span class="msgh"><span class="msgt">Qu'avez-vous changé ?<span id="sugst" class="sugst" role="status" aria-live="polite" hidden></span></span><button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button><button id="coab" class="sug" type="button">Co-auteurs</button></span><textarea id="message" rows="5" placeholder="Ex. : Corrige le formulaire de contact"></textarea><span id="coal" hidden></span></label>
+<div class="commit" id="commit" hidden><label><span class="msgh"><span class="msgt">Qu'avez-vous changé ?<span id="sugst" class="sugst" role="status" aria-live="polite" hidden></span></span><button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button></span><textarea id="message" rows="5" placeholder="Ex. : Corrige le formulaire de contact"></textarea></label>
 <div><button class="main" id="cpush">Enregistrer et envoyer</button><button id="conly">Enregistrer seulement</button></div></div>
 <div id="project" hidden></div>
 <div id="hsearch" hidden><input id="hq" type="search" placeholder="Chercher un message, un auteur ou un nom de fichier" aria-label="Chercher dans l'historique"></div><div class="box" id="history" hidden></div>
@@ -4643,10 +3927,8 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <dialog id="cd"><h3></h3><p id="cp"></p><div id="cu" hidden><p></p><button>Tout mettre sur cette branche</button></div><div class="box" id="cl"></div>
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout cocher</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vedit" type="button">Ouvrir dans mon éditeur</button><button id="vreveal" type="button">Afficher dans l'Explorateur</button><span style="flex:1"></span><button id="vno">Fermer</button></div></dialog>
-<dialog id="cad" aria-labelledby="cah"><h3 id="cah">Co-auteurs de cet enregistrement</h3><p class="brcur">Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.</p><div id="cal"></div><div class="caadd"><input id="canew" type="text" placeholder="Marie Tremblay <marie@exemple.com>" aria-label="Autre personne : nom et courriel"><button id="caadd" type="button" data-fix="1" title="Ajouter cette personne aux co-auteurs.">Ajouter</button></div><div class="end"><button id="caclear" type="button">Aucun co-auteur</button><span style="flex:1"></span><button id="cano" class="main" type="button" data-fix="1" title="Garder ces co-auteurs pour le prochain enregistrement.">OK</button></div></dialog><dialog id="prd" aria-labelledby="prh"><h3 id="prh">Demandes de fusion sur GitHub</h3><p class="brcur">Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.</p><div id="prl"></div><div class="end"><button id="prall" type="button">Voir toutes sur GitHub</button><button id="prre" type="button" data-fix="1" title="Relire tout de suite les demandes de fusion sur GitHub.">Actualiser</button><span style="flex:1"></span><button id="prno" type="button">Fermer</button></div></dialog><dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvsplit" type="button">Côte à côte</button><button id="tvws" type="button" aria-pressed="false">Ignorer les espaces</button><button id="tvctx" type="button">Plus de lignes autour</button><button id="tvnorm" type="button">Affichage normal</button><span style="flex:1"></span><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brpurge" type="button" class="del" hidden>Supprimer les branches déjà fusionnées</button><span style="flex:1"></span><button id="brno">Fermer</button></div></dialog><dialog id="pgd" class="pgd" aria-labelledby="pgt"><div class="pgdrag" id="pgdrag" title="Glissez ici pour déplacer la fenêtre"><span class="pggrip" aria-hidden="true">⠿</span><h3 id="pgt"></h3></div><div id="pgb" class="pgb"></div><div class="end"><label class="gopt"><input type="checkbox" id="pgauto"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="pgall" type="button">Voir tout le guide</button><button class="main" id="pgok" type="button">J'ai compris</button></div></dialog>
-<dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><button id="hprefs" type="button" data-fix="1" title="Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.">Préférences…</button><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
-<dialog id="askd" class="askd" aria-labelledby="askm"><p id="askm"></p><input id="aski" type="text" autocomplete="off" hidden><div class="end"><span style="flex:1"></span><button id="askno" type="button">Annuler</button><button class="main" id="askok" type="button">OK</button></div></dialog>
-<div id="prefpark" hidden><fieldset id="prefs" class="prefs"><legend>Préférences de Sloop (pour tous vos projets)</legend><label class="gopt"><input type="checkbox" id="gpages"><span>Afficher les fenêtres guide</span></label><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><label class="gopt"><input type="checkbox" id="gfetch"><span>Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau</span></label><div class="prefrow"><label class="gopt"><input type="checkbox" id="gupd"><span>Prévenir quand une nouvelle version de Sloop existe</span></label><button id="gupdnow" type="button">Vérifier maintenant</button></div><p class="prefnote">Ces cases s'appliquent tout de suite, sans « Enregistrer ».</p></fieldset></div>
+<dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvsplit" type="button">Côte à côte</button><span style="flex:1"></span><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="pgd" class="pgd" aria-labelledby="pgt"><div class="pgdrag" id="pgdrag" title="Glissez ici pour déplacer la fenêtre"><span class="pggrip" aria-hidden="true">⠿</span><h3 id="pgt"></h3></div><div id="pgb" class="pgb"></div><div class="end"><label class="gopt"><input type="checkbox" id="pgauto"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="pgall" type="button">Voir tout le guide</button><button class="main" id="pgok" type="button">J'ai compris</button></div></dialog>
+<dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><label class="gopt"><input type="checkbox" id="gpages"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
 <dialog id="rd" aria-labelledby="rh"><h3 id="rh">Choisir un dépôt</h3><input id="rq" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="rl"></div>
 <div class="rf"><button id="radd">+ Ajouter un dépôt</button><button id="rno">Fermer</button></div></dialog>
 <dialog id="ad"><h3>Ajouter un dépôt</h3>
@@ -4674,21 +3956,18 @@ let U=new Set(),O={},F={},CP={},ROOT="",SEP="/",COLS={},COLSREPO="";
 const TAGS={nouveau:"Nouveau",modifie:"Modifié",supprime:"Supprimé",renomme:"Renommé",conflit:"Conflit"};
 const base=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-const BLAB={undoaction:"Annulation de la dernière action…",redoaction:"Nouvelle exécution de l'action…",push:"Envoi sur GitHub…",commit:"Enregistrement…",commitparts:"Enregistrement…",pull:"Récupération de la dernière version…",fetch:"Actualisation…",check:"Vérification du serveur…",clone:"Copie du dépôt depuis GitHub…",sync:"Synchronisation avec GitHub…",pushcheck:"Vérification avant l'envoi…",tagpush:"Envoi des étiquettes…",brmerge:"Fusion des branches…",search:"Recherche…"};
+const BLAB={push:"Envoi sur GitHub…",commit:"Enregistrement…",commitparts:"Enregistrement…",pull:"Récupération de la dernière version…",fetch:"Actualisation…",check:"Vérification du serveur…",clone:"Copie du dépôt depuis GitHub…",sync:"Synchronisation avec GitHub…",pushcheck:"Vérification avant l'envoi…",tagpush:"Envoi des étiquettes…",brmerge:"Fusion des branches…",search:"Recherche…"};
 let BACT="",BT0=0,BTM=0;
 function busyTick(){const b=$("busy");if(!busy){b.hidden=true;clearInterval(BTM);BTM=0;return}const t=Math.round((Date.now()-BT0)/1000);if(Date.now()-BT0<600)return;
   b.hidden=false;$("busyt").textContent=BACT||"Travail en cours…";$("busys").textContent=t>=3?t+" s · "+"Ne fermez pas Sloop.":""}
-const NETA=new Set(["push","pull","sync","fetchall","ghclone","clone","resend","brget","tagpush","tagsremote","subadd","subupdate","linktest"]);let NETN=0,STOPPED=false,UNDOP=null,REDOP=false;
-async function api(a,d={}){if(busy&&BLAB[a])BACT=a==="commit"&&d.push?"Enregistrement et envoi sur GitHub…":BLAB[a];const net=busy&&(NETA.has(a)||(a==="commit"&&d.push)||(a==="fetch"&&!d.quiet));if(net){NETN++;$("bstop").hidden=false}
-  let r;try{try{r=await fetch("/api/"+a,{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},body:JSON.stringify(d)})}
-  catch{throw Error("L'application est arrêtée. Relancez Sloop ; vous pouvez fermer cette page.")}}finally{if(net&&!--NETN)$("bstop").hidden=true}
-  const j=await r.json();if(j.error)throw Error(j.error);if(j.undo){UNDOP={l:j.undo,t:Date.now()};REDOP=false}return j}
-function say(t,k="ok"){$("msg").hidden=!t;$("msg").className=k;$("msg").firstChild.textContent=t||"";const u=$("msgundo"),v=$("msgredo");
-  if(t&&k!=="err"&&UNDOP&&Date.now()-UNDOP.t<15000){u.hidden=false;u.title=u.dataset.tb="Annuler "+UNDOP.l+" (Ctrl + Z)";u.dataset.fix="1";UNDOP=null}else u.hidden=true;
-  v.hidden=!(t&&REDOP);if(REDOP){v.title=v.dataset.tb="Refaire "+REDOP+" (Maj + Ctrl + Z)";v.dataset.fix="1";REDOP=false}}
+async function api(a,d={}){if(busy&&BLAB[a])BACT=a==="commit"&&d.push?"Enregistrement et envoi sur GitHub…":BLAB[a];
+  let r;try{r=await fetch("/api/"+a,{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},body:JSON.stringify(d)})}
+  catch{throw Error("L'application est arrêtée. Relancez Sloop ; vous pouvez fermer cette page.")}
+  const j=await r.json();if(j.error)throw Error(j.error);return j}
+function say(t,k="ok"){$("msg").hidden=!t;$("msg").className=k;$("msg").firstChild.textContent=t||""}
 $("msg").lastChild.onclick=()=>say("");
 function lock(v){busy+=v?1:-1;if(v&&busy===1){BT0=Date.now();BACT="";if(!BTM)BTM=setInterval(busyTick,250)}if(!busy)busyTick();document.body.style.cursor=busy?"progress":"";buttons()}
-async function run(f){if(busy)return;lock(true);try{await f()}catch(e){say(e.message,STOPPED?"info":"err")}finally{STOPPED=false;lock(false)}}
+async function run(f){if(busy)return;lock(true);try{await f()}catch(e){say(e.message,"err")}finally{lock(false)}}
 async function act(a,d={},ok=""){const r=await api(a,{repo,...d});if(r.state)render(r.state);
   if(r.warning)say(r.warning,"info");else say(ok);return r}
 const drafts=new Map();try{for(const[k,v]of JSON.parse(sessionStorage.drafts||"[]"))drafts.set(k,v);sessionStorage.removeItem("drafts")}catch{}
@@ -4711,21 +3990,15 @@ function guideDraw(){const b=$("starter");if(!b)return;const has=k=>GD.done.incl
     if(!has(k)&&next){const go=el("button","main",lab);go.type="button";go.onclick=()=>run(async()=>fn());li.append(go);next=false;li.classList.add("cur")}ol.append(li)}
   b.replaceChildren(head,ol)}
 function pgOn(){return GD.pages!==false}
-function pgSec(){const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd"&&x.id!=="pgd").pop();if(d||!$("home").hidden||S)return gsection();return GS("gs-depots")}
+function pgSec(){const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd"&&x.id!=="pgd").pop();if(d||!$("home").hidden||S)return gsection();return 4}
 function pgOpen(sec,auto){const box=document.createElement("div");box.innerHTML=(GUIDE["__LANG__"]||GUIDE.fr).body;const t=box.querySelector("#gs"+sec);if(!t)return;
   const h=t.querySelector("h4");$("pgt").textContent="Guide : "+(h?h.textContent:"");if(h)h.remove();$("pgb").replaceChildren(...t.childNodes);$("pgb").scrollTop=0;$("pgauto").checked=pgOn();$("pgd").dataset.sec=sec;
   if(!$("pgd").open)$("pgd").showModal();if(!GD.seen.includes("s"+sec)){GD.seen.push("s"+sec);api("guide",{seen:"s"+sec}).catch(()=>{})}}
 function pgAuto(){if(!pgOn()||busy||$("helpd").open||$("pgd").open)return;const sec=pgSec();if(!sec||sec===1||GD.seen.includes("s"+sec))return;pgOpen(sec,true)}
-function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.","ok")}
+function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.","ok")}
 function pgDraw(){const on=pgOn();document.body.classList.toggle("nopg",!on);if($("gpages"))$("gpages").checked=on;if($("ptoggle"))$("ptoggle").setAttribute("aria-pressed",on)}
-function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.","ok")}
-/* Ouverture depuis Visual Studio Code : ?vscode=1&ouvrir=<dossier> */
-let OUVRIR=(()=>{try{return new URLSearchParams(location.search).get("ouvrir")||""}catch(e){return ""}})();
-if(document.documentElement.classList.contains("vscode"))document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||!/^https?:/i.test(a.href)||a.href.startsWith(location.origin))return;e.preventDefault();api("web",{url:a.href}).catch(x=>say(x.message,"err"))},true);
-async function ouvrirDemande(p){let r=await api("add",{path:p});
-  if(r.needInit){if(!await ask("Ce dossier n'est pas encore suivi par Git :\n"+r.folder+"\n\nCommencer à le suivre ?"))return false;r=await api("add",{path:p,init:true})}
-  await open(r.repo,false);history.replaceState({r:r.repo},"");if(r.new)settings(true);return true}
-async function start(skip=[]){if(OUVRIR&&!skip.length){const p=OUVRIR;OUVRIR="";try{if(await ouvrirDemande(p))return}catch(e){say(e.message,"err")}}const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force,pages:r.guide.pages!==false,seen:r.guide.seen||[]};pgDraw();const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
+function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.","ok")}
+async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force,pages:r.guide.pages!==false,seen:r.guide.seen||[]};pgDraw();const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
   for(const p of l){try{await open(p,false,true);history.replaceState({r:p},"");return}catch{}}
   repo=null;render(null);$("home").hidden=false;document.title="Sloop";history.replaceState({},"");await loadHome()}
 let homeN=0;
@@ -4766,10 +4039,10 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   if(push&&tab!==3)$("t3").onclick();
   try{await act("open")}catch(e){if(quiet)throw e;let ok=false;if(prev&&prev!==p)try{await open(prev,false,true);history.replaceState({r:prev},"");ok=true}catch{}if(!ok)await start([p]);throw e}
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
-async function forget(p,t){if(!await ask("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
+async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
 let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}for(const i of["save","lost","pick"])$(i).hidden=!s||tab!==3}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DOLD=new Set(DESC.keys());setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
-  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"");const k=m?(m[1]+"/"+m[2]).toLowerCase():"";$("prbtn").hidden=!m;if(s.repo!==COR){COR=s.repo;COA=[];coDraw()}if(k!==PRK){PRK=k;PRD=null;prCount();if(k)setTimeout(()=>prPoll(true),2500)}}
+  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
   o.push(new Option("+ Nouvelle branche…","new"),new Option("Gérer les branches…","manage"));$("branch").replaceChildren(...o);$("branch").value=s.branch?"b:"+s.branch:"";
   $("push").textContent="Envoyer"+(s.ahead?" ("+s.ahead+")":"");$("pull").textContent="Récupérer"+(s.behind?" ("+s.behind+")":"");
@@ -4804,13 +4077,10 @@ function lnOff(p){const x=LS.get(p);return x&&x.off.size?x:null}
 function lnPick(p){const x=LS.get(p),o=[];x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if((l[0]==="+"||l[0]==="-")&&!x.off.has(k+":"+i))o.push([k,i])}));return o}
 function lnCount(p,all){const x=LS.get(p);let a=0,d=0;x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if((all||!x.off.has(k+":"+i))&&(l[0]==="+"||l[0]==="-"))l[0]==="+"?a++:d++}));return{a,d}}
 let SPLIT=(()=>{try{return localStorage.getItem("sloop-split")==="1"}catch(e){return false}})();
-let VW=(()=>{try{const v=JSON.parse(localStorage.getItem("sloop-view")||"{}");return{ws:!!v.ws,ctx:[3,10,30,-1].includes(v.ctx)?v.ctx:3}}catch(e){return{ws:false,ctx:3}}})();
-const vwPlain=()=>!VW.ws&&VW.ctx===3,vwNext=()=>VW.ctx===3?10:VW.ctx===10?30:-1;
-function setView(o){Object.assign(VW,o);try{localStorage.setItem("sloop-view",JSON.stringify(VW))}catch(e){}diff();if($("tvd").open&&TVQ)run(tvRun)}
 function setSplit(v){SPLIT=v;try{localStorage.setItem("sloop-split",v?"1":"")}catch(e){}diff();if($("tvd").open&&TVA)tview(...TVA)}
 function openFile(p,mode){run(async()=>{await api("openfile",{repo,path:p,mode});say(mode==="reveal"?"« "+p+" » est affiché dans l'explorateur de fichiers.":"« "+p+" » est ouvert dans son programme habituel.")})}
-async function discardFile(f){const msg=f.state==="nouveau"?"Retirer le nouveau fichier « "+f.path+" » ?\n\nIl n'a jamais été enregistré. Une copie est gardée dans la corbeille de l'application.":"Annuler vos changements dans « "+f.path+" » ?\n\nLe fichier revient comme au dernier enregistrement. Votre version actuelle est copiée dans la corbeille de l'application.";
-  if(!await ask(msg))return;run(async()=>{const r=await api("discard",{repo,paths:[f.path]});LS.delete(f.path);render(r.state);say("Les changements de « "+f.path+" » sont annulés."+(r.trash?"\n"+"Copie de votre version : "+r.trash:""))})}
+function discardFile(f){const msg=f.state==="nouveau"?"Retirer le nouveau fichier « "+f.path+" » ?\n\nIl n'a jamais été enregistré. Une copie est gardée dans la corbeille de l'application.":"Annuler vos changements dans « "+f.path+" » ?\n\nLe fichier revient comme au dernier enregistrement. Votre version actuelle est copiée dans la corbeille de l'application.";
+  if(!confirm(msg))return;run(async()=>{const r=await api("discard",{repo,paths:[f.path]});LS.delete(f.path);render(r.state);say("Les changements de « "+f.path+" » sont annulés."+(r.trash?"\n"+"Copie de votre version : "+r.trash:""))})}
 function sbsRows(lines){const rows=[];let o=0,n=0,dl=[],al=[];const flush=()=>{const m=Math.max(dl.length,al.length);for(let i=0;i<m;i++)rows.push({l:dl[i]||null,r:al[i]||null});dl=[];al=[]};
   for(const l of lines){const h=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);if(h){flush();o=+h[1];n=+h[2];rows.push({h:l});continue}if(!o&&!n)continue;
     if(l[0]==="-"){dl.push({n:o++,t:l.slice(1),c:"d"})}else if(l[0]==="+"){al.push({n:n++,t:l.slice(1),c:"a"})}else if(l[0]===" "){flush();rows.push({l:{n:o++,t:l.slice(1),c:""},r:{n:n++,t:l.slice(1),c:""}})}else if(l.startsWith("\\"))continue}
@@ -4819,16 +4089,12 @@ function sbsTable(lines){const t=el("table","sbs"),hd=el("tr","sbsh");hd.append(
   for(const r of sbsRows(lines)){const tr=el("tr","");if(r.h){const td=el("td","sbshunk",r.h);td.colSpan=2;tr.append(td);t.append(tr);continue}
     for(const x of[r.l,r.r]){const td=el("td",x?x.c:"vide");if(x){td.append(lnum(String(x.n)),x.t||" ")}tr.append(td)}t.append(tr)}
   if(t.rows.length===1){const tr=el("tr",""),td=el("td","sbshunk","Aucune ligne de texte à comparer.");td.colSpan=2;tr.append(td);t.append(tr)}return t}
-function vwNote(f){return f&&f.state==="modifie"&&!vwPlain()?[el("p","sbsnote","Pour choisir les lignes à enregistrer, cliquez sur « Affichage normal ».")]:[]}
 let DHP="";function dhead(p){const f=(S&&S.files||[]).find(x=>x.path===p),h=el("div","dhead");h.setAttribute("role","status");
   h.append(el("span","dhok","✓"),el("span","","Fichier chargé :"),el("b","",p),f?el("span","tag "+f.state,TAGS[f.state]):"");
   const tools=el("span","dhtools"),mk=(t,tip,fn,cls)=>{const b=el("button","dhb"+(cls?" "+cls:""),t);b.type="button";b.title=tip;b.onclick=fn;return b};
   if(!f||f.state!=="supprime")tools.append(mk("Ouvrir","Ouvrir ce fichier dans son programme habituel (Bloc-notes, VS Code…).",()=>openFile(p,"edit")));
   if(!f||f.state!=="supprime")tools.append(mk("Afficher dans l'Explorateur","Montrer ce fichier dans l'explorateur de fichiers de l'ordinateur.",()=>openFile(p,"reveal")));
-  if(!isImg(p))tools.append(mk(SPLIT?"Une colonne":"Côte à côte",SPLIT?"Revenir à une seule colonne, avec les cases pour choisir les lignes.":"Voir l'ancienne version à gauche et la nouvelle à droite.",()=>setSplit(!SPLIT)));
-  if(f&&(f.state==="modifie"||f.state==="renomme")&&!isImg(p)){const w=mk("Ignorer les espaces","Cacher les changements qui ne touchent que les espaces et les retraits, pour voir seulement ceux qui comptent.",()=>setView({ws:!VW.ws}));w.setAttribute("aria-pressed",VW.ws);tools.append(w);
-    if(VW.ctx!==-1)tools.append(mk(VW.ctx===30?"Tout le fichier":"Plus de lignes autour",VW.ctx===30?"Montrer tout le fichier, avec les changements en couleur.":"Montrer plus de lignes avant et après chaque changement.",()=>setView({ctx:vwNext()})));
-    if(!vwPlain())tools.append(mk("Affichage normal","Revenir à l'affichage habituel : 3 lignes autour de chaque changement, espaces compris, avec les cases pour choisir les lignes.",()=>setView({ws:false,ctx:3})))}
+  tools.append(mk(SPLIT?"Une colonne":"Côte à côte",SPLIT?"Revenir à une seule colonne, avec les cases pour choisir les lignes.":"Voir l'ancienne version à gauche et la nouvelle à droite.",()=>setSplit(!SPLIT)));
   if(f&&f.state!=="conflit")tools.append(mk("Annuler mes changements","Remettre ce fichier comme au dernier enregistrement. Votre version est copiée dans la corbeille de l'application.",()=>discardFile(f),"del"));
   h.append(tools);if(DHP!==p){DHP=p;h.classList.add("flash")}return h}
 function lnDraw(box,p){box.classList.toggle("split",SPLIT);if(SPLIT){const x=LS.get(p),L=[];for(const h of x.hunks)L.push(h.head,...h.rstrip);box.classList.remove("lines","nums");box.replaceChildren(dhead(p),el("p","sbsnote","Pour choisir les lignes à enregistrer, cliquez sur « Une colonne »."),sbsTable(L));return}
@@ -4841,29 +4107,27 @@ function lnDraw(box,p){box.classList.toggle("split",SPLIT);if(SPLIT){const x=LS.
 function lnSync(p){const n=lnCount(p);if(n.a+n.d)sel.add(p);else{sel.delete(p);LS.get(p).off.clear()}files();if(cur===p)lnDraw($("diff"),p);updSug()}
 async function diff(){const box=$("diff"),p=cur,r=repo;if(!p){DHP="";box.classList.remove("lines","nums","split");box.replaceChildren(el("span","h","Vos changements s'afficheront ici."));return}
   const f=(S.files||[]).find(x=>x.path===p);if(DHP!==p){box.classList.remove("lines","nums");box.replaceChildren(el("span","h","Chargement de « "+p+" »…"))}
-  if(f&&isImg(p)&&f.state!=="conflit"&&S.log&&S.log.length){const [A,B]=await Promise.all([f.state==="nouveau"?{missing:true}:api("image",{repo:r,path:f.old||p,ref:"HEAD"}).catch(e=>({err:e.message})),f.state==="supprime"?{missing:true}:api("image",{repo:r,path:p,ref:""}).catch(e=>({err:e.message}))]);
-    if(p!==cur||r!==repo)return;box.classList.remove("lines","nums","split");box.replaceChildren(dhead(p),imgView(A,B,"Avant (dernier enregistrement)","Maintenant"));return}
-  if(f&&f.state==="modifie"&&S.log&&S.log.length&&!S.merging&&vwPlain()){let h=null;try{h=(await api("hunks",{repo:r,path:p})).hunks}catch(e){}
+  if(f&&f.state==="modifie"&&S.log&&S.log.length&&!S.merging){let h=null;try{h=(await api("hunks",{repo:r,path:p})).hunks}catch(e){}
     if(p!==cur||r!==repo)return;
     if(h&&h.join("").split("\n").length<4000){const sig=h.join(""),old=LS.get(p);if(!old||old.sig!==sig)LS.set(p,{sig,off:new Set(),hunks:h.map(t=>{const a=t.replace(/\n$/,"").split("\n");return{head:a[0],rstrip:a.slice(1)}})});lnDraw(box,p);files();return}}
-  let t;try{t=(await api("diff",{repo:r,path:p,ws:VW.ws,ctx:VW.ctx})).diff}catch(e){t=e.message}
+  let t;try{t=(await api("diff",{repo:r,path:p})).diff}catch(e){t=e.message}
   if(p!==cur||r!==repo)return;let head=t.startsWith("diff ");const TL=t.split("\n").slice(0,4000),N=lnums(TL),nn=TL.some(l=>l.startsWith("@@"));
-  box.classList.toggle("split",SPLIT&&nn);if(SPLIT&&nn){box.classList.remove("lines","nums");box.replaceChildren(dhead(p),...vwNote(f),sbsTable(TL));return}
+  box.classList.toggle("split",SPLIT&&nn);if(SPLIT&&nn){box.classList.remove("lines","nums");box.replaceChildren(dhead(p),sbsTable(TL));return}
   box.classList.remove("lines");box.classList.toggle("nums",nn);box.replaceChildren(...TL.map((l,i)=>{if(l.startsWith("diff "))head=true;const hunk=l.startsWith("@@");if(hunk)head=false;
-    const sp=el("span",head||hunk?"h":l[0]==="+"?"a":l[0]==="-"?"d":"","");if(nn&&!head&&!hunk)sp.append(lnum(N[i]));sp.append(l);return sp}));box.prepend(dhead(p),...vwNote(f));
+    const sp=el("span",head||hunk?"h":l[0]==="+"?"a":l[0]==="-"?"d":"","");if(nn&&!head&&!hunk)sp.append(lnum(N[i]));sp.append(l);return sp}));box.prepend(dhead(p));
   if((S.files||[]).some(f=>f.path===p&&f.state==="conflit")){const bar=el("div","cfbar"),b=el("button","main","Régler ce conflit…");b.type="button";b.onclick=()=>run(()=>conflictOpen(p));bar.append(el("span","","Ce fichier est en conflit."),b);box.prepend(bar)}}
 $("all").onclick=()=>{const on=sel.size<S.files.length||[...LS.keys()].some(p=>sel.has(p)&&lnOff(p));sel=new Set(S.files.filter(f=>on||f.state==="conflit").map(f=>f.path));for(const x of LS.values())x.off.clear();files();if(cur&&LS.has(cur)&&$("diff").classList.contains("lines"))lnDraw($("diff"),cur)};
 const save=push=>run(async()=>{const gone=S.files.filter(f=>sel.has(f.path)&&f.state==="supprime").map(f=>f.path);
-  if(gone.length&&!await ask((gone.length>1?"Ces "+gone.length+" fichiers seront SUPPRIMÉS":"Ce fichier sera SUPPRIMÉ")+" du dépôt"+(push?" et de GitHub (ou de votre serveur)":"")+" :\n"+gone.slice(0,15).join("\n")+(gone.length>15?"\n… et "+(gone.length-15)+" autres":"")+"\n\nContinuer ? Pour les garder, annulez puis décochez-les."))return;
+  if(gone.length&&!confirm((gone.length>1?"Ces "+gone.length+" fichiers seront SUPPRIMÉS":"Ce fichier sera SUPPRIMÉ")+" du dépôt"+(push?" et de GitHub (ou de votre serveur)":"")+" :\n"+gone.slice(0,15).join("\n")+(gone.length>15?"\n… et "+(gone.length-15)+" autres":"")+"\n\nContinuer ? Pour les garder, annulez puis décochez-les."))return;
   const m=$("message").value;if(!m.trim()){$("message").focus();throw Error("Écrivez un message qui décrit vos changements.")}
   const lines={};for(const p of sel)if(lnOff(p))lines[p]=lnPick(p);
-  const r=await act("commit",{paths:[...sel],message:m,push,lines,coauthors:COA},push?"C'est enregistré et envoyé.":"C'est enregistré sur votre ordinateur.");if(r.state){$("message").value="";LS.clear();COA=[];coDraw();diff()}});
+  const r=await act("commit",{paths:[...sel],message:m,push,lines},push?"C'est enregistré et envoyé.":"C'est enregistré sur votre ordinateur.");if(r.state){$("message").value="";LS.clear();diff()}});
 $("cpush").onclick=()=>save(true);$("conly").onclick=()=>save(false);
 $("message").onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=$("cpush").disabled?$("conly"):$("cpush");b.click()}};
 $("push").onclick=()=>run(async()=>{const r=await api("outgoing",{repo});const c=r.commits||[];
   if(!c.length)return say("Rien à envoyer : tout est déjà sur GitHub.");PC=c;PN=c.length;PSURE.checked=false;$("pushwarn").hidden=true;pushDraw();$("pushd").showModal()});$("pull").onclick=()=>run(()=>act("pull",{},"Vous avez la dernière version."));
 $("refresh").onclick=()=>run(()=>act("fetch"));
-$("abort").onclick=async()=>{if(await ask("Annuler la fusion ? Les corrections de conflit déjà faites seront perdues."))run(()=>act("abort",{},"Fusion annulée."))};
+$("abort").onclick=()=>{if(confirm("Annuler la fusion ? Les corrections de conflit déjà faites seront perdues."))run(()=>act("abort",{},"Fusion annulée."))};
 for(const n of[1,2,3,4])$("t"+n).onclick=()=>{tab=n;for(const k of[1,2,3,4])$("t"+k).setAttribute("aria-pressed",k===n);render(S);if(n===4&&S)run(()=>loadTools(true))};
 $("hidden").lastChild.onclick=()=>run(async()=>{S.hidden.forEach(p=>known.add(p));const keep=known;await api("unhide",{repo});known=keep;await act("state",{},"Les fichiers sont de retour dans la liste, non cochés.")});
 const SVG=(c,p)=>`<svg class="${c}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${p}</svg>`,
@@ -4981,23 +4245,16 @@ $("branch").onchange=()=>{const v=$("branch").value;$("branch").value=S.branch?"
   if(v==="manage")brOpen();
   else if(v==="new")dialog("Nouvelle branche","Créer",[["branch","Nom de la branche","","ex. : page-contact"]],async d=>act("branch",d,"Branche créée."));
   else if(v)run(()=>act("switch",{branch:v.slice(2)},"Vous êtes sur « "+v.slice(2)+" »."))};
-/* Questions « OK / Annuler » dessinées par Sloop : les fenêtres du navigateur (confirm, prompt) sont bloquées
-   dans certains endroits, par exemple dans Visual Studio Code. */
-function ask(m,text){return new Promise(res=>{const d=$("askd"),i=$("aski"),t=text!==undefined;$("askm").textContent=m;i.hidden=!t;if(t)i.value=text;
-  const end=v=>{d.oncancel=null;if(d.open)d.close();res(v)};$("askok").onclick=()=>end(t?i.value:true);$("askno").onclick=()=>end(t?null:false);
-  d.oncancel=e=>{e.preventDefault();end(t?null:false)};i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();end(i.value)}};d.showModal();setTimeout(()=>(t?i:$("askok")).focus(),0)})}
-function askText(m,v){return ask(m,v==null?"":String(v))}
-function prefPark(){const p=$("prefs");if(p&&p.parentElement!==$("prefpark"))$("prefpark").append(p)}
-function dialog(title,ok,fields,cb,extra,intro,no="Annuler"){prefPark();const f=$("form");$("cancel").textContent=no;f.querySelector("h3").textContent=title;$("ok").textContent=ok;
+function dialog(title,ok,fields,cb,extra,intro,no="Annuler"){const f=$("form");$("cancel").textContent=no;f.querySelector("h3").textContent=title;$("ok").textContent=ok;
   $("fields").replaceChildren(...(intro?[el("p","intro",intro)]:[]),...fields.map(([n,l,v,ph,opt])=>{const w=el("label","",l),i=el("input"),row=el("div","row");i.name=n;i.value=v||"";i.placeholder=ph||"";i.required=!opt;i.autocomplete="off";row.append(i);
     if(n==="path"||n==="backupdir")for(const[m,t]of n==="path"&&l.includes("fichier")?[["folder","Dossier…"],["file","Fichier…"]]:[["folder","Parcourir"]]){const b=el("button","",t);b.type="button";
-      b.onclick=()=>run(async()=>{try{const p=(await api("browse",{mode:m,start:i.value,"for":n==="backupdir"?"export":"",repo})).paths[0];if(p)i.value=p}catch(e){if(n==="backupdir"){const t2=await askText("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",i.value);if(t2)i.value=t2.trim();return}$("dlg").close();throw e}});row.append(b)}
+      b.onclick=()=>run(async()=>{try{const p=(await api("browse",{mode:m,start:i.value,"for":n==="backupdir"?"export":"",repo})).paths[0];if(p)i.value=p}catch(e){if(n==="backupdir"){const t2=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",i.value);if(t2)i.value=t2.trim();return}$("dlg").close();throw e}});row.append(b)}
     w.append(row);return w}),...(extra?[extra]:[]));
   f.onsubmit=e=>{e.preventDefault();if(busy)return;const d=Object.fromEntries(new FormData(f));$("dlg").close();run(()=>cb(d))};$("dlg").showModal()}
-$("cancel").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",prefPark);
+$("cancel").onclick=()=>$("dlg").close();
 async function take(paths){const o={repo,paths};let r=await api("import",o);
-  if(r.many){if(!await ask("Ce choix contient "+r.many+" fichiers à copier dans le projet. Continuer ?"))return;o.many=true;r=await api("import",o)}
-  if(r.exists){const x=r.exists;if(!await ask("Ces fichiers existent déjà dans le projet :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer ?"))return;o.overwrite=true;r=await api("import",o)}
+  if(r.many){if(!confirm("Ce choix contient "+r.many+" fichiers à copier dans le projet. Continuer ?"))return;o.many=true;r=await api("import",o)}
+  if(r.exists){const x=r.exists;if(!confirm("Ces fichiers existent déjà dans le projet :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer ?"))return;o.overwrite=true;r=await api("import",o)}
   if(tab!==1)$("t1").onclick();render(r.state);sel=new Set([...r.select,...S.files.filter(f=>f.state==="conflit").map(f=>f.path)]);
   if(r.select.length)cur=r.select[0];files();diff();
   const n=r.select.length;const m=n?(n>1?n+" fichiers cochés":"1 fichier coché")+(r.copied?", "+r.copied+" copié"+(r.copied>1?"s":"")+" dans le projet.":"."):"";say([m,r.warning].filter(Boolean).join("\n"),r.warning?"info":"ok")}
@@ -5030,7 +4287,7 @@ $("check").onclick=()=>run(async()=>{say("Vérification du serveur…","info");c
 const fix=(a,d,ok)=>{$("cd").close();say("Envoi en cours…","info");run(async()=>{let r;try{r=await api(a,{repo,...d})}catch(e){try{render((await api("state",{repo})).state)}catch{}throw e}
   render(r.state);const m=r.left?"Certains fichiers ne sont pas encore sur le serveur.":ok;say(m,r.left?"info":"ok");if(r.left)showCheck(r)})};
 $("cok").onclick=()=>fix("resend",{paths:[...csel]},"C'est envoyé et vérifié : les fichiers choisis sont sur le serveur.");
-$("cu").lastChild.onclick=async()=>{if(await ask("Réunir vos fichiers avec la branche « "+C.default+" » et les y envoyer ?"))fix("unify",{},"Vos fichiers sont maintenant sur la branche « "+C.default+" ».")};
+$("cu").lastChild.onclick=()=>{if(confirm("Réunir vos fichiers avec la branche « "+C.default+" » et les y envoyer ?"))fix("unify",{},"Vos fichiers sont maintenant sur la branche « "+C.default+" ».")};
 let L=[],lsel=new Set();
 function lost(){$("lp").textContent=L.length?"Ces fichiers ne sont plus dans le projet, mais Git en garde une copie. Cochez ceux que vous voulez retrouver.":"Aucun fichier disparu dans l'historique de cette branche. Vérifiez aussi les autres branches.";$("ll").hidden=!L.length;
   $("ll").replaceChildren(...L.slice(0,1000).map(f=>{const r=el("label","file"),c=el("input"),n=el("span","fname",f.path);c.type="checkbox";c.checked=lsel.has(f.path);c.onchange=()=>{c.checked?lsel.add(f.path):lsel.delete(f.path);lcount()};
@@ -5051,15 +4308,15 @@ $("ghlink").onclick=()=>{klogin=null;kmsg("");$("ku").value=S.remote?plain(S.rem
   api("ghstatus").then(r=>{if(klogin===null){klogin=r.login||"";kdraw();if(klogin)klist()}}).catch(()=>{if(klogin===null){klogin="";kdraw()}})};
 const kin=async()=>{kmsg("Connexion… Une fenêtre GitHub peut s'ouvrir.");klogin=(await api("ghconnect")).login;kmsg("Connecté à GitHub : "+klogin,"ok");klist()};
 $("kin").onclick=()=>krun("",kin);
-$("kch").onclick=async()=>{if(await ask("Se déconnecter de GitHub sur cet ordinateur ?\n\nTous les programmes qui utilisent Git devront se reconnecter. Vos fichiers et vos dépôts ne changent pas."))krun("",async()=>{await api("ghlogout");klogin="";kdraw();await kin()})};
-$("kout").onclick=async()=>{if(await ask("Se déconnecter de GitHub sur cet ordinateur ?\n\nTous les programmes qui utilisent Git devront se reconnecter. Vos fichiers et vos dépôts ne changent pas."))krun("",async()=>{await api("ghlogout");klogin="";$("kl").replaceChildren();kmsg("Vous êtes déconnecté de GitHub.","ok")})};
+$("kch").onclick=()=>{if(confirm("Se déconnecter de GitHub sur cet ordinateur ?\n\nTous les programmes qui utilisent Git devront se reconnecter. Vos fichiers et vos dépôts ne changent pas."))krun("",async()=>{await api("ghlogout");klogin="";kdraw();await kin()})};
+$("kout").onclick=()=>{if(confirm("Se déconnecter de GitHub sur cet ordinateur ?\n\nTous les programmes qui utilisent Git devront se reconnecter. Vos fichiers et vos dépôts ne changent pas."))krun("",async()=>{await api("ghlogout");klogin="";$("kl").replaceChildren();kmsg("Vous êtes déconnecté de GitHub.","ok")})};
 const kright=r=>r.push===true?["Le lien fonctionne : vous pouvez récupérer et envoyer.","ok"]:r.push===false?["Le lien fonctionne, mais votre compte peut seulement lire ce dépôt, pas y envoyer de fichiers.",""]:["Le lien fonctionne en lecture. Connectez-vous pour vérifier le droit d'envoyer.",""];
 $("ktest").onclick=()=>krun("Test du lien…",async()=>{kmsg(...kright(await api("linktest",{repo,url:$("ku").value})))});
 $("ksave").onclick=()=>krun("Test du lien…",async()=>{const t=await api("linktest",{repo,url:$("ku").value}),same=S.remote&&plain(t.url)===plain(S.remote);
-  if(S.remote&&!same&&!await ask("Remplacer le lien actuel ?\n\nAncien : "+plain(S.remote)+"\nNouveau : "+plain(t.url)+"\n\nVos prochains envois iront vers le nouveau dépôt.")){kmsg("");return}
+  if(S.remote&&!same&&!confirm("Remplacer le lien actuel ?\n\nAncien : "+plain(S.remote)+"\nNouveau : "+plain(t.url)+"\n\nVos prochains envois iront vers le nouveau dépôt.")){kmsg("");return}
   if(!same){kmsg("Enregistrement du lien…");render((await api("link",{repo,url:t.url})).state)}$("ku").value=plain(S.remote);if(t.push===false)kmsg(...kright(t));else kmsg("Le lien est enregistré et fonctionne.","ok")});
 $("ku").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("ksave").click()}};
-$("kun").onclick=async()=>{if(await ask("Délier ce projet de GitHub ?\n\nVos fichiers restent sur votre ordinateur et sur GitHub, mais vous ne pourrez plus envoyer ni récupérer tant qu'il n'est pas relié de nouveau."))krun("",async()=>{render((await api("unlink",{repo})).state);$("ku").value="";kmsg("Ce projet n'est plus relié à GitHub.","ok")})};
+$("kun").onclick=()=>{if(confirm("Délier ce projet de GitHub ?\n\nVos fichiers restent sur votre ordinateur et sur GitHub, mais vous ne pourrez plus envoyer ni récupérer tant qu'il n'est pas relié de nouveau."))krun("",async()=>{render((await api("unlink",{repo})).state);$("ku").value="";kmsg("Ce projet n'est plus relié à GitHub.","ok")})};
 $("knew").onclick=()=>{$("kd").close();ghDialog(false)};$("kno").onclick=()=>$("kd").close();
 let G=null,gsel=new Set(),gst=new Map(),grun=false,gstop=false;
 const gmsg=(t,bad)=>{$("gm").textContent=t||"";$("gm").className=bad?"bad":""};
@@ -5086,7 +4343,7 @@ $("gd").oncancel=e=>{if(grun)e.preventDefault()};$("gd").onclose=()=>{api("asked
 const short=l=>l.slice(0,12).map(p=>"  • "+p).join("\n")+(l.length>12?"\n  … et "+(l.length-12)+" autres":"");
 async function syncRepo(){const p=repo,t=S.title,note=(m,c="")=>{$("gs").hidden=false;$("gs").className=c;$("gs").textContent="« "+t+" » : "+m};note("synchronisation en cours…","warn");
   try{let r=await api("sync",{repo:p}),n=0;
-    while(r.confirm&&n++<3){const c=r.confirm;if(!await ask("Synchroniser « "+t+" » va supprimer des fichiers.\n"+(c.local.length?"\nDe cet ordinateur, car ils ont été supprimés sur GitHub :\n"+short(c.local)+"\n":"")+(c.remote.length?"\nDe GitHub, car vous les avez supprimés ici :\n"+short(c.remote)+"\n":"")+"\nContinuer ?")){
+    while(r.confirm&&n++<3){const c=r.confirm;if(!confirm("Synchroniser « "+t+" » va supprimer des fichiers.\n"+(c.local.length?"\nDe cet ordinateur, car ils ont été supprimés sur GitHub :\n"+short(c.local)+"\n":"")+(c.remote.length?"\nDe GitHub, car vous les avez supprimés ici :\n"+short(c.remote)+"\n":"")+"\nContinuer ?")){
         note("rien n'a été modifié. "+(c.local.length?"Pour remettre ces fichiers sur GitHub, utilisez « Vérifier le serveur ». ":"")+(c.remote.length?"Pour retrouver ici les fichiers supprimés, utilisez « Récupérer des fichiers disparus ».":""),"warn");return}
       r=await api("sync",{repo:p,ok:c})}
     if(r.confirm)throw Error("Le contenu en ligne change en ce moment. Réessayez dans un instant.");
@@ -5102,7 +4359,7 @@ const OPEN={create:()=>run(async()=>{const p=(await api("place")).path;dialog("C
   const r=await api("create",{name:d.name,path:d.path});await open(r.repo);if(!d.gh){settings(true);return}
   let g;try{g=await github(d.name,d.private)}catch(e){throw Error("Le dépôt est créé sur votre ordinateur, mais pas sur GitHub.\n"+e.message+"\nPour réessayer : « Réglages », puis « Créer ce dépôt sur GitHub ».")}done(g)},visibility(true))}),
  add:()=>dialog("Ajouter un dépôt depuis mon ordinateur","Ajouter",[["path","Chemin du dossier ou du fichier","",""]],async d=>{d.path=d.path.trim().replace(/^"|"$/g,"");let r=await api("add",d);
-  if(r.needInit){if(!await ask("Ce dossier n'est pas encore suivi par Git :\n"+r.folder+"\n\nCommencer à le suivre ?"))return;r=await api("add",{...d,init:true})}await open(r.repo);if(r.file)await take([r.file]);if(r.new)settings(true)}),
+  if(r.needInit){if(!confirm("Ce dossier n'est pas encore suivi par Git :\n"+r.folder+"\n\nCommencer à le suivre ?"))return;r=await api("add",{...d,init:true})}await open(r.repo);if(r.file)await take([r.file]);if(r.new)settings(true)}),
  clone:()=>dialog("Copier depuis une adresse","Copier",[["url","Adresse du dépôt","","https://github.com/nom/projet.git"],["path","Placer dans","","Dossier de destination"]],async d=>{say("Copie en cours…","info");await open((await api("clone",d)).repo);settings(true)})};
 document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{$("ad").close();OPEN[b.dataset.open]()});
 const slug=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w.-]+/g,"-").replace(/^-+|-+$/g,"");
@@ -5111,124 +4368,20 @@ function visibility(check){const d=el("div"),f=el("fieldset","vis"),h=el("p","sl
   if(check){const l=el("label","chk"),i=el("input");i.type="checkbox";i.name="gh";i.value="1";i.checked=true;i.onchange=()=>{f.hidden=h.hidden=!i.checked};l.append(i,"Créer aussi ce dépôt sur GitHub");d.append(l)}
   d.append(h,f);setTimeout(()=>{const n=$("form").elements.name;if(!n)return;const u=()=>{h.textContent="Nom sur GitHub : "+(slug(n.value)||"…")};n.oninput=u;u();n.focus()});return d}
 async function github(name,priv){const o={repo,name,private:!!priv};say("Création sur GitHub… Une fenêtre de connexion peut s'ouvrir.","info");let r=await api("github",o);
-  if(r.exists){say("");if(!await ask("« "+r.exists+" » existe déjà sur votre compte GitHub.\n\nRelier ce projet au dépôt existant ? Pour utiliser un autre nom, annulez."))throw Error("Rien n'a été créé sur GitHub, car le nom « "+r.exists+" » est déjà pris. Choisissez un autre nom.");o.link=true;r=await api("github",o);r.linked=true}
+  if(r.exists){say("");if(!confirm("« "+r.exists+" » existe déjà sur votre compte GitHub.\n\nRelier ce projet au dépôt existant ? Pour utiliser un autre nom, annulez."))throw Error("Rien n'a été créé sur GitHub, car le nom « "+r.exists+" » est déjà pris. Choisissez un autre nom.");o.link=true;r=await api("github",o);r.linked=true}
   render(r.state);say("");return r}
 const done=r=>settings(true,r.suggest,(r.linked?"Le projet est relié à « "+r.full+" »":"« "+r.full+" » est créé sur GitHub")+(r.private?" (privé).":" (public).")+" Vérifiez votre nom et votre courriel : ils accompagnent chaque enregistrement.");
 function ghDialog(first,name){dialog("Créer sur GitHub","Créer",[["name","Nom du dépôt",name||S.title,""]],async d=>{done(await github(d.name,d.private))},visibility(false))}
-function settings(first,sug,note){let x;const prefWrap=()=>{const w=el("div","prefwrap");if(x)w.append(x);w.append($("prefs"));return w};if(!first){x=el("button","","Retirer ce projet de la liste");x.type="button";x.onclick=()=>{$("dlg").close();run(()=>forget(repo,S.title))}}
+function settings(first,sug,note){let x;if(!first){x=el("button","","Retirer ce projet de la liste");x.type="button";x.onclick=()=>{$("dlg").close();run(()=>forget(repo,S.title))}}
   if(!S.remote){const g=el("div","gh"),b=el("button","","Créer ce dépôt sur GitHub");b.type="button";b.onclick=()=>{$("dlg").close();ghDialog(first)};
     g.append(b,el("span","","L'adresse sera remplie pour vous."));if(x)g.append(x);x=g}
-  dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1],["backupdir","Répertoire de sauvegarde",S.backup||"","Dossier où « Enregistrer sur mon ordinateur » s'ouvre",1],["ghuser","Compte GitHub pour ce projet (vide : votre compte habituel)",S.ghuser||"","Nom du compte, par exemple : nordily",1]],
-    d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),prefWrap(),note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
-$("settings").onclick=()=>{settings(false);setTimeout(ghAccList,0)};$("brpurge").onclick=()=>brPurge();
-async function ghAccList(){const i=document.querySelector("#dlg [name=ghuser]");if(!i)return;let l=$("ghaccs");if(!l){l=document.createElement("datalist");l.id="ghaccs";document.body.append(l)}i.setAttribute("list","ghaccs");i.autocomplete="off";
-  try{const r=await api("ghaccounts",{});l.replaceChildren(...r.accounts.map(a=>new Option(a,a)))}catch{}}
-/* L'en-tête du fichier affiché garde la largeur visible de la zone, même quand les lignes sont longues. */
-try{new ResizeObserver(()=>$("diff").style.setProperty("--bw",$("diff").parentElement.clientWidth+"px")).observe($("diff").parentElement)}catch(e){}
-/* Annuler et refaire la dernière action */
-function undoNow(redo){if(!repo||!S)return;run(async()=>{const r=await api(redo?"redoaction":"undoaction",{repo});render(r.state);LS.clear();files();diff();loadTracked();
-  if(redo)say("C'est refait : "+r.done+".");else{if(r.redo)REDOP=r.done;say("C'est annulé : "+r.done+"."+(r.redo?" Pour le refaire : Maj + Ctrl + Z.":""),"info")}})}
-$("msgundo").onclick=()=>undoNow(false);$("msgredo").onclick=()=>undoNow(true);
-/* Raccourcis clavier */
-document.addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey||!repo||!S||busy||document.querySelector("dialog[open]"))return;
-  const typing=!!(e.target.closest&&e.target.closest("input,textarea,select,[contenteditable]")),k=(e.key||"").toLowerCase(),go=f=>{e.preventDefault();f()};
-  if(k==="z"&&!typing)return go(()=>undoNow(e.shiftKey));if(k==="y"&&!typing)return go(()=>undoNow(true));
-  if(!e.shiftKey&&["1","2","3","4"].includes(e.key))return go(()=>$(["t3","t1","t2","t4"][+e.key-1]).click());
-  if(k==="b"&&!e.shiftKey)return go(()=>$("brbtn").click());
-  if(k==="p")return go(()=>{const b=$(e.shiftKey?"pull":"push");if(!b.disabled)b.click()});
-  if(k==="g"&&!e.shiftKey)return go(()=>{$("t1").click();setTimeout(()=>$("message").focus(),80)});
-  if(k==="f"&&e.shiftKey)return go(()=>openFile(".","reveal"));
-  if(e.key==="/"||e.key===":")return go(()=>hopen(GKEYS()))});
-const GKEYS=()=>GS("gs-raccourcis");
-/* Arrêter un envoi, une récupération ou une copie */
-$("bstop").onclick=()=>{STOPPED=true;$("bstop").hidden=true;api("cancel",{}).catch(()=>{})};
-/* Regarder sur GitHub toutes les 20 minutes */
-let AF=(()=>{try{return localStorage.getItem("sloop-autofetch")!=="0"}catch(e){return true}})(),AFT=Date.now()-19*60000,AFR="";$("gfetch").checked=AF;
-$("gfetch").onchange=()=>{AF=$("gfetch").checked;try{localStorage.setItem("sloop-autofetch",AF?"1":"0")}catch(e){}};
-setInterval(async()=>{if(!AF||!repo||!S||!S.remote||busy||document.hidden||document.querySelector("dialog[open]"))return;if(AFR!==repo){AFR=repo;AFT=Date.now()-19*60000}if(Date.now()-AFT<20*60000)return;AFT=Date.now();
-  const r0=repo,b0=S.behind||0;try{const r=await api("fetch",{repo:r0,quiet:true});if(r0!==repo||busy||document.querySelector("dialog[open]")||!r.state)return;render(r.state);const n=(r.state.behind||0)-b0;
-    if(n>0)say((r.state.behind===1?"1 nouvel enregistrement est sur GitHub.":r.state.behind+" nouveaux enregistrements sont sur GitHub.")+" Cliquez sur « Récupérer » pour les recevoir.","info")}catch{}},30000);
-/* Co-auteurs */
-let COA=[],CAP=[];const coKey=x=>x.email.toLowerCase();
-function coDraw(){const l=$("coal");$("coab").textContent="Co-auteurs"+(COA.length?" ("+COA.length+")":"");l.hidden=!COA.length;
-  l.replaceChildren(el("span","coh","Avec :"),...COA.map(x=>{const c=el("span","coc",x.name),b=el("button","","✕");b.type="button";b.title="Retirer "+x.name;b.setAttribute("aria-label","Retirer "+x.name);b.onclick=e=>{e.preventDefault();COA=COA.filter(y=>coKey(y)!==coKey(x));coDraw()};c.append(b);return c}))}
-function caDraw(){const all=[...CAP];for(const x of COA)if(!all.some(y=>coKey(y)===coKey(x)))all.push(x);
-  $("cal").replaceChildren(...(all.length?all.map(x=>{const l=el("label","cap"),i=el("input");i.type="checkbox";i.checked=COA.some(y=>coKey(y)===coKey(x));i.onchange=()=>{COA=i.checked?[...COA,x]:COA.filter(y=>coKey(y)!==coKey(x));coDraw()};l.append(i,el("span","",x.name),el("small",""," "+x.email));return l}):[el("p","tnote","Personne d'autre n'a encore enregistré dans ce dépôt. Ajoutez une personne ci-dessous.")]))}
-$("coab").onclick=e=>{e.preventDefault();$("canew").value="";caDraw();$("cad").showModal();api("people",{repo}).then(r=>{CAP=r.people||[];caDraw()}).catch(()=>{})};
-$("caadd").onclick=()=>{const m=$("canew").value.match(/^\s*([^<>]+?)\s*<([^\s<>@]+@[^\s<>@]+)>\s*$/);if(!m){$("canew").focus();return say("Écrivez le nom puis le courriel entre < >, par exemple : Marie Tremblay <marie@exemple.com>","err")}
-  const x={name:m[1],email:m[2]};if(!COA.some(y=>coKey(y)===coKey(x)))COA.push(x);if(!CAP.some(y=>coKey(y)===coKey(x)))CAP.push(x);$("canew").value="";caDraw();coDraw()};
-$("canew").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("caadd").click()}};$("caclear").onclick=()=>{COA=[];caDraw();coDraw()};$("cano").onclick=()=>$("cad").close();
-/* Vues des changements : boutons de la fenêtre Comparer */
-$("tvws").onclick=()=>setView({ws:!VW.ws});$("tvctx").onclick=()=>setView({ctx:vwNext()});$("tvnorm").onclick=()=>setView({ws:false,ctx:3});
-/* Thème clair, sombre ou automatique */
-const THN={auto:"Thème : automatique (comme Windows)",light:"Thème : clair",dark:"Thème : sombre"};
-function themeDraw(){const t=document.documentElement.dataset.theme||"auto";$("theme").title=$("theme").dataset.tb=THN[t]+"\n"+"Cliquez pour changer.";$("theme").setAttribute("aria-label",THN[t]);$("theme").dataset.fix="1";$("theme").dataset.t=t}
-$("theme").onclick=()=>{const t={auto:"light",light:"dark",dark:"auto"}[document.documentElement.dataset.theme||"auto"];document.documentElement.dataset.theme=t;themeDraw();api("theme",{theme:t}).catch(()=>{});say(THN[t]+".")};themeDraw();
-/* Nouvelle version de Sloop */
-let UPV=null;function updShow(r){UPV=r;$("gupd").checked=!r.off;if(!r.newer)return;$("updt").textContent="Une nouvelle version de Sloop est disponible : "+r.latest+" (vous avez "+r.current+").";$("updbar").hidden=false}
-$("updgo").onclick=()=>{if(UPV&&UPV.url)api("web",{url:UPV.url}).catch(e=>say(e.message,"err"))};$("updlater").onclick=()=>{$("updbar").hidden=true};
-$("updskip").onclick=()=>{$("updbar").hidden=true;if(UPV)api("newverset",{skip:UPV.latest}).catch(()=>{})};
-$("gupd").onchange=()=>api("newverset",{off:!$("gupd").checked}).catch(()=>{});
-$("gupdnow").onclick=()=>run(async()=>{const r=await api("newver",{force:true});updShow(r);if(r.newer)$("helpd").close();else if(r.latest)say("Vous avez la dernière version de Sloop ("+r.current+").");else say("Impossible de savoir s'il existe une nouvelle version. Vérifiez votre connexion internet.","err")});
-setTimeout(()=>api("newver",{}).then(updShow).catch(()=>{}),1500);
-/* Demandes de fusion sur GitHub */
-let PRK="",PRD=null,PRT=0,COR="";
-const PRC={ok:["ok","✓ Vérifications réussies"],fail:["bad","✗ Vérifications échouées"],run:["run","Vérifications en cours…"],none:["","Aucune vérification"]};
-const PRR={approved:["ok","✓ Approuvée"],changes:["bad","Changements demandés"],commented:["","Commentée"],waiting:["","En attente de relecture"]};
-function prCount(){const n=PRD?PRD.length:0;$("prbtn").textContent="Demandes de fusion"+(n?" ("+n+")":"");$("prbtn").classList.toggle("alert",!!(PRD&&PRD.some(x=>x.checks==="fail"||x.review==="changes")))}
-function prDraw(){const l=$("prl");if(!PRD){l.replaceChildren(el("p","tnote","Chargement…"));return}
-  if(!PRD.length){l.replaceChildren(el("p","tnote","Aucune demande de fusion ouverte. Pour en créer une : ouvrez « Branches », puis « Demande de fusion sur GitHub » à côté de la branche."));return}
-  l.replaceChildren(...PRD.map(x=>{const r=el("div","prrow"),t=el("div","prtxt"),h=el("b","","n° "+x.number+" · "+x.title),m=el("small","",x.branch+"  →  "+x.base+" · "+x.author+" · "+x.updated),c=el("div","prchips");
-    const chip=(a,txt)=>el("span","prc "+a,txt),[ca,ct]=PRC[x.checks]||PRC.none,[ra,rt]=PRR[x.review]||PRR.waiting;
-    c.append(chip(ca,ct+(x.checks==="fail"?" ("+x.counts.fail+" sur "+(x.counts.ok+x.counts.fail+x.counts.run)+")":x.checks==="ok"?" ("+x.counts.ok+")":"")),chip(ra,rt));if(x.draft)c.append(chip("","Brouillon"));
-    const b=el("button","","Ouvrir sur GitHub");b.type="button";b.onclick=()=>api("web",{url:x.url}).catch(e=>say(e.message,"err"));t.append(h,m,c);r.append(t,b);return r}))}
-function prNotice(list){const k="sloop-pr-"+PRK;let old=null;try{old=JSON.parse(localStorage.getItem(k)||"null")}catch{}
-  const now={};for(const x of list)now[x.number]={c:x.checks,r:x.review};try{localStorage.setItem(k,JSON.stringify(now))}catch{}
-  if(!old)return;const out=[];for(const x of list){const o=old[x.number],n="n° "+x.number+" "+"« "+x.title+" »";
-    if(!o){out.push("Nouvelle demande de fusion : "+n+".");continue}
-    if(x.checks!==o.c&&x.checks==="fail")out.push("Demande de fusion "+n+" : les vérifications ont échoué.");
-    else if(x.checks!==o.c&&x.checks==="ok"&&o.c!=="none")out.push("Demande de fusion "+n+" : les vérifications ont réussi.");
-    if(x.review!==o.r&&x.review==="approved")out.push("Demande de fusion "+n+" : elle a été approuvée.");
-    else if(x.review!==o.r&&x.review==="changes")out.push("Demande de fusion "+n+" : des changements sont demandés.");
-    else if(x.review!==o.r&&x.review==="commented")out.push("Demande de fusion "+n+" : un commentaire est arrivé.")}
-  if(out.length)say(out.join("\n"),"info")}
-async function prPoll(quiet){if(!PRK||!repo)return;const k=PRK,r0=repo;try{const r=await api("pulls",{repo:r0,quiet});if(k!==PRK)return;PRD=r.pulls;PRT=Date.now();prCount();prNotice(PRD);if($("prd").open)prDraw()}catch(e){if(!quiet)throw e}}
-$("prbtn").onclick=()=>{prDraw();$("prd").showModal();run(()=>prPoll(false))};$("prre").onclick=()=>run(()=>prPoll(false));$("prno").onclick=()=>$("prd").close();
-$("prall").onclick=()=>{if(PRK)api("web",{url:"https://github.com/"+PRK+"/pulls"}).catch(e=>say(e.message,"err"))};
-setInterval(()=>{if(PRK&&repo&&!document.hidden&&!busy&&Date.now()-PRT>290000)prPoll(true)},30000);
-/* Glisser des fichiers depuis l'Explorateur */
-let DZN=0;const dzFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes("Files");
-const dzDir=()=>tab===3&&PX.data&&PX.data.path?PX.data.path:"";
-const dzName=()=>{const d=dzDir(),root=S&&S.repo||"";return d&&d!==root?d.slice(root.length).replace(/^[\\\/]+/,""):""};
-document.addEventListener("dragenter",e=>{if(!dzFiles(e))return;e.preventDefault();DZN++;if(!repo||!S||document.querySelector("dialog[open]"))return;const n=dzName();$("dropt").textContent=n?"Dans le dossier : "+n:"Dans le dossier principal du projet";$("dropz").hidden=false});
-document.addEventListener("dragover",e=>{if(!dzFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect=repo&&S&&!document.querySelector("dialog[open]")?"copy":"none"});
-document.addEventListener("dragleave",e=>{if(!dzFiles(e))return;if(--DZN<=0){DZN=0;$("dropz").hidden=true}});
-async function dzWalk(entry,pre,out){if(out.length>5000)throw Error("Trop de fichiers d'un coup (plus de 5 000). Ajoutez-les en plusieurs fois.");
-  if(entry.isFile){const f=await new Promise((ok,ko)=>entry.file(ok,ko));out.push({path:pre+entry.name,file:f});return}
-  if(entry.isDirectory){if(entry.name===".git")return;const rd=entry.createReader();for(;;){const l=await new Promise((ok,ko)=>rd.readEntries(ok,ko));if(!l.length)break;for(const x of l)await dzWalk(x,pre+entry.name+"/",out)}}}
-const dz64=f=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>{const t=String(r.result);ok(t.slice(t.indexOf(",")+1))};r.onerror=()=>ko(Error("Impossible de lire « "+f.name+" »."));r.readAsDataURL(f)});
-document.addEventListener("drop",e=>{if(!dzFiles(e))return;e.preventDefault();DZN=0;$("dropz").hidden=true;
-  if(!repo||!S)return say("Ouvrez d'abord un projet, puis glissez vos fichiers dans la fenêtre.","err");if(document.querySelector("dialog[open]"))return;
-  const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean),plain=ents.length?[]:[...e.dataTransfer.files];
-  run(async()=>{const list=[];for(const x of ents)await dzWalk(x,"",list);for(const f of plain)list.push({path:f.name,file:f});
-    if(!list.length)throw Error("Aucun fichier à ajouter (un dossier vide ne peut pas être ajouté).");
-    const tot=list.reduce((a,x)=>a+x.file.size,0);if(tot>400*1024*1024)throw Error("Ces fichiers sont trop gros pour être glissés d'un coup (plus de 400 Mo). Utilisez « Ajouter des fichiers ou des dossiers ».");
-    const dir=dzDir(),r0=repo,ck=await api("drop",{repo:r0,dir,files:list.map(x=>({path:x.path})),check:true});let over=false;
-    if(ck.exists.length){over=await ask("Ces fichiers existent déjà dans le projet :\n"+ck.exists.slice(0,15).join("\n")+(ck.exists.length>15?"\n… et "+(ck.exists.length-15)+" autres":"")+"\n\nLes remplacer ? Sloop garde une copie des anciens dans la corbeille de l'application.\n(Annuler : seuls les nouveaux fichiers sont ajoutés.)")}
-    let last=null,n=0,batch=[],size=0;const send=async()=>{if(!batch.length)return;last=await api("drop",{repo:r0,dir,files:batch,overwrite:over});n+=last.count;batch=[];size=0};
-    for(const x of list){if(!over&&ck.exists.includes((ck.dir?ck.dir+"/":"")+x.path))continue;batch.push({path:x.path,data:await dz64(x.file)});size+=x.file.size;if(size>20*1024*1024||batch.length>=200)await send()}await send();
-    if(!last){say("Rien n'a été ajouté : ces fichiers sont déjà dans le projet.","info");return}
-    if(r0===repo){render(last.state);for(const p of last.select||[])sel.add(p);files();loadTracked()}
-    const where=last.dir?" (dossier « "+last.dir+" »)":"";say((n===1?"1 fichier ajouté au projet"+where+".":n+" fichiers ajoutés au projet"+where+".")+" Enregistrez-les dans l'onglet « Changements »."+(last.trash?"\nCopie des anciens fichiers : "+last.trash:""))})});
-const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!await ask("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!await ask("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}let BR=null;
+  dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1],["backupdir","Répertoire de sauvegarde",S.backup||"","Dossier où « Enregistrer sur mon ordinateur » s'ouvre",1]],
+    d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),x,note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
+$("settings").onclick=()=>settings(false);
+const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!confirm("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}let BR=null;
 async function brOpen(){try{BR=await api("branches",{repo})}catch(e){return say(e.message,"err")}brDraw();if(!$("brd").open)$("brd").showModal()}
 function brBtn(t,cls,f){const b=el("button","lnk"+(cls?" "+cls:""),t);b.type="button";b.onclick=f;return b}
-async function brPurge(){const b=BR,l=b.local.filter(x=>x.merged&&!x.current&&x.name!==b.default);if(!l.length)return;
-  if(!await ask("Supprimer ces "+l.length+" branches déjà fusionnées dans « "+(b.current||"")+" » ?\n\n"+l.map(x=>x.name).slice(0,20).join("\n")+(l.length>20?"\n…":"")+"\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet."))return;
-  const up=l.some(x=>x.upstream),rem=up&&await ask("Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.");
-  $("brd").close();run(async()=>{const r=await act("brpurge",{branches:l.map(x=>x.name),remote:rem});say((r.deleted.length===1?"1 branche supprimée":r.deleted.length+" branches supprimées")+(r.remote.length?" (aussi sur GitHub : "+r.remote.length+")":"")+"."+(r.kept.length?"\nGardées, car pas encore fusionnées : "+r.kept.join(", "):""))})}
 function brDraw(){const b=BR,cur=b.current||"";$("brcur").textContent="Branche actuelle : "+(cur||"(aucune branche)");
-  {const n=b.local.filter(x=>x.merged&&!x.current&&x.name!==b.default).length,p=$("brpurge");p.hidden=!n;p.textContent="Supprimer les branches déjà fusionnées ("+n+")"}
   const rows=b.local.map(x=>{const r=el("div","brrow"+(x.current?" now":"")),t=el("div","brtxt"),n=el("b","",x.name);t.append(n);
     if(x.current)t.append(el("span","brtag now","actuelle"));if(x.merged)t.append(el("span","brtag","Déjà fusionnée"));
     if(x.ahead)t.append(el("span","brtag up",x.ahead+" à envoyer"));if(x.behind)t.append(el("span","brtag",x.behind+" à recevoir"));
@@ -5240,17 +4393,17 @@ function brDraw(){const b=BR,cur=b.current||"";$("brcur").textContent="Branche a
     a.append(brBtn("Renommer","",()=>brRename(x.name)));if(!x.current)a.append(brBtn("Supprimer","del",()=>brDelete(x)));r.append(t,a);return r});
   const out=[...rows];if(b.remote.length){out.push(el("h4","brh","Seulement sur GitHub"));for(const x of b.remote){const r=el("div","brrow"),t=el("div","brtxt");t.append(el("b","",x.name),el("small","",(x.date?x.date+" · ":"")+(x.subject||"")));
     const a=el("div","bract");a.append(brBtn("Récupérer cette branche","strong",()=>{$("brd").close();run(async()=>{const r2=await api("brget",{repo,branch:x.name});render(r2.state);say("Vous êtes sur « "+x.name+" ».")})}),
-      brBtn("Supprimer sur GitHub","del",async()=>{if(!await ask("Supprimer cette branche sur GitHub ?\n\n"+x.name+"\n\nPersonne ne pourra plus la récupérer."))return;run(async()=>{const r2=await api("brdelete",{repo,branch:x.name,remote:true});render(r2.state);say("La branche est supprimée.");brOpen()})}));r.append(t,a);out.push(r)}}
+      brBtn("Supprimer sur GitHub","del",()=>{if(!confirm("Supprimer cette branche sur GitHub ?\n\n"+x.name+"\n\nPersonne ne pourra plus la récupérer."))return;run(async()=>{const r2=await api("brdelete",{repo,branch:x.name,remote:true});render(r2.state);say("La branche est supprimée.");brOpen()})}));r.append(t,a);out.push(r)}}
   $("brlist").replaceChildren(...out)}
-async function brMerge(n,cur){if(!await ask("Fusionner cette branche dans la branche actuelle ?\n\n"+n+"  →  "+cur+"\n\nSes enregistrements seront ajoutés à la branche actuelle. Ensuite, cliquez sur « Envoyer » pour les mettre sur GitHub."))return;$("brd").close();
+function brMerge(n,cur){if(!confirm("Fusionner cette branche dans la branche actuelle ?\n\n"+n+"  →  "+cur+"\n\nSes enregistrements seront ajoutés à la branche actuelle. Ensuite, cliquez sur « Envoyer » pour les mettre sur GitHub."))return;$("brd").close();
   run(async()=>{const r=await api("brmerge",{repo,branch:n});render(r.state);
     if(r.uptodate)say("La branche actuelle contient déjà tout cela : rien à fusionner."+(r.online?" (Vérifié aussi sur GitHub.)":""));
     else if(r.conflict){if(tab!==1)$("t1").onclick();say("Des fichiers sont en conflit. Corrigez les fichiers marqués « Conflit » dans « Changements », puis enregistrez. Pour tout annuler : « Annuler la fusion en cours ».","err")}
     else say("La fusion est faite. Cliquez sur « Envoyer » pour la mettre sur GitHub."+(r.online?" Les derniers changements de GitHub ont été pris aussi.":S.remote?" GitHub n'a pas pu être joint : seule la version de l'ordinateur a été fusionnée.":""))})}
-async function brRename(n){const t=await askText("Nouveau nom de la branche :",n);if(!t||t.trim()===n)return;run(async()=>{const r=await api("brrename",{repo,branch:n,to:t.trim()});render(r.state);say("La branche est renommée. Le prochain envoi la mettra sur GitHub sous ce nom.");brOpen()})}
-async function brDelete(x){if(!await ask("Supprimer cette branche de l'ordinateur ?\n\n"+x.name))return;
-  run(async()=>{const remote=!!x.upstream&&await ask("Supprimer aussi cette branche sur GitHub ?\n\n"+x.name);let r=await api("brdelete",{repo,branch:x.name,remote});
-    if(r.unmerged){if(!await ask("Cette branche a des enregistrements qui ne sont dans aucune autre branche. Ils seront perdus.\n\nLa supprimer quand même ?"))return;r=await api("brdelete",{repo,branch:x.name,remote,force:true})}
+function brRename(n){const t=prompt("Nouveau nom de la branche :",n);if(!t||t.trim()===n)return;run(async()=>{const r=await api("brrename",{repo,branch:n,to:t.trim()});render(r.state);say("La branche est renommée. Le prochain envoi la mettra sur GitHub sous ce nom.");brOpen()})}
+function brDelete(x){if(!confirm("Supprimer cette branche de l'ordinateur ?\n\n"+x.name))return;
+  run(async()=>{const remote=!!x.upstream&&confirm("Supprimer aussi cette branche sur GitHub ?\n\n"+x.name);let r=await api("brdelete",{repo,branch:x.name,remote});
+    if(r.unmerged){if(!confirm("Cette branche a des enregistrements qui ne sont dans aucune autre branche. Ils seront perdus.\n\nLa supprimer quand même ?"))return;r=await api("brdelete",{repo,branch:x.name,remote,force:true})}
     render(r.state);say("La branche est supprimée.");brOpen()})}
 $("brbtn").onclick=()=>brOpen();$("brno").onclick=()=>$("brd").close();$("brnew").onclick=()=>{$("brd").close();$("branch").value="new";$("branch").onchange()};
 let PC=[],PN=0;
@@ -5288,7 +4441,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
     else{const m=el("textarea","tin");m.value=t.last.message;m.rows=2;m.setAttribute("aria-label","Nouveau message");const fp=tfiles(false);
      c.append(m);if(fp.total){c.append(el("h4","","Fichiers à ajouter (facultatif)"),fp.all,fp.box)}
      c.append(el("div","tbtns"));c.lastChild.append(tb("Corriger",()=>run(async()=>{await tdo("amend",{message:m.value===t.last.message?"":m.value,paths:fp.picked()},"Le dernier enregistrement est corrigé. L'ancienne version est gardée dans « Retrouver un travail perdu ».")}),"main"),
-      tb("Annuler cet enregistrement",async()=>{if(await ask("Annuler le dernier enregistrement « "+t.last.message.split("\n")[0]+" » ?\n\nSes changements reviennent dans « Changements » : rien n'est perdu sur votre ordinateur."))run(()=>tdo("undolast",{},"Le dernier enregistrement est annulé. Ses changements sont de retour dans « Changements »."))},"","Défaire le dernier enregistrement. Les fichiers restent comme ils sont."))}}
+      tb("Annuler cet enregistrement",()=>{if(confirm("Annuler le dernier enregistrement « "+t.last.message.split("\n")[0]+" » ?\n\nSes changements reviennent dans « Changements » : rien n'est perdu sur votre ordinateur."))run(()=>tdo("undolast",{},"Le dernier enregistrement est annulé. Ses changements sont de retour dans « Changements »."))},"","Défaire le dernier enregistrement. Les fichiers restent comme ils sont."))}}
    box.append(c)}
   /* 2. Mettre de côté */
   {const c=tcard("tc-stash","Mettre de côté","Rangez vos changements en cours pour retrouver un dossier propre, puis remettez-les plus tard.");
@@ -5296,7 +4449,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
    if(fp.total)c.append(m,el("h4","","Fichiers à mettre de côté"),fp.all,fp.box,el("div","tbtns"));else c.append(el("p","tnote","Aucun changement en cours : il n'y a rien à mettre de côté pour l'instant. Modifiez ou ajoutez un fichier, il apparaîtra ici."),el("div","tbtns"));
    const sb=tb("Mettre de côté mes changements",()=>run(async()=>{const n=fp.count();if(!n)return say("Cochez au moins un fichier.","err");await tdo("stash",{message:m.value,paths:n===fp.total?[]:fp.picked()},"Vos changements sont mis de côté. Le dossier est revenu au dernier enregistrement.")}),"main");c.lastChild.append(sb);
    const upd=()=>{const n=fp.count();sb.disabled=!n;sb.textContent=n&&n<fp.total?(n===1?"Mettre de côté 1 fichier":"Mettre de côté "+n+" fichiers"):"Mettre de côté mes changements"};fp.box.onchange=upd;upd();
-   const l=el("div","tlist");for(const x of t.stashes)l.append(trow(x.subject,x.date+" · "+(x.count===1?"1 fichier":x.count+" fichiers")+(x.files.length?" : "+x.files.slice(0,4).join(", ")+(x.count>4?"…":""):""),tb("Remettre",()=>run(async()=>{const r=await tdo("stashapply",{hash:x.hash},"Les changements sont remis dans votre dossier.");if(r.conflict)say("Les changements sont remis, mais certains fichiers sont en conflit. Corrigez les fichiers marqués « Conflit » dans « Changements ». La mise de côté est gardée.","err")}),"","Remettre ces changements dans votre dossier."),tb("Jeter",async()=>{if(await ask("Jeter « "+x.subject+" » ?\n\nSloop en garde une copie dans « Retrouver un travail perdu ».")) run(()=>tdo("stashdrop",{hash:x.hash},"La mise de côté est jetée. Une copie reste dans « Retrouver un travail perdu »."))},"del","Jeter ces changements. Sloop en garde une copie.")));
+   const l=el("div","tlist");for(const x of t.stashes)l.append(trow(x.subject,x.date+" · "+(x.count===1?"1 fichier":x.count+" fichiers")+(x.files.length?" : "+x.files.slice(0,4).join(", ")+(x.count>4?"…":""):""),tb("Remettre",()=>run(async()=>{const r=await tdo("stashapply",{hash:x.hash},"Les changements sont remis dans votre dossier.");if(r.conflict)say("Les changements sont remis, mais certains fichiers sont en conflit. Corrigez les fichiers marqués « Conflit » dans « Changements ». La mise de côté est gardée.","err")}),"","Remettre ces changements dans votre dossier."),tb("Jeter",()=>{if(confirm("Jeter « "+x.subject+" » ?\n\nSloop en garde une copie dans « Retrouver un travail perdu ».")) run(()=>tdo("stashdrop",{hash:x.hash},"La mise de côté est jetée. Une copie reste dans « Retrouver un travail perdu »."))},"del","Jeter ces changements. Sloop en garde une copie.")));
    if(!t.stashes.length)l.append(tempty("Rien n'est mis de côté."));c.append(el("h4","","Mis de côté"),l);box.append(c)}
   /* 3. Comparer deux versions */
   {const c=tcard("tc-cmp","Comparer deux versions d'un fichier","Voyez ligne par ligne ce qui a changé entre deux versions, ou qui a écrit chaque ligne.");
@@ -5305,7 +4458,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
    const bb=el("div","tbtns");bb.hidden=true;
    const fill=async()=>{const p=f.value.trim();TCMP=null;w.hidden=bb.hidden=true;if(!t.tracked.includes(p))return;const r=await api("fileversions",{repo,path:p});TCMP={path:p,...r};const o=r.versions.map(v=>[v.hash,vlab(v)]);a.replaceChildren(...o.map(([k,x])=>new Option(x,k)));b.replaceChildren(...(r.disk?[new Option("Sur le disque, maintenant","")]:[]),...o.map(([k,x])=>new Option(x,k)));a.value=o.length>1&&!r.disk?o[1][0]:o.length?o[0][0]:"";b.value=r.disk?"":o.length?o[0][0]:"";w.hidden=bb.hidden=false};
    const fb=tb("Choisir un fichier…",()=>pickFile(p=>{f.value=p;show();run(fill)}),"main","Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.");const fr=el("div","tpick");fr.append(fb,fn);
-   bb.append(tb("Comparer",()=>run(async()=>{if(!TCMP)return;TVQ={path:TCMP.path,a:a.value,b:b.value,sub:a.selectedOptions[0].text+"  →  "+b.selectedOptions[0].text};await tvRun()}),"main"),tb("Qui a écrit chaque ligne",()=>run(async()=>{if(!TCMP)return;const r=await api("blame",{repo,path:TCMP.path,ref:b.value});tview("Qui a écrit chaque ligne : "+TCMP.path,b.selectedOptions[0].text,null,r.lines)})));
+   bb.append(tb("Comparer",()=>run(async()=>{if(!TCMP)return;const r=await api("compare",{repo,path:TCMP.path,a:a.value,b:b.value});tview("Comparer : "+TCMP.path,a.selectedOptions[0].text+"  →  "+b.selectedOptions[0].text,r.diff,null)}),"main"),tb("Qui a écrit chaque ligne",()=>run(async()=>{if(!TCMP)return;const r=await api("blame",{repo,path:TCMP.path,ref:b.value});tview("Qui a écrit chaque ligne : "+TCMP.path,b.selectedOptions[0].text,null,r.lines)})));
    if(keep&&TCMP){f.value=TCMP.path;show();setTimeout(()=>run(fill),0)}
    c.append(fr,w,bb);box.append(c)}
   /* 3b. Enregistrer une partie d'un fichier */
@@ -5325,7 +4478,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
   {const c=tcard("tc-tags","Étiquettes","Marquez une version importante, par exemple « v1.0 ». Sur GitHub, une étiquette sert de base à une « Release » (une version à télécharger).");
    c.append(el("div","tbtns"));c.lastChild.append(tb("Nouvelle étiquette",()=>{const s=tsel(t.versions.map(v=>[v.full,vlab(v)]));s.name="hash";const lab=el("label","","Version à étiqueter");lab.append(s);dialog("Nouvelle étiquette","Créer l'étiquette",[["name","Nom de l'étiquette","","ex. : v1.0"],["message","Description (facultatif)","","ex. : Première version publique",true]],d=>tdo("tag",d,"L'étiquette « "+d.name+" » est créée. Envoyez-la sur GitHub avec le bouton « Envoyer » de l'étiquette."),lab)},"main"));
    if(!t.versions.length)c.querySelector(".main").disabled=true;
-   const l=el("div","tlist");for(const x of t.tags){const sur=TREM?TREM.includes(x.name):null;const r=trow(x.name,(x.message&&x.message!==x.name?x.message+" · ":"")+x.date+", "+x.short+(sur===true?" · Sur GitHub":sur===false?" · Pas encore sur GitHub":""),sur===false?tb("Envoyer",()=>run(async()=>{await api("tagpush",{repo,names:[x.name]});say("L'étiquette « "+x.name+" » est sur GitHub.");TREM=null;await loadTools(true)}),"","Mettre cette étiquette sur GitHub."):null,tb("Supprimer",async()=>{const d=await ask(sur?"Supprimer l'étiquette « "+x.name+" » ici et sur GitHub ?\n\nLes fichiers ne changent pas.":"Supprimer l'étiquette « "+x.name+" » ?\n\nLes fichiers ne changent pas.");if(d)run(async()=>{await tdo("tagdelete",{name:x.name,remote:!!sur},"L'étiquette « "+x.name+" » est supprimée. Les fichiers ne changent pas.");TREM=null})},"del","Supprimer cette étiquette. Les fichiers ne changent pas."));l.append(r)}
+   const l=el("div","tlist");for(const x of t.tags){const sur=TREM?TREM.includes(x.name):null;const r=trow(x.name,(x.message&&x.message!==x.name?x.message+" · ":"")+x.date+", "+x.short+(sur===true?" · Sur GitHub":sur===false?" · Pas encore sur GitHub":""),sur===false?tb("Envoyer",()=>run(async()=>{await api("tagpush",{repo,names:[x.name]});say("L'étiquette « "+x.name+" » est sur GitHub.");TREM=null;await loadTools(true)}),"","Mettre cette étiquette sur GitHub."):null,tb("Supprimer",()=>{const d=confirm(sur?"Supprimer l'étiquette « "+x.name+" » ici et sur GitHub ?\n\nLes fichiers ne changent pas.":"Supprimer l'étiquette « "+x.name+" » ?\n\nLes fichiers ne changent pas.");if(d)run(async()=>{await tdo("tagdelete",{name:x.name,remote:!!sur},"L'étiquette « "+x.name+" » est supprimée. Les fichiers ne changent pas.");TREM=null})},"del","Supprimer cette étiquette. Les fichiers ne changent pas."));l.append(r)}
    if(!t.tags.length)l.append(tempty("Aucune étiquette pour l'instant."));c.append(l);box.append(c)}
   /* 5. Retrouver un travail perdu */
   {const c=tcard("tc-lost","Retrouver un travail perdu","Sloop garde une copie avant chaque correction, réorganisation ou suppression. Git garde aussi la trace de vos dernières actions.");
@@ -5348,7 +4501,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
   {const c=tcard("tc-pick","Prendre un changement d'une autre branche","Copiez un seul enregistrement d'une autre branche dans la branche « "+(S.branch||"")+" », sans tout fusionner.");
    if(!t.others.length)c.append(tempty("Il n'y a pas d'autre branche."));
    else{const s=tsel([["","Choisir une branche…"],...t.others.map(b=>[b,b])]);s.setAttribute("aria-label","Branche");const l=el("div","tlist");
-    s.onchange=()=>run(async()=>{l.replaceChildren();if(!s.value)return;const r=await api("picklist",{repo,branch:s.value});for(const x of r.commits)l.append(trow(x.subject,x.author+", "+x.date+", "+x.short+(x.files.length?" · "+x.files.slice(0,3).join(", ")+(x.files.length>3?"…":""):""),tb("Prendre",async()=>{if(await ask("Prendre « "+x.subject+" » dans la branche « "+S.branch+" » ?"))run(async()=>{await tdo("pick",{hash:x.hash},"Le changement est pris. Il est enregistré dans « "+S.branch+" » ; envoyez-le quand vous voulez.");$("tc-pick").querySelector("select").value=s.value;$("tc-pick").querySelector("select").onchange()})},"","Copier cet enregistrement dans la branche actuelle.")));if(!r.commits.length)l.append(tempty("Cette branche n'a aucun changement que vous n'avez pas déjà."))});c.append(s,l)}
+    s.onchange=()=>run(async()=>{l.replaceChildren();if(!s.value)return;const r=await api("picklist",{repo,branch:s.value});for(const x of r.commits)l.append(trow(x.subject,x.author+", "+x.date+", "+x.short+(x.files.length?" · "+x.files.slice(0,3).join(", ")+(x.files.length>3?"…":""):""),tb("Prendre",()=>{if(confirm("Prendre « "+x.subject+" » dans la branche « "+S.branch+" » ?"))run(async()=>{await tdo("pick",{hash:x.hash},"Le changement est pris. Il est enregistré dans « "+S.branch+" » ; envoyez-le quand vous voulez.");$("tc-pick").querySelector("select").value=s.value;$("tc-pick").querySelector("select").onchange()})},"","Copier cet enregistrement dans la branche actuelle.")));if(!r.commits.length)l.append(tempty("Cette branche n'a aucun changement que vous n'avez pas déjà."))});c.append(s,l)}
    box.append(c)}
   /* 8. Réorganiser */
   {const c=tcard("tc-reorder","Réorganiser les enregistrements pas encore envoyés","Changez leurs messages ou regroupez plusieurs enregistrements en un seul. Vos fichiers ne changent pas.");
@@ -5358,18 +4511,18 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
    if(t.bisect)c.append(el("p","tnote","Recherche en cours. Répondez dans la bande bleue en haut."));
    else if(t.versions.length<2)c.append(tempty("Il faut au moins deux enregistrements."));
    else{const s=tsel(t.versions.slice(1).map(v=>[v.full,vlab(v)]),t.versions[t.versions.length-1].full);const lab=el("label","","Une version où tout marchait");lab.append(s);c.append(lab,el("div","tbtns"));
-    c.lastChild.append(tb("Commencer la recherche",async()=>{if(await ask("Commencer la recherche ?\n\nSloop va remettre d'anciennes versions des fichiers dans votre dossier. Testez votre projet à chaque étape. À la fin, tout revient comme maintenant."))run(async()=>{const r=await tdo("bisectstart",{good:s.value},"");bisectDone(r)})},"main"))}
+    c.lastChild.append(tb("Commencer la recherche",()=>{if(confirm("Commencer la recherche ?\n\nSloop va remettre d'anciennes versions des fichiers dans votre dossier. Testez votre projet à chaque étape. À la fin, tout revient comme maintenant."))run(async()=>{const r=await tdo("bisectstart",{good:s.value},"");bisectDone(r)})},"main"))}
    box.append(c)}
   /* 10. Sous-projets */
   {const c=tcard("tc-subs","Sous-projets","Mettez un autre projet GitHub dans un dossier de celui-ci. Il garde son propre historique.");
    const l=el("div","tlist"),ST={ok:"À jour",absent:"Pas encore téléchargé",autre:"Version différente de celle enregistrée",conflit:"En conflit"};
-   for(const x of t.subs)l.append(trow(x.path,x.url+" · "+(ST[x.state]||""),tb("Retirer",async()=>{if(await ask("Retirer le sous-projet « "+x.path+" » ?\n\nSon dossier disparaît de ce projet, mais il reste sur GitHub et peut être remis. Enregistrez ensuite le changement."))run(()=>tdo("subremove",{path:x.path},"Le sous-projet est retiré. Enregistrez le changement dans « Changements »."))},"del","Retirer ce sous-projet. Il reste sur GitHub.")));
+   for(const x of t.subs)l.append(trow(x.path,x.url+" · "+(ST[x.state]||""),tb("Retirer",()=>{if(confirm("Retirer le sous-projet « "+x.path+" » ?\n\nSon dossier disparaît de ce projet, mais il reste sur GitHub et peut être remis. Enregistrez ensuite le changement."))run(()=>tdo("subremove",{path:x.path},"Le sous-projet est retiré. Enregistrez le changement dans « Changements »."))},"del","Retirer ce sous-projet. Il reste sur GitHub.")));
    if(!t.subs.length)l.append(tempty("Aucun sous-projet."));
    c.append(el("div","tbtns"),l);c.firstChild.nextSibling.nextSibling.append(tb("Ajouter un sous-projet",()=>dialog("Ajouter un sous-projet","Ajouter",[["url","Adresse du projet GitHub","","compte/nom, ou adresse complète"],["folder","Dossier dans ce projet","","ex. : modules/menu"]],d=>tdo("subadd",{url:d.url,path:d.folder},"Le sous-projet est ajouté. Enregistrez-le dans « Changements »."),null,"Le projet sera téléchargé dans ce dossier. Il faut ensuite l'enregistrer."),"main"),tb("Mettre à jour les sous-projets",()=>run(()=>tdo("subupdate",{},"Les sous-projets sont à jour."))));
    c.querySelectorAll(".tbtns button")[1].disabled=!t.subs.length;box.append(c)}
   /* 11. Dossiers de travail */
   {const c=tcard("tc-wt","Dossiers de travail","Ouvrez une autre branche dans un autre dossier, pour travailler sur deux branches en même temps.");
-   const l=el("div","tlist");for(const x of t.worktrees)l.append(trow(x.path,(x.branch?"Branche « "+x.branch+" »":"Aucune branche")+(x.main?" · Dossier principal":"")+(x.here?" · Ouvert dans Sloop":"")+(x.missing?" · Dossier introuvable":""),!x.here&&!x.missing?tb("Ouvrir dans Sloop",()=>run(async()=>{await open(x.path,true);$("t4").onclick()}),"","Ouvrir ce dossier dans Sloop."):null,!x.main&&!x.here?tb("Retirer",async()=>{if(await ask("Retirer le dossier de travail « "+x.path+" » ?\n\nSes fichiers iront dans la corbeille de l'application. La branche et son historique restent."))run(()=>tdo("wtremove",{path:x.path},"Le dossier de travail est retiré. Ses fichiers sont dans la corbeille de l'application."))},"del","Retirer ce dossier de travail. Ses fichiers vont dans la corbeille de l'application."):null));
+   const l=el("div","tlist");for(const x of t.worktrees)l.append(trow(x.path,(x.branch?"Branche « "+x.branch+" »":"Aucune branche")+(x.main?" · Dossier principal":"")+(x.here?" · Ouvert dans Sloop":"")+(x.missing?" · Dossier introuvable":""),!x.here&&!x.missing?tb("Ouvrir dans Sloop",()=>run(async()=>{await open(x.path,true);$("t4").onclick()}),"","Ouvrir ce dossier dans Sloop."):null,!x.main&&!x.here?tb("Retirer",()=>{if(confirm("Retirer le dossier de travail « "+x.path+" » ?\n\nSes fichiers iront dans la corbeille de l'application. La branche et son historique restent."))run(()=>tdo("wtremove",{path:x.path},"Le dossier de travail est retiré. Ses fichiers sont dans la corbeille de l'application."))},"del","Retirer ce dossier de travail. Ses fichiers vont dans la corbeille de l'application."):null));
    c.append(el("div","tbtns"),l);c.firstChild.nextSibling.nextSibling.append(tb("Nouveau dossier de travail",()=>dialog("Nouveau dossier de travail","Créer",[["branch","Branche (nouvelle ou existante)","","ex. : essai-menu"],["path","Nouveau dossier","","ex. : C:\\Projets\\mon-site-essai"]],async d=>{const r=await api("wtadd",{repo,branch:d.branch,path:d.path,new:!S.branches.includes(d.branch)});say("Le dossier de travail est créé : "+r.path+"\nIl est dans la liste des dépôts. Cliquez sur « Ouvrir dans Sloop » pour y travailler.");await loadTools(true)},null,"Le dossier doit être nouveau ou vide. La branche y sera ouverte."),"main"));box.append(c)}
   const ADV=["tc-tags","tc-lfs","tc-pick","tc-reorder","tc-bisect","tc-subs","tc-wt"],adv=el("div","tgrid tadv");for(const id of ADV){const c=box.querySelector("#"+id);if(c)adv.append(c)}
   if(S&&S.bisect)TADV=true;const nav=el("div","tsub"),b1=el("button","",""),b2=el("button","",""),hint=el("p","tintro","");nav.setAttribute("role","tablist");
@@ -5378,20 +4531,7 @@ function toolsDraw(keep){const t=TL;if(!t)return;const y=keep?$("tools").scrollT
   const pick=v=>{TADV=v;try{localStorage.setItem("sloop-adv",v?"1":"")}catch(e){}show();$("tools").scrollTop=0};b1.onclick=()=>pick(false);b2.onclick=()=>pick(true);nav.append(b1,b2);show();
   $("tools").replaceChildren(nav,hint,box,adv);$("tools").scrollTop=y}
 let TADV=(()=>{try{return localStorage.getItem("sloop-adv")==="1"}catch(e){return false}})();
-const isImg=p=>/\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i.test(p||"");
-let IMGM=(()=>{try{return localStorage.getItem("sloop-imgm")||"side"}catch(e){return "side"}})();
-function imgView(A,B,la,lb){const w=el("div","imgcmp"),bar=el("div","imgbar"),body=el("div","imgbody");
-  const ko=x=>x.toobig?"Image trop grosse pour être montrée (plus de 20 Mo).":x.err?x.err:"",fig=(x,l)=>{const f=el("figure","imgf"),c=el("figcaption","",l),s=el("small","",x.missing?"N'existe pas dans cette version.":ko(x));f.append(c);if(x.data){const i=new Image();i.alt=l;i.src=x.data;i.onload=()=>{s.textContent=i.naturalWidth+" × "+i.naturalHeight+" px · "+(x.size<1024?x.size+" o":Math.round(x.size/1024)+" Ko")};f.append(el("div","imgbox"));f.lastChild.append(i)}f.append(s);return f};
-  const draw=()=>{bar.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===IMGM));
-    if(IMGM==="diff"&&A.data&&B.data){const st=el("div","imgstack"),i1=new Image(),i2=new Image();i1.src=A.data;i2.src=B.data;i2.className="dif";st.append(i1,i2);const n=el("p","sbsnote","Les zones claires ont changé ; ce qui est noir n'a pas changé.");body.replaceChildren(n,st);
-      i2.onload=()=>{if(i1.naturalWidth&&(i1.naturalWidth!==i2.naturalWidth||i1.naturalHeight!==i2.naturalHeight))n.textContent="Les deux images n'ont pas la même taille : la comparaison des zones est approximative."}}
-    else body.replaceChildren(fig(A,la),fig(B,lb))};
-  for(const [m,t] of [["side","Côte à côte"],["diff","Différences"]]){const b=el("button","dhb",t);b.type="button";b.dataset.m=m;b.onclick=()=>{IMGM=m;try{localStorage.setItem("sloop-imgm",m)}catch(e){}draw()};if(m==="diff")b.disabled=!(A.data&&B.data);bar.append(b)}
-  w.append(bar,body);draw();return w}
-async function tvImg(q){const [A,B]=await Promise.all([q.a?api("image",{repo,path:q.path,ref:q.a}):{missing:true},api("image",{repo,path:q.path,ref:q.b||""})]);
-  TVA=null;for(const id of ["tvsplit","tvws","tvctx","tvnorm"])$(id).hidden=true;$("tvh").textContent="Comparer : "+q.path;$("tvs").textContent=q.sub;const [la,lb]=q.sub.split("  →  ");$("tvb").replaceChildren(imgView(A,B,la||"Avant",lb||"Après"));if(!$("tvd").open)$("tvd").showModal()}
-let TVQ=null;async function tvRun(){const q=TVQ;if(isImg(q.path))return tvImg(q);constr=await api("compare",{repo,path:q.path,a:q.a,b:q.b,ws:VW.ws,ctx:VW.ctx});tview("Comparer : "+q.path,q.sub,r.diff,null,q)}
-let TVA=null;function tview(title,sub,diff,lines,q){TVA=[title,sub,diff,lines,q];if(!q)TVQ=null;$("tvsplit").hidden=diff==null;for(const id of ["tvws","tvctx","tvnorm"])$(id).hidden=!q;$("tvws").setAttribute("aria-pressed",VW.ws);$("tvctx").hidden=!q||VW.ctx===-1;$("tvctx").textContent=VW.ctx===30?"Tout le fichier":"Plus de lignes autour";$("tvnorm").hidden=!q||vwPlain();$("tvsplit").textContent=SPLIT?"Une colonne":"Côte à côte";$("tvh").textContent=title;$("tvs").textContent=sub;const b=$("tvb");b.replaceChildren();
+let TVA=null;function tview(title,sub,diff,lines){TVA=[title,sub,diff,lines];$("tvsplit").hidden=diff==null;$("tvsplit").textContent=SPLIT?"Une colonne":"Côte à côte";$("tvh").textContent=title;$("tvs").textContent=sub;const b=$("tvb");b.replaceChildren();
   if(diff!=null&&SPLIT){b.append(sbsTable(diff.split("\n")))}
   else if(diff!=null){const p=el("pre","tdiff"),DL=diff.split("\n"),N=lnums(DL);DL.forEach((l,i)=>{const sp=el("span",l.startsWith("+")?"add":l.startsWith("-")?"del":l.startsWith("@@")?"hunk":"","");if(N[i])sp.append(lnum(N[i]));else if(!l.startsWith("@@")&&N.some(Boolean))sp.append(lnum(""));sp.append(l+"\n");p.append(sp)});b.append(p)}
   else{const tb2=el("div","tblame");let prev="";lines.forEach((x,i)=>{const r=el("div","tbl"+(x.hash!==prev?" first":"")),who=el("span","who",x.hash!==prev?(x.new?"Pas encore enregistré":x.author+", "+x.date):"");if(x.hash!==prev&&!x.new)who.title=x.subject;r.append(el("span","n",String(i+1)),who,el("code","",x.text||" "));prev=x.hash;tb2.append(r)});if(!lines.length)tb2.append(tempty("Ce fichier est vide."));b.append(tb2)}
@@ -5410,7 +4550,7 @@ async function pushCheck(){const n=++PCK,c=PC[PC.length-PN],w=$("pushwarn");if(!
   w.append(el("b","",r.alerts.length?"Attention : ce qui va partir semble contenir des mots de passe ou des clés.":"Attention : un fichier est trop gros pour GitHub."));
   if(r.alerts.length)w.append(el("p","","Sur GitHub, n'importe qui pourrait les lire et s'en servir. Retirez le fichier des envois, ou vérifiez qu'il ne s'agit que d'un exemple."));
   const l=el("div","pwl");for(const x of r.alerts){const t=el("div","ttxt");t.append(el("b","",x.path+(x.line?" ("+"ligne"+" "+x.line+")":"")),el("small","",(SKIND[x.kind]||x.kind)+(x.excerpt?" · "+x.excerpt:"")));
-    const b=el("button","","Retirer ce fichier des envois");b.type="button";b.onclick=async()=>{if(await ask("Retirer « "+x.path+" » de tous les enregistrements pas encore envoyés ?\n\nLe fichier reste sur votre ordinateur, mais Sloop ne l'enverra plus (il est ajouté au fichier « .gitignore »). Une copie de l'ancienne version est gardée."))run(async()=>{await act("purge",{path:x.path},"« "+x.path+" » est retiré des envois. Il reste sur votre ordinateur.");const o=await api("outgoing",{repo});PC=o.commits||[];PN=PC.length;if(!PN){$("pushd").close();return say("« "+x.path+" » est retiré des envois. Il n'y a plus rien à envoyer.")}pushDraw()})};
+    const b=el("button","","Retirer ce fichier des envois");b.type="button";b.onclick=()=>{if(confirm("Retirer « "+x.path+" » de tous les enregistrements pas encore envoyés ?\n\nLe fichier reste sur votre ordinateur, mais Sloop ne l'enverra plus (il est ajouté au fichier « .gitignore »). Une copie de l'ancienne version est gardée."))run(async()=>{await act("purge",{path:x.path},"« "+x.path+" » est retiré des envois. Il reste sur votre ordinateur.");const o=await api("outgoing",{repo});PC=o.commits||[];PN=PC.length;if(!PN){$("pushd").close();return say("« "+x.path+" » est retiré des envois. Il n'y a plus rien à envoyer.")}pushDraw()})};
     const r2=el("div","trow");r2.append(t,b);l.append(r2)}
   for(const x of r.big){const t=el("div","ttxt");t.append(el("b","",x.path),el("small","",(x.size/1048576).toFixed(0)+" Mo · "+"GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »)."));const r2=el("div","trow");r2.append(t);l.append(r2)}
   w.append(l);const lab=el("label","tchk");lab.append(PSURE," ","J'ai vérifié : envoyer quand même");w.append(lab)}
@@ -5442,7 +4582,7 @@ function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.l
   if(DESC.has(k)){if(DOLD.has(k))ask();return sugBuild(adj(DESC.get(k)))}
   ask();const old=new Map();for(const v of DESC.values())for(const f of v)old.set(f.path+":"+f.state,f);return sugBuild(adj(fs.map(f=>old.get(f.path+":"+f.state)||f)))}
 let SUG="";function sugState(t){const e=$("sugst");if(!e)return;const k=DKEY,st=!t?"":DESC.has(k)?"ok":DREQ.has(k)?"busy":"";e.hidden=!st;e.className="sugst "+st;e.textContent=st==="busy"?"Analyse des fichiers en cours…":st==="ok"?"Message prêt":""}
-function updSug(){const m=$("message"),t=sugText();SUG=t;sugState(t);m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(4,Math.max(2,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
+function updSug(){const m=$("message"),t=sugText();SUG=t;sugState(t);m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
 function suggestMsg(){const m=$("message");if(!SUG)return;m.value=SUG;m.focus();m.dispatchEvent(new Event("input"));updSug()}
 $("message").addEventListener("input",updSug);document.addEventListener("change",e=>{if(e.target&&e.target.type==="checkbox")setTimeout(updSug,0)});document.addEventListener("click",()=>setTimeout(updSug,0));
 let HQ="",HRES=null,HQN=0;
@@ -5457,9 +4597,8 @@ function graphCell(g,row){const W=g.W,X=j=>7+Math.min(j,7)*14,w=X(W-1)+8,NS="htt
   const{B,A,idx,c}=row;B.forEach((v,j)=>{if(v==null)return;if(v===c.full){line(X(j),0,X(idx),50,GCOL[idx%8]);return}const k=A.indexOf(v);if(k>=0)line(X(j),0,X(k),100,GCOL[k%8])});
   (c.parents||[]).forEach((q,n)=>{const k=A.indexOf(q);if(k>=0)line(X(idx),50,X(k),100,GCOL[k%8])});
   const dot=el("span","hdot"+((c.parents||[]).length>1?" merge":""));dot.style.left=(X(idx)-5)+"px";dot.style.background=GCOL[idx%8];cell.append(sv,dot);return cell}
-function hbody(c,d){const t=(c.body||"").replace(/\r/g,"").trim(),ls=t.split("\n");if(!t||ls.length<2&&t===c.subject)return;d.firstChild.textContent=ls[0];const rest=ls.slice(1).join("\n").replace(/^\n+/,"");if(!rest)return;const p=el("div","hbody",rest);d.append(p);const n=rest.split("\n").length;if(n>4||rest.length>320){p.classList.add("cut");const b=el("button","hmore","Voir tout le texte");b.title="Afficher ou réduire la description complète de ce changement.";b.onclick=e=>{e.stopPropagation();const o=p.classList.toggle("cut");b.textContent=o?"Voir tout le texte":"Réduire le texte"};d.append(b)}}
-function hrow(c,i,list,g){const r=el("div","hrow"),d=el("div","htxt");d.append(document.createTextNode(c.subject||""));if(g)r.append(graphCell(g,g.rows[i]));for(const h of c.heads||[])d.append(el("span","hbr"+(h.includes("/")?" far":""),h));for(const g2 of c.tags||[])d.append(el("span","htag",g2));hbody(c,d);d.append(el("small","",c.author+", "+c.date+", "+c.hash));r.append(d);
-  const u=el("button","i hback hundo","Annuler ce changement");u.onclick=async()=>{if(await ask("Annuler « "+c.subject+" » ?\n\nSloop crée un nouvel enregistrement qui défait ce changement. L'historique reste intact : vous pourrez l'annuler à son tour."))run(()=>act("undo",{hash:c.full||c.hash},"Le changement est annulé par un nouvel enregistrement. Envoyez-le quand vous voulez."))};r.append(u);
+function hrow(c,i,list,g){const r=el("div","hrow"),d=el("div","htxt",c.subject);if(g)r.append(graphCell(g,g.rows[i]));for(const h of c.heads||[])d.append(el("span","hbr"+(h.includes("/")?" far":""),h));for(const g2 of c.tags||[])d.append(el("span","htag",g2));d.append(el("small","",c.author+", "+c.date+", "+c.hash));r.append(d);
+  const u=el("button","i hback hundo","Annuler ce changement");u.onclick=()=>{if(confirm("Annuler « "+c.subject+" » ?\n\nSloop crée un nouvel enregistrement qui défait ce changement. L'historique reste intact : vous pourrez l'annuler à son tour."))run(()=>act("undo",{hash:c.full||c.hash},"Le changement est annulé par un nouvel enregistrement. Envoyez-le quand vous voulez."))};r.append(u);
   if(i>0||list){const b=el("button","i hback","Revenir à cette version");b.onclick=()=>revert(c);r.append(b)}return r}
 $("hq").oninput=()=>{const q=$("hq").value.trim(),n=++HQN;HQ=q;if(!q){HRES=null;render(S);return}setTimeout(async()=>{if(n!==HQN)return;try{const r=await api("search",{repo,q});if(n===HQN){HRES=r.results;render(S)}}catch(e){}},250)};
 let CFP=null;
@@ -5482,9 +4621,7 @@ function pickFile(cb){PFCB=cb;if(!PFX)PFX=Explorer($("pfx"),{state:true,load:PXL
   PFX.sel.clear();PFX.go("");$("pfok").disabled=true;$("pfd").showModal()}
 $("pfno").onclick=()=>$("pfd").close();
 $("pfok").onclick=()=>{const f=[...PFX.sel.values()].filter(e=>!e.dir);if(f.length!==1)return;$("pfd").close();PFCB&&PFCB(f[0].path)};
-$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=await askText("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return GS(d.querySelector("[name=email]")?"gs-reglages":"gs-depots");return GS({cfd:"gs-conflit",tvd:"gs-outils",rod:"gs-outils",pfd:"gs-outils",pushd:"gs-github",prd:"gs-github",brd:"gs-branches",ld:"gs-disparus",cd:"gs-serveur",kd:"gs-lien",rd:"gs-depots",ad:"gs-depots",gd:"gs-haut",ex:"gs-fichiers",view:"gs-fichiers",cad:"gs-message",choice:$("t1").getAttribute("aria-pressed")==="true"?"gs-changements":"gs-fichiers"}[d.id]||"gs-debut")}const el=survol;if(el&&el.closest){if(el.closest("#tools")||el.closest("#bisbar")||el.closest("#t4"))return GS("gs-outils");if(el.closest("#lost"))return GS("gs-disparus");if(el.closest("#save,#pick"))return GS("gs-fichiers");if(el.closest("#check"))return GS("gs-serveur");if(el.closest("#ghlink"))return GS("gs-lien");if(el.closest("#settings"))return GS("gs-reglages");if(el.closest("#theme,.lang"))return GS("gs-preferences");if(el.closest("#head"))return GS("gs-haut");if(el.closest("#updbar"))return GS("gs-haut");if(el.closest("#coab,#coal,#message,#suggest"))return GS("gs-message");if(el.closest("#tabs .ops"))return GS("gs-github")}if(!$("home").hidden)return GS("gs-depots");if($("t4").getAttribute("aria-pressed")==="true")return GS("gs-outils");if($("t1").getAttribute("aria-pressed")==="true")return GS("gs-changements");if($("t2").getAttribute("aria-pressed")==="true")return GS("gs-historique");return GS("gs-fichiers")};const GS=k=>(GUIDE.fr.keys||{})[k]||1;document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.fix)return;if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();$("hprefs").onclick=()=>{$("helpd").close();prefsOpen()};
-function prefsOpen(){if(repo&&S){settings(false);setTimeout(ghAccList,0);setTimeout(()=>{const p=$("prefs");if(p)p.scrollIntoView({block:"nearest"})},50);return}
-  dialog("Préférences de Sloop","Fermer",[],()=>{},$("prefs"),"",null);$("cancel").hidden=true;$("dlg").addEventListener("close",()=>{$("cancel").hidden=false},{once:true})}
+$("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=prompt("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return d.querySelector("[name=email]")?12:4;return {cfd:17,tvd:16,rod:16,pushd:5,brd:15,ld:9,cd:10,kd:11,rd:4,ad:4,gd:3,ex:5,view:6,choice:$("t1").getAttribute("aria-pressed")==="true"?7:6}[d.id]||1}const el=survol;if(el&&el.closest){if(el.closest("#tools")||el.closest("#bisbar")||el.closest("#t4"))return 16;if(el.closest("#lost"))return 9;if(el.closest("#save"))return 5;if(el.closest("#check"))return 10;if(el.closest("#ghlink"))return 11;if(el.closest("#settings"))return 12;if(el.closest("#head"))return 3;if(el.closest("#tabs .strip")&&el.closest("button")&&!el.closest("#t3,#t1,#t2,#t4"))return 5}if(!$("home").hidden)return 4;if($("t4").getAttribute("aria-pressed")==="true")return 16;if($("t1").getAttribute("aria-pressed")==="true")return 7;if($("t2").getAttribute("aria-pressed")==="true")return 8;return 6};document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.fix)return;if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();
 window.addEventListener("focus",()=>{if(!S&&H&&!busy&&!document.querySelector("dialog[open]"))loadHome();if(repo&&S&&!busy&&!$("dlg").open&&!$("choice").open&&!$("ex").open&&!$("view").open&&!$("ld").open&&!$("cd").open&&!$("kd").open&&!$("rd").open)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})});
 const PAGEID=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");let leaving=false,lostN=0;
 async function alive(){while(!leaving){try{const r=await fetch("/vie",{method:"POST",headers:{"X-Token":TOKEN,"X-Page":PAGEID}});if(r.status===403){say("L'application a été relancée. Rechargez cette page.","err");return}
@@ -6511,8 +5648,8 @@ Fichier chargé :⇒File loaded:
 Chargement de « ⇒Loading “
 Fenêtres guide⇒Guide windows
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Shows or hides the guide windows of each page and the “?” buttons.
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box in ⚙ Project settings.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box in ⚙ Project settings.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box at the bottom of the help.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box at the bottom of the help.
 Glissez ici pour déplacer la fenêtre⇒Drag here to move the window
 Outils utiles⇒Useful tools
 Outils avancés⇒Advanced tools
@@ -6554,165 +5691,6 @@ Ce fichier est en conflit : utilisez plutôt « Régler ce conflit… ».⇒This
 Impossible de retirer « %s ». Il est peut-être ouvert dans un autre programme.\n%s⇒Cannot remove “%s”. It may be open in another program.\n%s
 Ce fichier n'est pas dans le projet.⇒This file is not in the project.
 Impossible d'ouvrir ce fichier : ⇒Cannot open this file: 
-Ignorer les espaces⇒Ignore spaces
-Cacher les changements qui ne touchent que les espaces et les retraits, pour voir seulement ceux qui comptent.⇒Hide changes that only touch spaces and indentation, to see only the ones that matter.
-Tout le fichier⇒Whole file
-Plus de lignes autour⇒More lines around
-Montrer tout le fichier, avec les changements en couleur.⇒Show the whole file, with the changes in colour.
-Montrer plus de lignes avant et après chaque changement.⇒Show more lines before and after each change.
-Affichage normal⇒Normal view
-Revenir à l'affichage habituel : 3 lignes autour de chaque changement, espaces compris, avec les cases pour choisir les lignes.⇒Go back to the usual view: 3 lines around each change, spaces included, with the boxes to choose lines.
-Pour choisir les lignes à enregistrer, cliquez sur « Affichage normal ».⇒To choose the lines to save, click “Normal view”.
-Demandes de fusion⇒Pull requests
-Thème⇒Theme
-Voir la nouvelle version⇒See the new version
-Ne plus me prévenir pour cette version⇒Don't remind me about this version
-Déposez ici pour ajouter au projet⇒Drop here to add to the project
-Prévenir quand une nouvelle version de Sloop existe⇒Tell me when a new version of Sloop exists
-Vérifier maintenant⇒Check now
-Demandes de fusion sur GitHub⇒Pull requests on GitHub
-Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.⇒The open requests for this repository. While Sloop is open, it looks every 5 minutes and tells you when a check fails or a review arrives.
-Voir toutes sur GitHub⇒See all on GitHub
-Thème : automatique (comme Windows)⇒Theme: automatic (like Windows)
-Thème : clair⇒Theme: light
-Thème : sombre⇒Theme: dark
-Cliquez pour changer.⇒Click to change.
-Une nouvelle version de Sloop est disponible : ⇒A new version of Sloop is available: 
- (vous avez ⇒ (you have 
-Vous avez la dernière version de Sloop (⇒You have the latest version of Sloop (
-Impossible de savoir s'il existe une nouvelle version. Vérifiez votre connexion internet.⇒Unable to tell whether a new version exists. Check your internet connection.
-✓ Vérifications réussies⇒✓ Checks passed
-✗ Vérifications échouées⇒✗ Checks failed
-Vérifications en cours…⇒Checks running…
-Aucune vérification⇒No checks
-✓ Approuvée⇒✓ Approved
-Changements demandés⇒Changes requested
-Commentée⇒Commented
-En attente de relecture⇒Waiting for review
-Aucune demande de fusion ouverte. Pour en créer une : ouvrez « Branches », puis « Demande de fusion sur GitHub » à côté de la branche.⇒No open pull requests. To create one: open “Branches”, then “Pull request on GitHub” next to the branch.
-n° ⇒#
-Brouillon⇒Draft
-Ouvrir sur GitHub⇒Open on GitHub
-Nouvelle demande de fusion : ⇒New pull request: 
-Demande de fusion ⇒Pull request 
- : les vérifications ont échoué.⇒: the checks failed.
- : les vérifications ont réussi.⇒: the checks passed.
- : elle a été approuvée.⇒: it was approved.
- : des changements sont demandés.⇒: changes are requested.
- : un commentaire est arrivé.⇒: a comment arrived.
-Dans le dossier : ⇒In the folder: 
-Dans le dossier principal du projet⇒In the project's main folder
-Trop de fichiers d'un coup (plus de 5 000). Ajoutez-les en plusieurs fois.⇒Too many files at once (over 5,000). Add them in several goes.
-Impossible de lire « ⇒Unable to read “
-Ouvrez d'abord un projet, puis glissez vos fichiers dans la fenêtre.⇒Open a project first, then drag your files into the window.
-Aucun fichier à ajouter (un dossier vide ne peut pas être ajouté).⇒No files to add (an empty folder cannot be added).
-Ces fichiers sont trop gros pour être glissés d'un coup (plus de 400 Mo). Utilisez « Ajouter des fichiers ou des dossiers ».⇒These files are too big to drag at once (over 400 MB). Use “Add files or folders”.
-\n\nLes remplacer ? Sloop garde une copie des anciens dans la corbeille de l'application.\n(Annuler : seuls les nouveaux fichiers sont ajoutés.)⇒\n\nReplace them? Sloop keeps a copy of the old ones in the app's own trash.\n(Cancel: only the new files are added.)
-Rien n'a été ajouté : ces fichiers sont déjà dans le projet.⇒Nothing was added: these files are already in the project.
- (dossier « ⇒ (folder “
-1 fichier ajouté au projet⇒1 file added to the project
- fichiers ajoutés au projet⇒ files added to the project
- Enregistrez-les dans l'onglet « Changements ».⇒ Save them in the “Changes” tab.
-\nCopie des anciens fichiers : ⇒\nCopy of the old files: 
-(Seuls des espaces ont changé dans ce fichier.)⇒(Only spaces changed in this file.)
-(Seuls des espaces sont différents entre ces deux versions.)⇒(Only spaces differ between these two versions.)
-Ce dossier n'est pas dans le projet.⇒This folder is not in the project.
-Aucun fichier à ajouter.⇒No files to add.
-Ce nom de fichier ne peut pas être ajouté : %s⇒This file name cannot be added: %s
-Ce fichier n'est pas dans le projet : %s⇒This file is not in the project: %s
-Un dossier porte déjà ce nom : %s⇒A folder already has this name: %s
-Le fichier « %s » n'a pas pu être lu.⇒The file “%s” could not be read.
-Trop de données d'un coup. Ajoutez moins de fichiers à la fois.⇒Too much data at once. Add fewer files at a time.
-Ce projet n'est pas relié à GitHub.⇒This project is not linked to GitHub.
-GitHub refuse l'accès. Reconnectez votre compte GitHub dans les réglages, puis réessayez.⇒GitHub refuses access. Reconnect your GitHub account in the settings, then try again.
-GitHub ne trouve pas ce dépôt, ou votre compte n'y a pas accès.⇒GitHub can't find this repository, or your account has no access to it.
-GitHub n'a pas répondu correctement (code %s). Réessayez plus tard.⇒GitHub did not answer correctly (code %s). Try again later.
-↶ Annuler⇒↶ Undo
-↷ Refaire⇒↷ Redo
-Co-auteurs⇒Co-authors
-Co-auteurs de cet enregistrement⇒Co-authors of this save
-Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.⇒Tick the people who worked with you. GitHub will show them next to you in the history.
-Autre personne : nom et courriel⇒Another person: name and email
-Aucun co-auteur⇒No co-authors
-Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau⇒Check GitHub every 20 minutes for anything new
-Annulation de la dernière action…⇒Undoing the last action…
-Nouvelle exécution de l'action…⇒Redoing the action…
-Annuler ⇒Undo 
- (Ctrl + Z)⇒ (Ctrl + Z)
-Refaire ⇒Redo 
- (Maj + Ctrl + Z)⇒ (Shift + Ctrl + Z)
-Image trop grosse pour être montrée (plus de 20 Mo).⇒Image too big to show (over 20 MB).
-N'existe pas dans cette version.⇒Does not exist in this version.
-Les zones claires ont changé ; ce qui est noir n'a pas changé.⇒Light areas have changed; what is black has not changed.
-Les deux images n'ont pas la même taille : la comparaison des zones est approximative.⇒The two images are not the same size: the comparison of areas is approximate.
-Différences⇒Differences
-Avant⇒Before
-Après⇒After
-C'est refait : ⇒Redone: 
-C'est annulé : ⇒Undone: 
- Pour le refaire : Maj + Ctrl + Z.⇒ To redo it: Shift + Ctrl + Z.
-1 nouvel enregistrement est sur GitHub.⇒1 new save is on GitHub.
- nouveaux enregistrements sont sur GitHub.⇒ new saves are on GitHub.
- Cliquez sur « Récupérer » pour les recevoir.⇒ Click “Pull” to get them.
-Avec :⇒With:
-Personne d'autre n'a encore enregistré dans ce dépôt. Ajoutez une personne ci-dessous.⇒Nobody else has saved in this repository yet. Add a person below.
-Écrivez le nom puis le courriel entre < >, par exemple : Marie Tremblay <marie@exemple.com>⇒Write the name then the email between < >, for example: Marie Tremblay <marie@example.com>
-Vous avez arrêté l'opération. Rien n'est abîmé : vous pouvez la recommencer quand vous voulez.⇒You stopped the operation. Nothing is damaged: you can start it again whenever you want.
-Co-auteur invalide : indiquez un nom et un courriel, par exemple « Marie Tremblay <marie@exemple.com> ».⇒Invalid co-author: give a name and an email, for example “Marie Tremblay <marie@example.com>”.
-Ce fichier n'est pas une image.⇒This file is not an image.
-Il n'y a rien à annuler pour le moment.⇒There is nothing to undo for now.
-Il n'y a rien à refaire.⇒There is nothing to redo.
-D'autres changements ont eu lieu depuis cette action : elle ne peut plus être défaite ainsi. Utilisez l'Historique, ou Outils › Retrouver un travail perdu.⇒Other changes have happened since this action: it can no longer be undone this way. Use the History, or Tools › Find lost work.
-Cet enregistrement est déjà sur GitHub : il ne peut plus être défait ici. Utilisez plutôt Historique › Annuler ce changement.⇒This save is already on GitHub: it can no longer be undone here. Use History › Undo this change instead.
-Vos changements en cours touchent les mêmes fichiers : enregistrez-les ou mettez-les de côté, puis recommencez.⇒Your current changes touch the same files: save them or put them aside, then try again.
-l'enregistrement « %s »⇒the save “%s”
-la correction du dernier enregistrement⇒fixing the last save
-l'annulation du dernier enregistrement⇒undoing the last save
-l'annulation d'un changement de l'historique⇒undoing a change from the history
-la prise d'un enregistrement d'une autre branche⇒taking a save from another branch
-la réorganisation des enregistrements⇒reorganising the saves
-la fusion de la branche « %s »⇒merging the branch “%s”
-la récupération depuis GitHub⇒the pull from GitHub
-la création de la branche « %s »⇒creating the branch “%s”
-la création de l'étiquette « %s »⇒creating the tag “%s”
-la suppression de la branche « %s »⇒deleting the branch “%s”
-le renommage de la branche « %s »⇒renaming the branch “%s”
-la suppression de l'étiquette « %s »⇒deleting the tag “%s”
-le passage à la branche « %s »⇒switching to the branch “%s”
-l'annulation des changements de %d fichier(s)⇒undoing the changes to %d file(s)
-la suppression de %d fichier(s)⇒deleting %d file(s)
-l'ajout de %d fichier(s) glissé(s)⇒adding %d dragged file(s)
-la mise de côté de vos changements⇒putting your changes aside
-la suppression de changements mis de côté⇒deleting changes put aside
-Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé.⇒Stop the push, pull or copy in progress. Nothing is damaged.
-Supprimer les branches déjà fusionnées⇒Delete branches already merged
-Supprimer les branches déjà fusionnées (⇒Delete branches already merged (
-Supprimer ces ⇒Delete these 
- branches déjà fusionnées dans « ⇒ branches already merged into “
- » ?\n\n⇒”?\n\n
-\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet.⇒\n\nTheir work is already in the current branch: nothing is lost. Ctrl + Z brings them back.
-Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.⇒Delete them on GitHub too?\n\nOK: on GitHub too (this cannot be undone with Ctrl + Z).\nCancel: only on this computer.
-1 branche supprimée⇒1 branch deleted
- branches supprimées⇒ branches deleted
- (aussi sur GitHub : ⇒ (also on GitHub: 
-\nGardées, car pas encore fusionnées : ⇒\nKept, because not merged yet: 
-Compte GitHub pour ce projet (vide : votre compte habituel)⇒GitHub account for this project (empty: your usual account)
-Nom du compte, par exemple : nordily⇒Account name, for example: nordily
-Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».⇒This GitHub account name is not valid. Write only the account name, for example “nordily”.
-Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.⇒No branch to delete: they are not all merged into the current branch.
-la suppression de %d branche(s) déjà fusionnée(s)⇒deleting %d already merged branch(es)
-Cacher ce message jusqu'au prochain lancement de Sloop.⇒Hide this message until Sloop is started again.
-Ajouter cette personne aux co-auteurs.⇒Add this person to the co-authors.
-Relire tout de suite les demandes de fusion sur GitHub.⇒Read the pull requests on GitHub again right now.
-Garder ces co-auteurs pour le prochain enregistrement.⇒Keep these co-authors for the next save.
-Voir tout le texte⇒Show the full text
-Réduire le texte⇒Show less
-Afficher ou réduire la description complète de ce changement.⇒Show or hide the full description of this change.
-Préférences…⇒Preferences…
-Préférences de Sloop⇒Sloop preferences
-Préférences de Sloop (pour tous vos projets)⇒Sloop preferences (for all your projects)
-Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒These boxes take effect right away, without “Save”.
-Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.⇒Open Sloop's preferences: guide windows, “Getting started” guide, new versions, news on GitHub.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -7733,8 +6711,8 @@ Fichier chargé :⇒Archivo cargado:
 Chargement de « ⇒Cargando «
 Fenêtres guide⇒Ventanas de guía
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Muestra u oculta las ventanas de guía de cada página y los botones «?».
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla en ⚙ Ajustes del proyecto.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case dans ⚙ Réglages du projet.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla en ⚙ Ajustes del proyecto.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla al pie de la ayuda.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla al pie de la ayuda.
 Glissez ici pour déplacer la fenêtre⇒Arrastre aquí para mover la ventana
 Outils utiles⇒Herramientas útiles
 Outils avancés⇒Herramientas avanzadas
@@ -7776,165 +6754,6 @@ Ce fichier est en conflit : utilisez plutôt « Régler ce conflit… ».⇒Este
 Impossible de retirer « %s ». Il est peut-être ouvert dans un autre programme.\n%s⇒No se puede quitar «%s». Puede que esté abierto en otro programa.\n%s
 Ce fichier n'est pas dans le projet.⇒Este archivo no está en el proyecto.
 Impossible d'ouvrir ce fichier : ⇒No se puede abrir este archivo: 
-Ignorer les espaces⇒Ignorar los espacios
-Cacher les changements qui ne touchent que les espaces et les retraits, pour voir seulement ceux qui comptent.⇒Ocultar los cambios que solo tocan espacios y sangrías, para ver solo los que importan.
-Tout le fichier⇒Todo el archivo
-Plus de lignes autour⇒Más líneas alrededor
-Montrer tout le fichier, avec les changements en couleur.⇒Mostrar todo el archivo, con los cambios en color.
-Montrer plus de lignes avant et après chaque changement.⇒Mostrar más líneas antes y después de cada cambio.
-Affichage normal⇒Vista normal
-Revenir à l'affichage habituel : 3 lignes autour de chaque changement, espaces compris, avec les cases pour choisir les lignes.⇒Volver a la vista habitual: 3 líneas alrededor de cada cambio, espacios incluidos, con las casillas para elegir líneas.
-Pour choisir les lignes à enregistrer, cliquez sur « Affichage normal ».⇒Para elegir las líneas a guardar, pulse «Vista normal».
-Demandes de fusion⇒Solicitudes de fusión
-Thème⇒Tema
-Voir la nouvelle version⇒Ver la nueva versión
-Ne plus me prévenir pour cette version⇒No avisarme más de esta versión
-Déposez ici pour ajouter au projet⇒Suelte aquí para añadir al proyecto
-Prévenir quand une nouvelle version de Sloop existe⇒Avisar cuando exista una nueva versión de Sloop
-Vérifier maintenant⇒Comprobar ahora
-Demandes de fusion sur GitHub⇒Solicitudes de fusión en GitHub
-Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.⇒Las solicitudes abiertas de este repositorio. Mientras Sloop está abierto, mira cada 5 minutos y le avisa cuando una comprobación falla o llega una revisión.
-Voir toutes sur GitHub⇒Ver todas en GitHub
-Thème : automatique (comme Windows)⇒Tema: automático (como Windows)
-Thème : clair⇒Tema: claro
-Thème : sombre⇒Tema: oscuro
-Cliquez pour changer.⇒Pulse para cambiar.
-Une nouvelle version de Sloop est disponible : ⇒Hay una nueva versión de Sloop disponible: 
- (vous avez ⇒ (usted tiene 
-Vous avez la dernière version de Sloop (⇒Tiene la última versión de Sloop (
-Impossible de savoir s'il existe une nouvelle version. Vérifiez votre connexion internet.⇒No se puede saber si existe una nueva versión. Compruebe su conexión a internet.
-✓ Vérifications réussies⇒✓ Comprobaciones superadas
-✗ Vérifications échouées⇒✗ Comprobaciones fallidas
-Vérifications en cours…⇒Comprobaciones en curso…
-Aucune vérification⇒Sin comprobaciones
-✓ Approuvée⇒✓ Aprobada
-Changements demandés⇒Cambios solicitados
-Commentée⇒Comentada
-En attente de relecture⇒Esperando revisión
-Aucune demande de fusion ouverte. Pour en créer une : ouvrez « Branches », puis « Demande de fusion sur GitHub » à côté de la branche.⇒Ninguna solicitud de fusión abierta. Para crear una: abra «Ramas» y luego «Solicitud de fusión en GitHub» junto a la rama.
-n° ⇒n.º 
-Brouillon⇒Borrador
-Ouvrir sur GitHub⇒Abrir en GitHub
-Nouvelle demande de fusion : ⇒Nueva solicitud de fusión: 
-Demande de fusion ⇒Solicitud de fusión 
- : les vérifications ont échoué.⇒: las comprobaciones fallaron.
- : les vérifications ont réussi.⇒: las comprobaciones se superaron.
- : elle a été approuvée.⇒: fue aprobada.
- : des changements sont demandés.⇒: se solicitan cambios.
- : un commentaire est arrivé.⇒: llegó un comentario.
-Dans le dossier : ⇒En la carpeta: 
-Dans le dossier principal du projet⇒En la carpeta principal del proyecto
-Trop de fichiers d'un coup (plus de 5 000). Ajoutez-les en plusieurs fois.⇒Demasiados archivos a la vez (más de 5000). Añádalos en varias veces.
-Impossible de lire « ⇒No se puede leer «
-Ouvrez d'abord un projet, puis glissez vos fichiers dans la fenêtre.⇒Abra primero un proyecto y luego arrastre sus archivos a la ventana.
-Aucun fichier à ajouter (un dossier vide ne peut pas être ajouté).⇒Ningún archivo que añadir (una carpeta vacía no se puede añadir).
-Ces fichiers sont trop gros pour être glissés d'un coup (plus de 400 Mo). Utilisez « Ajouter des fichiers ou des dossiers ».⇒Estos archivos son demasiado grandes para arrastrarlos de una vez (más de 400 MB). Use «Añadir archivos o carpetas».
-\n\nLes remplacer ? Sloop garde une copie des anciens dans la corbeille de l'application.\n(Annuler : seuls les nouveaux fichiers sont ajoutés.)⇒\n\n¿Reemplazarlos? Sloop guarda una copia de los antiguos en la papelera de la aplicación.\n(Cancelar: solo se añaden los archivos nuevos.)
-Rien n'a été ajouté : ces fichiers sont déjà dans le projet.⇒No se añadió nada: estos archivos ya están en el proyecto.
- (dossier « ⇒ (carpeta «
-1 fichier ajouté au projet⇒1 archivo añadido al proyecto
- fichiers ajoutés au projet⇒ archivos añadidos al proyecto
- Enregistrez-les dans l'onglet « Changements ».⇒ Guárdelos en la pestaña «Cambios».
-\nCopie des anciens fichiers : ⇒\nCopia de los archivos antiguos: 
-(Seuls des espaces ont changé dans ce fichier.)⇒(Solo cambiaron espacios en este archivo.)
-(Seuls des espaces sont différents entre ces deux versions.)⇒(Solo los espacios difieren entre estas dos versiones.)
-Ce dossier n'est pas dans le projet.⇒Esta carpeta no está en el proyecto.
-Aucun fichier à ajouter.⇒Ningún archivo que añadir.
-Ce nom de fichier ne peut pas être ajouté : %s⇒Este nombre de archivo no se puede añadir: %s
-Ce fichier n'est pas dans le projet : %s⇒Este archivo no está en el proyecto: %s
-Un dossier porte déjà ce nom : %s⇒Una carpeta ya tiene este nombre: %s
-Le fichier « %s » n'a pas pu être lu.⇒No se pudo leer el archivo «%s».
-Trop de données d'un coup. Ajoutez moins de fichiers à la fois.⇒Demasiados datos a la vez. Añada menos archivos cada vez.
-Ce projet n'est pas relié à GitHub.⇒Este proyecto no está vinculado a GitHub.
-GitHub refuse l'accès. Reconnectez votre compte GitHub dans les réglages, puis réessayez.⇒GitHub niega el acceso. Vuelva a conectar su cuenta de GitHub en los ajustes y vuelva a intentarlo.
-GitHub ne trouve pas ce dépôt, ou votre compte n'y a pas accès.⇒GitHub no encuentra este repositorio, o su cuenta no tiene acceso.
-GitHub n'a pas répondu correctement (code %s). Réessayez plus tard.⇒GitHub no respondió correctamente (código %s). Vuelva a intentarlo más tarde.
-↶ Annuler⇒↶ Deshacer
-↷ Refaire⇒↷ Rehacer
-Co-auteurs⇒Coautores
-Co-auteurs de cet enregistrement⇒Coautores de este guardado
-Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.⇒Marque las personas que trabajaron con usted. GitHub las mostrará a su lado en el historial.
-Autre personne : nom et courriel⇒Otra persona: nombre y correo
-Aucun co-auteur⇒Ningún coautor
-Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau⇒Mirar en GitHub cada 20 minutos si hay novedades
-Annulation de la dernière action…⇒Deshaciendo la última acción…
-Nouvelle exécution de l'action…⇒Rehaciendo la acción…
-Annuler ⇒Deshacer 
- (Ctrl + Z)⇒ (Ctrl + Z)
-Refaire ⇒Rehacer 
- (Maj + Ctrl + Z)⇒ (Mayús + Ctrl + Z)
-Image trop grosse pour être montrée (plus de 20 Mo).⇒Imagen demasiado grande para mostrarla (más de 20 MB).
-N'existe pas dans cette version.⇒No existe en esta versión.
-Les zones claires ont changé ; ce qui est noir n'a pas changé.⇒Las zonas claras cambiaron; lo que está en negro no cambió.
-Les deux images n'ont pas la même taille : la comparaison des zones est approximative.⇒Las dos imágenes no tienen el mismo tamaño: la comparación de zonas es aproximada.
-Différences⇒Diferencias
-Avant⇒Antes
-Après⇒Después
-C'est refait : ⇒Rehecho: 
-C'est annulé : ⇒Deshecho: 
- Pour le refaire : Maj + Ctrl + Z.⇒ Para rehacerlo: Mayús + Ctrl + Z.
-1 nouvel enregistrement est sur GitHub.⇒1 nuevo guardado está en GitHub.
- nouveaux enregistrements sont sur GitHub.⇒ nuevos guardados están en GitHub.
- Cliquez sur « Récupérer » pour les recevoir.⇒ Pulse «Recibir» para recibirlos.
-Avec :⇒Con:
-Personne d'autre n'a encore enregistré dans ce dépôt. Ajoutez une personne ci-dessous.⇒Nadie más ha guardado aún en este repositorio. Añada una persona abajo.
-Écrivez le nom puis le courriel entre < >, par exemple : Marie Tremblay <marie@exemple.com>⇒Escriba el nombre y luego el correo entre < >, por ejemplo: Marie Tremblay <marie@ejemplo.com>
-Vous avez arrêté l'opération. Rien n'est abîmé : vous pouvez la recommencer quand vous voulez.⇒Detuvo la operación. Nada se ha dañado: puede volver a empezarla cuando quiera.
-Co-auteur invalide : indiquez un nom et un courriel, par exemple « Marie Tremblay <marie@exemple.com> ».⇒Coautor no válido: indique un nombre y un correo, por ejemplo «Marie Tremblay <marie@ejemplo.com>».
-Ce fichier n'est pas une image.⇒Este archivo no es una imagen.
-Il n'y a rien à annuler pour le moment.⇒No hay nada que deshacer por ahora.
-Il n'y a rien à refaire.⇒No hay nada que rehacer.
-D'autres changements ont eu lieu depuis cette action : elle ne peut plus être défaite ainsi. Utilisez l'Historique, ou Outils › Retrouver un travail perdu.⇒Han ocurrido otros cambios desde esta acción: ya no se puede deshacer así. Use el Historial, o Herramientas › Recuperar un trabajo perdido.
-Cet enregistrement est déjà sur GitHub : il ne peut plus être défait ici. Utilisez plutôt Historique › Annuler ce changement.⇒Este guardado ya está en GitHub: ya no se puede deshacer aquí. Use mejor Historial › Deshacer este cambio.
-Vos changements en cours touchent les mêmes fichiers : enregistrez-les ou mettez-les de côté, puis recommencez.⇒Sus cambios en curso tocan los mismos archivos: guárdelos o apártelos y vuelva a intentarlo.
-l'enregistrement « %s »⇒el guardado «%s»
-la correction du dernier enregistrement⇒la corrección del último guardado
-l'annulation du dernier enregistrement⇒la anulación del último guardado
-l'annulation d'un changement de l'historique⇒la anulación de un cambio del historial
-la prise d'un enregistrement d'une autre branche⇒la toma de un guardado de otra rama
-la réorganisation des enregistrements⇒la reorganización de los guardados
-la fusion de la branche « %s »⇒la fusión de la rama «%s»
-la récupération depuis GitHub⇒la recepción desde GitHub
-la création de la branche « %s »⇒la creación de la rama «%s»
-la création de l'étiquette « %s »⇒la creación de la etiqueta «%s»
-la suppression de la branche « %s »⇒la eliminación de la rama «%s»
-le renommage de la branche « %s »⇒el cambio de nombre de la rama «%s»
-la suppression de l'étiquette « %s »⇒la eliminación de la etiqueta «%s»
-le passage à la branche « %s »⇒el cambio a la rama «%s»
-l'annulation des changements de %d fichier(s)⇒la anulación de los cambios de %d archivo(s)
-la suppression de %d fichier(s)⇒la eliminación de %d archivo(s)
-l'ajout de %d fichier(s) glissé(s)⇒la adición de %d archivo(s) arrastrado(s)
-la mise de côté de vos changements⇒el apartado de sus cambios
-la suppression de changements mis de côté⇒la eliminación de cambios apartados
-Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé.⇒Detener el envío, la recepción o la copia en curso. Nada se daña.
-Supprimer les branches déjà fusionnées⇒Eliminar las ramas ya fusionadas
-Supprimer les branches déjà fusionnées (⇒Eliminar las ramas ya fusionadas (
-Supprimer ces ⇒¿Eliminar estas 
- branches déjà fusionnées dans « ⇒ ramas ya fusionadas en «
- » ?\n\n⇒»?\n\n
-\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet.⇒\n\nSu trabajo ya está en la rama actual: no se pierde nada. Ctrl + Z las devuelve.
-Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.⇒¿Eliminarlas también en GitHub?\n\nAceptar: también en GitHub (no se podrá deshacer con Ctrl + Z).\nCancelar: solo en este ordenador.
-1 branche supprimée⇒1 rama eliminada
- branches supprimées⇒ ramas eliminadas
- (aussi sur GitHub : ⇒ (también en GitHub: 
-\nGardées, car pas encore fusionnées : ⇒\nConservadas, porque aún no están fusionadas: 
-Compte GitHub pour ce projet (vide : votre compte habituel)⇒Cuenta de GitHub para este proyecto (vacío: su cuenta habitual)
-Nom du compte, par exemple : nordily⇒Nombre de la cuenta, por ejemplo: nordily
-Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».⇒Este nombre de cuenta de GitHub no es válido. Escriba solo el nombre de la cuenta, por ejemplo «nordily».
-Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.⇒Ninguna rama que eliminar: no todas están fusionadas en la rama actual.
-la suppression de %d branche(s) déjà fusionnée(s)⇒la eliminación de %d rama(s) ya fusionada(s)
-Cacher ce message jusqu'au prochain lancement de Sloop.⇒Ocultar este mensaje hasta el próximo inicio de Sloop.
-Ajouter cette personne aux co-auteurs.⇒Añadir esta persona a los coautores.
-Relire tout de suite les demandes de fusion sur GitHub.⇒Volver a leer ahora mismo las solicitudes de fusión en GitHub.
-Garder ces co-auteurs pour le prochain enregistrement.⇒Conservar estos coautores para el próximo guardado.
-Voir tout le texte⇒Ver todo el texto
-Réduire le texte⇒Ver menos
-Afficher ou réduire la description complète de ce changement.⇒Mostrar u ocultar la descripción completa de este cambio.
-Préférences…⇒Preferencias…
-Préférences de Sloop⇒Preferencias de Sloop
-Préférences de Sloop (pour tous vos projets)⇒Preferencias de Sloop (para todos sus proyectos)
-Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒Estas casillas se aplican enseguida, sin «Guardar».
-Ouvrir les préférences de Sloop : fenêtres guide, guide « Pour commencer », nouvelles versions, nouveautés sur GitHub.⇒Abrir las preferencias de Sloop: ventanas de guía, guía «Para empezar», nuevas versiones, novedades en GitHub.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -7954,7 +6773,7 @@ ESPAGNOL_CODE = [
     ("(n>1?b:a)", "(n===1?a:b)"), ('"fr-CA"', '"es-ES"'), ('"fr"', '"es"'), ('<html lang="fr">', '<html lang="es">'),
 ]
 LANGUES = {"en": (ANGLAIS, ANGLAIS_CODE), "es": (ESPAGNOL, ESPAGNOL_CODE)}
-CHAMPS = {"error", "warning", "failed", "warn", "diff", "text", "undo", "done", "next"}
+CHAMPS = {"error", "warning", "failed", "warn", "diff", "text"}
 
 
 # ---------- Guide complet (fenêtre « ? ») : français, anglais, espagnol ----------
@@ -7967,315 +6786,16 @@ def _g(texte):
     return re.sub(r"`(.+?)`", r"<code>\1</code>", texte)
 
 
-# ---------- Images du guide (schémas dessinés, dans les 3 langues, aux couleurs du thème) ----------
-
-_SL = {  # textes des schémas : (français, anglais, espagnol)
-    "dossier": ("Votre dossier", "Your folder", "Su carpeta"),
-    "dossier2": ("les fichiers où vous travaillez", "the files you work on", "sus archivos de trabajo"),
-    "enreg": ("Vos enregistrements", "Your saves", "Sus guardados"),
-    "enreg2": ("sur votre ordinateur", "on your computer", "en su ordenador"),
-    "github2": ("en ligne, à l'abri", "online, kept safe", "en línea, a salvo"),
-    "b_enreg": ("Enregistrer", "Save", "Guardar"),
-    "b_envoyer": ("Envoyer", "Push", "Enviar"),
-    "b_recup": ("Récupérer", "Pull", "Recibir"),
-    "z_haut": ("Barre du haut : dépôt, synchroniser, lien, thème, réglages, aide, langue",
-               "Top bar: repository, sync, link, theme, settings, help, language",
-               "Barra superior: repositorio, sincronizar, ajustes, ayuda, idioma"),
-    "z_onglets": ("Les 4 onglets : Fichiers, Changements, Historique, Outils",
-                  "The 4 tabs: Files, Changes, History, Tools",
-                  "Las 4 pestañas: Archivos, Cambios, Historial, Herramientas"),
-    "z_cadre": ("Cadre GitHub : branches, récupérer, envoyer", "GitHub frame: branches, pull, push",
-                "Marco GitHub: ramas, recibir, enviar"),
-    "z_contenu": ("Le contenu de l'onglet choisi", "The content of the chosen tab", "El contenido de la pestaña elegida"),
-    "z_msg": ("Les messages de Sloop apparaissent ici", "Sloop's messages appear here", "Los mensajes de Sloop aparecen aquí"),
-    "main": ("main (branche principale)", "main (main branch)", "main (rama principal)"),
-    "idee": ("nouvelle-idee", "new-idea", "nueva-idea"),
-    "creer": ("1. Créer la branche", "1. Create the branch", "1. Crear la rama"),
-    "travail": ("2. Enregistrer dessus", "2. Save on it", "2. Guardar en ella"),
-    "fusion": ("3. Fusionner dans main", "3. Merge into main", "3. Fusionar en main"),
-    "intacte": ("main reste intacte pendant l'essai", "main stays untouched during the trial",
-                "main queda intacta durante la prueba"),
-    "votre": ("Votre version", "Your version", "Su versión"),
-    "recue": ("Version reçue", "Received version", "Versión recibida"),
-    "ligne_v": ("Bonjour à tous", "Hello everyone", "Hola a todos"),
-    "ligne_r": ("Salut tout le monde", "Hi everybody", "Buenas a todos"),
-    "meme": ("Même ligne, changée des deux côtés", "Same line, changed on both sides", "Misma línea, cambiada en los dos lados"),
-    "garder_m": ("Garder la mienne", "Keep mine", "Conservar la mía"),
-    "garder_r": ("Garder la reçue", "Keep received", "Conservar la recibida"),
-    "garder_d": ("Garder les deux", "Keep both", "Conservar las dos"),
-    "ctrlz": ("Ctrl + Z : défait la dernière action, pas encore envoyée",
-              "Ctrl + Z: undoes the last action, not pushed yet",
-              "Ctrl + Z: deshace la última acción, aún no enviada"),
-    "annch": ("« Annuler ce changement » : ajoute un enregistrement qui défait l'ancien",
-              "“Undo this change”: adds a save that undoes the old one",
-              "«Deshacer este cambio»: añade un guardado que deshace el antiguo"),
-    "e_a": ("Ajoute le menu", "Add the menu", "Añade el menú"),
-    "e_b": ("Change les couleurs", "Change the colours", "Cambia los colores"),
-    "e_c": ("Annule « Change les couleurs »", "Undo “Change the colours”", "Deshace «Cambia los colores»"),
-    "historique_garde": ("L'historique garde tout", "The history keeps everything", "El historial lo guarda todo"),
-    "avant": ("Avant", "Before", "Antes"),
-    "apres": ("Maintenant", "Now", "Ahora"),
-    "retire": ("ligne retirée", "line removed", "línea quitada"),
-    "ajoutee": ("ligne ajoutée", "line added", "línea añadida"),
-    "num": ("numéro de ligne", "line number", "número de línea"),
-    "case": ("case : n'enregistrer que ces lignes", "box: save only these lines", "casilla: guardar solo estas líneas"),
-    "cote": ("Côte à côte", "Side by side", "Lado a lado"),
-    "diffs": ("Différences", "Differences", "Diferencias"),
-    "diffs2": ("ce qui a changé s'allume", "what changed lights up", "lo que cambió se ilumina"),
-    "titre": ("Titre : une ligne courte", "Title: one short line", "Título: una línea corta"),
-    "desc": ("Description : le détail, sur plusieurs lignes", "Description: the details, on several lines",
-             "Descripción: el detalle, en varias líneas"),
-    "coaut": ("Co-auteurs : ceux qui ont travaillé avec vous", "Co-authors: those who worked with you",
-              "Coautores: quienes trabajaron con usted"),
-    "m_titre": ("Corrige le menu du site", "Fix the site menu", "Corrige el menú del sitio"),
-    "m_l1": ("- index.html : lien Contact réparé", "- index.html: Contact link fixed", "- index.html: enlace Contacto arreglado"),
-    "m_l2": ("- style.css : menu lisible sur téléphone", "- style.css: menu readable on phones",
-             "- style.css: menú legible en el teléfono"),
-    "voirtout": ("Voir tout le texte", "Show the full text", "Ver todo el texto"),
-    "hist_l": ("Dans l'Historique : titre, description complète, auteur et date",
-               "In the History: title, full description, author and date",
-               "En el Historial: título, descripción completa, autor y fecha"),
-    "fusionnee": ("déjà fusionnée : peut partir", "already merged: can go", "ya fusionada: puede irse"),
-    "actuelle": ("branche actuelle : gardée", "current branch: kept", "rama actual: se conserva"),
-    "pasfus": ("pas fusionnée : gardée", "not merged: kept", "no fusionada: se conserva"),
-    "nettoyer": ("Supprimer les branches déjà fusionnées", "Delete branches already merged",
-                 "Eliminar las ramas ya fusionadas"),
-    "envoi": ("Envoi vers GitHub…", "Pushing to GitHub…", "Enviando a GitHub…"),
-    "arreter": ("Arrêter", "Stop", "Detener"),
-    "arr2": ("Trop long ? « Arrêter » coupe l'opération. Rien n'est abîmé, vous pouvez recommencer.",
-             "Too long? “Stop” ends the operation. Nothing is damaged; you can start again.",
-             "¿Demasiado largo? «Detener» corta la operación. Nada se estropea; puede volver a empezar."),
-}
-_SLI = {"fr": 0, "en": 1, "es": 2}
-
-
-def _schema(nom, lg):
-    """Un schéma SVG simple, pour montrer d'un coup d'œil ce que le texte explique."""
-    i = _SLI.get(lg, 0)
-    t = lambda k: html.escape(_SL[k][i])
-
-    def txt(x, y, k, c="t", a="start", w="400", s=13):
-        return '<text x="%d" y="%d" class="z-%s" text-anchor="%s" font-weight="%s" font-size="%d">%s</text>' % (
-            x, y, c, a, w, s, t(k) if k in _SL else html.escape(k))
-
-    def boite(x, y, w, h, c="b", r=10):
-        return '<rect x="%d" y="%d" width="%d" height="%d" rx="%d" class="z-%s"/>' % (x, y, w, h, r, c)
-
-    def fleche(x1, y1, x2, y2, c="ln"):
-        return '<line x1="%d" y1="%d" x2="%d" y2="%d" class="z-%s" marker-end="url(#gfa-%s)"/>' % (x1, y1, x2, y2, c, nom)
-
-    def point(x, y, c="pt"):
-        return '<circle cx="%d" cy="%d" r="7" class="z-%s"/>' % (x, y, c)
-
-    W, H, p = 640, 200, []
-    if nom == "trajet":
-        H = 190
-        for n, (x, k1, k2) in enumerate(((10, "dossier", "dossier2"), (235, "enreg", "enreg2"), (460, "GitHub", "github2"))):
-            p += [boite(x, 30, 170, 78, "a" if n == 2 else "b"), txt(x + 85, 62, k1, a="middle", w="700", s=15),
-                  txt(x + 85, 84, k2, "m", "middle", s=12)]
-        p += [fleche(182, 58, 230, 58), txt(206, 22, "b_enreg", "k", "middle", "700", 12),
-              fleche(407, 58, 455, 58), txt(431, 22, "b_envoyer", "k", "middle", "700", 12),
-              '<path d="M545 112 C545 165 95 165 95 116" class="z-ln2" marker-end="url(#gfa-%s)"/>' % nom,
-              txt(320, 178, "b_recup", "k", "middle", "700", 12)]
-    elif nom == "ecran":
-        H = 320
-        p += [boite(10, 10, 400, 300, "b", 8), '<rect x="10" y="10" width="400" height="34" rx="8" class="z-bar"/>',
-              '<rect x="10" y="30" width="400" height="14" class="z-bar"/>']
-        for x in (60, 150, 290, 330, 360, 385):
-            p.append('<rect x="%d" y="19" width="%d" height="16" rx="4" class="z-barb"/>' % (x, 70 if x == 150 else 18))
-        for n, x in enumerate((24, 104, 184, 264)):
-            p.append('<rect x="%d" y="54" width="%d" height="8" rx="3" class="z-%s"/>' % (x, 60, "acc" if n == 0 else "ln3"))
-        p += ['<rect x="70" y="74" width="280" height="24" rx="6" class="z-bar"/>']
-        for x in (82, 150, 220, 290):
-            p.append('<rect x="%d" y="82" width="45" height="8" rx="3" class="z-barb"/>' % x)
-        p += [boite(24, 108, 372, 150, "bg", 6)]
-        for y in (122, 142, 162, 182, 202):
-            p.append('<rect x="36" y="%d" width="%d" height="9" rx="3" class="z-ln3"/>' % (y, 300 if y % 40 else 220))
-        p += ['<rect x="110" y="272" width="200" height="22" rx="11" class="z-bar"/>']
-        zones = ((210, 27, "z_haut"), (300, 58, "z_onglets"), (350, 86, "z_cadre"), (396, 175, "z_contenu"), (310, 283, "z_msg"))
-        for n, (x, y, k) in enumerate(zones, 1):
-            ty = 26 + (n - 1) * 62
-            p += ['<line x1="%d" y1="%d" x2="438" y2="%d" class="z-ln3s"/>' % (x, y, ty - 4),
-                  '<circle cx="450" cy="%d" r="11" class="z-num"/>' % (ty - 4),
-                  '<text x="450" y="%d" class="z-numt" text-anchor="middle" font-weight="700" font-size="12">%d</text>' % (ty, n)]
-            mots, lignes, cur = _SL[k][i].split(" "), [], ""
-            for m in mots:
-                if len(cur) + len(m) > 25 and cur:
-                    lignes.append(cur)
-                    cur = m
-                else:
-                    cur = (cur + " " + m).strip()
-            lignes.append(cur)
-            for j, l in enumerate(lignes[:4]):
-                p.append('<text x="468" y="%d" class="z-t" font-size="12">%s</text>' % (ty + j * 15, html.escape(l)))
-    elif nom == "branches":
-        H = 200
-        p += ['<line x1="30" y1="130" x2="610" y2="130" class="z-ln"/>',
-              '<path d="M150 130 C190 130 190 60 230 60 L430 60 C470 60 470 130 510 130" class="z-ln2"/>']
-        for x in (60, 110, 150, 300, 510, 570):
-            p.append(point(x, 130))
-        for x in (260, 340, 400):
-            p.append(point(x, 60, "pt2"))
-        p += ['<rect x="470" y="140" width="0" height="0"/>', txt(30, 160, "main", "t", w="700"),
-              txt(260, 40, "idee", "k2", w="700"), txt(150, 185, "creer", "m", "middle", s=12),
-              txt(340, 90, "travail", "m", "middle", s=12), txt(510, 185, "fusion", "m", "middle", s=12),
-              txt(330, 155, "intacte", "m", "middle", s=12)]
-    elif nom == "conflit":
-        H = 210
-        p += [txt(320, 22, "meme", "m", "middle", s=12),
-              boite(20, 34, 280, 92, "add"), txt(36, 58, "votre", "t", w="700"),
-              '<text x="36" y="92" class="z-t" font-family="monospace" font-size="14">%s</text>' % t("ligne_v"),
-              boite(340, 34, 280, 92, "del"), txt(356, 58, "recue", "t", w="700"),
-              '<text x="356" y="92" class="z-t" font-family="monospace" font-size="14">%s</text>' % t("ligne_r")]
-        for n, (x, k) in enumerate(((40, "garder_m"), (240, "garder_r"), (440, "garder_d"))):
-            p += [boite(x, 150, 160, 36, "btn", 8), txt(x + 80, 173, k, "bt", "middle", "700")]
-    elif nom == "annuler":
-        H = 230
-        p += [txt(20, 24, "ctrlz", "t", w="700"), '<line x1="40" y1="70" x2="300" y2="70" class="z-ln"/>']
-        for x in (60, 140, 220):
-            p.append(point(x, 70))
-        p += ['<circle cx="290" cy="70" r="7" class="z-ptx"/>', '<path d="M286 60 C272 38 238 40 228 58" class="z-ln2" marker-end="url(#gfa-%s)"/>' % nom,
-              txt(20, 120, "annch", "t", w="700"), '<line x1="40" y1="150" x2="560" y2="150" class="z-ln"/>']
-        for x, k in ((70, "e_a"), (250, "e_b")):
-            p += [point(x, 150), txt(x, 178, k, "m", "middle", s=12)]
-        p += [point(450, 150, "pt2"), txt(450, 178, "e_c", "k2", "middle", "700", 12),
-              txt(320, 212, "historique_garde", "m", "middle", s=12)]
-    elif nom == "diff":
-        H = 200
-        rows = (("12", " ", "  <h1>Bienvenue</h1>", "b"), ("13", "-", "  <p>Ouvert le lundi</p>", "del"),
-                ("13", "+", "  <p>Ouvert du lundi au samedi</p>", "add"), ("14", " ", "  <img src=\"logo.png\">", "b"))
-        for n, (num, s, code, c) in enumerate(rows):
-            y = 20 + n * 34
-            p += [boite(20, y, 400, 30, c, 4),
-                  '<text x="34" y="%d" class="z-m" font-family="monospace" font-size="12">%s</text>' % (y + 20, num),
-                  '<text x="64" y="%d" class="z-t" font-family="monospace" font-size="13">%s %s</text>' % (y + 20, s, html.escape(code))]
-            if c != "b":
-                p.append('<rect x="392" y="%d" width="16" height="16" rx="3" class="z-chk"/>' % (y + 7))
-        p += ['<line x1="430" y1="69" x2="470" y2="69" class="z-ln3s"/>', txt(476, 73, "retire", "kd", w="700"),
-              '<line x1="430" y1="103" x2="470" y2="103" class="z-ln3s"/>', txt(476, 107, "ajoutee", "ka", w="700"),
-              '<line x1="40" y1="158" x2="40" y2="176" class="z-ln3s"/>', txt(28, 192, "num", "m", s=12),
-              '<line x1="400" y1="158" x2="400" y2="176" class="z-ln3s"/>', txt(250, 192, "case", "m", s=12)]
-    elif nom == "images":
-        H = 152
-
-        def dessin(x, y, chg):
-            r = [boite(x, y, 120, 90, "bg", 6), '<circle cx="%d" cy="%d" r="18" class="z-sun"/>' % (x + 34, y + 30),
-                 '<path d="M%d %d l30 -34 l22 22 l14 -14 l34 26 z" class="z-mont"/>' % (x + 4, y + 86)]
-            if chg:
-                r.append('<rect x="%d" y="%d" width="26" height="20" rx="3" class="z-maison"/>' % (x + 82, y + 18))
-            return r
-        p += [txt(150, 22, "cote", "t", "middle", "700")] + dessin(20, 34, False) + dessin(160, 34, True)
-        p += [txt(80, 142, "avant", "m", "middle", s=12), txt(220, 142, "apres", "m", "middle", s=12),
-              txt(470, 22, "diffs", "t", "middle", "700"), boite(410, 34, 120, 90, "dark", 6),
-              '<rect x="492" y="52" width="26" height="20" rx="3" class="z-glow"/>',
-              txt(470, 142, "diffs2", "m", "middle", s=12), fleche(300, 79, 400, 79)]
-    elif nom == "message":
-        H = 250
-        p += [boite(20, 16, 380, 150, "b", 8),
-              '<text x="36" y="44" class="z-t" font-weight="700" font-size="14">%s</text>' % t("m_titre"),
-              '<text x="36" y="80" class="z-t" font-size="13">%s</text>' % t("m_l1"),
-              '<text x="36" y="100" class="z-t" font-size="13">%s</text>' % t("m_l2"),
-              boite(36, 128, 96, 24, "chip", 12), '<text x="84" y="145" class="z-t" text-anchor="middle" font-size="12">Marie L.</text>',
-              boite(140, 128, 92, 24, "chip", 12), '<text x="186" y="145" class="z-t" text-anchor="middle" font-size="12">Paul R.</text>']
-        for y, k in ((40, "titre"), (90, "desc"), (140, "coaut")):
-            p += ['<line x1="404" y1="%d" x2="424" y2="%d" class="z-ln3s"/>' % (y, y)]
-            mots, lignes, cur = _SL[k][i].split(" "), [], ""
-            for m in mots:
-                if len(cur) + len(m) > 26 and cur:
-                    lignes.append(cur)
-                    cur = m
-                else:
-                    cur = (cur + " " + m).strip()
-            lignes.append(cur)
-            for j, l in enumerate(lignes[:3]):
-                p.append('<text x="430" y="%d" class="z-t" font-size="12">%s</text>' % (y + 4 + j * 15, html.escape(l)))
-        p += [txt(20, 196, "hist_l", "m", s=12), boite(20, 204, 380, 40, "bg", 6),
-              '<text x="32" y="221" class="z-t" font-weight="600" font-size="12">%s</text>' % t("m_titre"),
-              '<text x="32" y="237" class="z-k" font-size="11" text-decoration="underline">%s</text>' % t("voirtout")]
-    elif nom == "nettoyer":
-        H = 200
-        for n, (k, c, nm) in enumerate((("actuelle", "b", "main"), ("fusionnee", "fade", "ancien-menu"),
-                                        ("fusionnee", "fade", "correction-logo"), ("pasfus", "b", "essai-couleurs"))):
-            y = 14 + n * 38
-            p += [boite(20, y, 300, 32, c, 6), '<text x="34" y="%d" class="z-t" font-weight="700" font-size="13">%s</text>' % (y + 21, nm),
-                  txt(340, y + 21, k, "kd" if c == "fade" else "m", w="700" if c == "fade" else "400", s=12)]
-        p += [boite(20, 166, 300, 30, "btn", 8), txt(170, 186, "nettoyer", "bt", "middle", "700", 12)]
-    elif nom == "arreter":
-        H = 130
-        p += ['<rect x="120" y="14" width="400" height="52" rx="26" class="z-bar"/>',
-              '<circle cx="152" cy="40" r="10" class="z-spin"/>',
-              '<text x="174" y="45" class="z-baron" font-weight="700" font-size="14">%s</text>' % t("envoi"),
-              '<rect x="410" y="25" width="90" height="30" rx="15" class="z-stop"/>',
-              '<text x="455" y="45" class="z-stopt" text-anchor="middle" font-weight="700" font-size="13">%s</text>' % t("arreter"),
-              txt(320, 100, "arr2", "m", "middle", s=12)]
-    else:
-        return ""
-    defs = ('<defs><marker id="gfa-%s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-            '<path d="M0 0L10 5L0 10z" class="z-arr"/></marker></defs>' % nom)
-    return '<svg class="gsv" viewBox="0 0 %d %d" role="img" aria-hidden="true">%s%s</svg>' % (W, H, defs, "".join(p))
-
-
-_IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
- "debut": [("trajet", 4, ("Le trajet de votre travail. « Enregistrer » garde une photo de vos fichiers sur votre ordinateur ; « Envoyer » la met sur GitHub ; « Récupérer » ramène ce qui a changé en ligne.",
-                          "How your work travels. “Save” keeps a snapshot of your files on your computer; “Push” puts it on GitHub; “Pull” brings back what changed online.",
-                          "El camino de su trabajo. «Guardar» conserva una foto de sus archivos en su ordenador; «Enviar» la pone en GitHub; «Recibir» trae lo que cambió en línea."))],
- "haut": [("ecran", 1, ("Le plan de l'écran. Chaque numéro est une zone : ce guide les explique dans le même ordre.",
-                        "The screen map. Each number is an area; this guide explains them in the same order.",
-                        "El plano de la pantalla. Cada número es una zona; esta guía las explica en el mismo orden."))],
- "github": [("arreter", 4, ("La bulle d'attente pendant un envoi ou une récupération. Le bouton « Arrêter » coupe l'opération sans rien abîmer.",
-                            "The waiting bubble during a push or pull. The “Stop” button ends the operation without damaging anything.",
-                            "La burbuja de espera durante un envío o una recepción. El botón «Detener» corta la operación sin estropear nada."))],
- "changements": [("diff", 2, ("Lire les différences. En rouge ce qui est retiré, en vert ce qui est ajouté ; le numéro dit à quelle ligne du fichier. Les cases permettent de n'enregistrer que certaines lignes.",
-                              "Reading the differences. Red is what was removed, green what was added; the number says which line of the file. The boxes let you save only some lines.",
-                              "Leer las diferencias. En rojo lo quitado, en verde lo añadido; el número indica la línea del archivo. Las casillas permiten guardar solo algunas líneas.")),
-                 ("images", 8, ("Pour une image. « Côte à côte » montre l'avant et maintenant ; « Différences » éteint ce qui est pareil et allume seulement ce qui a changé.",
-                                "For an image. “Side by side” shows before and now; “Differences” darkens what is the same and lights up only what changed.",
-                                "Para una imagen. «Lado a lado» muestra el antes y el ahora; «Diferencias» oscurece lo igual e ilumina solo lo que cambió."))],
- "message": [("message", 2, ("Un bon message : un titre court sur la première ligne, puis le détail. Les co-auteurs s'ajoutent en bas. L'Historique affiche ensuite tout le texte (« Voir tout le texte »).",
-                             "A good message: a short title on the first line, then the details. Co-authors are added at the bottom. The History then shows the whole text (“Show the full text”).",
-                             "Un buen mensaje: un título corto en la primera línea y luego el detalle. Los coautores se añaden abajo. El Historial muestra después todo el texto («Ver todo el texto»)."))],
- "branches": [("branches", 1, ("Une branche est un chemin d'essai. Vous enregistrez dessus autant que vous voulez ; main ne change pas tant que vous ne fusionnez pas.",
-                               "A branch is a trial path. You save on it as much as you like; main does not change until you merge.",
-                               "Una rama es un camino de prueba. Guarde en ella cuanto quiera; main no cambia hasta que fusione.")),
-              ("nettoyer", 4, ("Le nettoyage des branches : seules les branches déjà fusionnées partent. La branche actuelle et celles encore en travail sont gardées.",
-                               "Cleaning up branches: only branches already merged go. The current branch and those still in progress are kept.",
-                               "Limpieza de ramas: solo se van las ramas ya fusionadas. La rama actual y las que siguen en curso se conservan."))],
- "annuler": [("annuler", 2, ("Deux façons de revenir en arrière. Ctrl + Z efface la dernière action tant qu'elle n'est pas envoyée. « Annuler ce changement » ajoute un nouvel enregistrement : rien ne disparaît de l'historique.",
-                             "Two ways to go back. Ctrl + Z erases the last action while it is not pushed. “Undo this change” adds a new save: nothing disappears from the history.",
-                             "Dos maneras de volver atrás. Ctrl + Z borra la última acción mientras no esté enviada. «Deshacer este cambio» añade un guardado nuevo: nada desaparece del historial."))],
- "conflit": [("conflit", 1, ("Un conflit : la même ligne a changé chez vous et sur GitHub. Sloop ne choisit pas à votre place ; un clic suffit pour décider.",
-                             "A conflict: the same line changed on your side and on GitHub. Sloop does not choose for you; one click decides.",
-                             "Un conflicto: la misma línea cambió en su lado y en GitHub. Sloop no elige por usted; un clic basta para decidir."))],
-}
-
-
-def _avec_images(sections, lg):
-    """Ajoute les schémas aux bons endroits du guide (même place dans les trois langues)."""
-    i = _SLI.get(lg, 0)
-    out = []
-    for cle, tit, blocs in sections:
-        blocs = list(blocs)
-        for nom, pos, leg in sorted(_IMAGES.get(cle, []), key=lambda x: -x[1]):
-            blocs.insert(min(pos, len(blocs)), ("img", nom, leg[i]))
-        out.append((cle, tit, blocs))
-    return out
-
-
-def _guide(titre, sections, lg="fr"):
-    """sections : [(clé, titre, [bloc, ...])] ; bloc = texte, [puces], [(gauche, droite), ...] pour un tableau,
-    ("1.", [étapes]) pour une liste numérotée, ou ("!", texte) pour un encadré « bon à savoir »."""
-    toc, corps, cles = [], [], {}
-    for n, (cle, tit, blocs) in enumerate(sections, 1):
-        cles["gs-" + cle] = n
+def _guide(titre, sections):
+    """sections : [(titre, [bloc, ...])] ; bloc = texte, [puces] ou [(gauche, droite), ...] pour un tableau,
+    ou ("1.", [étapes]) pour une liste numérotée."""
+    toc, corps = [], []
+    for n, (tit, blocs) in enumerate(sections, 1):
         toc.append('<a href="#gs%d">%s</a>' % (n, _g(tit)))
         corps.append('<section id="gs%d"><h4>%s</h4>' % (n, _g(tit)))
         for b in blocs:
             if isinstance(b, str):
                 corps.append("<p>%s</p>" % _g(b))
-            elif isinstance(b, tuple) and b[0] == "img":
-                corps.append('<figure class="gfig">%s<figcaption>%s</figcaption></figure>' % (_schema(b[1], lg), _g(b[2])))
-            elif isinstance(b, tuple) and b[0] == "!":
-                corps.append('<p class="gnote">%s</p>' % _g(b[1]))
             elif isinstance(b, tuple):
                 corps.append("<ol>%s</ol>" % "".join("<li>%s</li>" % _g(x) for x in b[1]))
             elif b and isinstance(b[0], tuple):
@@ -8284,826 +6804,549 @@ def _guide(titre, sections, lg="fr"):
             else:
                 corps.append("<ul>%s</ul>" % "".join("<li>%s</li>" % _g(x) for x in b))
         corps.append("</section>")
-    return {"title": titre, "toc": "".join(toc), "body": "".join(corps), "keys": cles}
+    return {"title": titre, "toc": "".join(toc), "body": "".join(corps)}
 
 
-GFR = [
- ("debut", "Bienvenue dans Sloop", [
-  "Sloop met vos fichiers en sécurité sur GitHub, sans aucune commande à taper. Ce guide part de zéro : lisez « Les mots à connaître » et « Premiers pas », puis revenez ici quand vous cherchez un bouton précis.",
-  ("!", "Pas d'inquiétude : avec Sloop, presque tout se défait. **Ctrl + Z** annule la dernière action, et ce qui est supprimé passe d'abord par la **corbeille de l'application**."),
-  "**Comment ça marche, en une image** : votre travail passe par trois endroits.",
-  ("1.", ["**Votre dossier** : les fichiers sur lesquels vous travaillez, comme d'habitude.",
-          "**Vos enregistrements** : quand vous cliquez sur « Enregistrer », Sloop garde une photo de vos fichiers sur votre ordinateur, avec un message.",
-          "**GitHub** : quand vous cliquez sur « Envoyer », ces photos partent en ligne. Elles sont à l'abri, et d'autres peuvent travailler avec vous."]),
-  "Dans l'autre sens, **Récupérer** ramène sur votre ordinateur ce qui a changé sur GitHub.",
-  "**Ce qu'il vous faut** :",
-  ["**Git**, installé sur l'ordinateur (gratuit, sur git-scm.com). Vous n'aurez jamais à l'utiliser vous-même : Sloop s'en occupe.",
-   "Un **compte GitHub** (gratuit), pour envoyer vos fichiers en ligne.",
-   "Sloop s'ouvre dans votre navigateur, mais tout se passe sur votre ordinateur : personne d'autre n'y a accès. Fermer l'onglet arrête Sloop."],
-  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**. Dans « Contrôle de code source », Sloop a aussi sa liste : fichiers changés, message proposé, Enregistrer et envoyer ; et des lettres en couleur à côté des fichiers dans l'Explorateur. Dans l'éditeur, les lignes changées sont surlignées en rouge."),
-  "**Pour vous aider en chemin** :",
-  ["Les **fenêtres guide** expliquent chaque page la première fois que vous l'ouvrez (voir « Vos préférences »).",
-   "Passez la souris sur un bouton : une **info-bulle** dit ce qu'il fait.",
-   "**F1** ouvre cette aide directement à la section de l'écran où vous êtes.",
-   "Pendant une action longue (envoi, récupération, copie), une **bulle bleue** au milieu de la fenêtre dit ce que fait Sloop. Son bouton **Arrêter** l'interrompt sans rien abîmer."]]),
- ("mots", "Les mots à connaître", [
-  "Sloop utilise peu de mots techniques. Les voici, du plus courant au plus rare.",
-  [("Dépôt (ou projet)", "Un dossier suivi par Sloop, par exemple « Site-du-chalet ». Sloop garde l'historique de tout ce qui s'y passe."),
-   ("Enregistrer", "Garder une photo de vos fichiers sur votre ordinateur, avec un message qui dit ce que vous avez changé. Un enregistrement ne part pas en ligne tout seul."),
-   ("Envoyer", "Mettre vos enregistrements sur GitHub."),
-   ("Récupérer", "Recevoir sur votre ordinateur ce qui a changé sur GitHub (par exemple le travail d'une autre personne)."),
-   ("Historique", "La liste de tous les enregistrements, du plus récent au plus ancien. On peut toujours y revenir."),
-   ("Branche", "Une version parallèle du projet, pour essayer une idée sans toucher à la version principale (souvent appelée `main`)."),
-   ("Fusionner", "Ajouter le travail d'une branche dans une autre."),
-   ("Conflit", "La même ligne d'un fichier a été changée de deux façons différentes. Sloop vous demande laquelle garder."),
-   ("Demande de fusion", "Sur GitHub, une demande pour ajouter une branche à la branche principale, après relecture par une autre personne (en anglais : « pull request »)."),
-   ("Étiquette", "Un nom posé sur une version importante, par exemple « v1.0 »."),
-   ("Corbeille de l'application", "Le dossier où Sloop range une copie de tout ce qu'il supprime ou remplace. Rien n'y est effacé pour de bon.")]]),
- ("premiers", "Premiers pas : votre premier envoi", [
-  "Suivez ces étapes une fois. Ensuite, le travail de tous les jours ne demande que deux clics.",
-  ("1.", ["**Ajoutez votre dossier** : sur l'écran d'accueil, cliquez sur **+ Ajouter un dépôt**, puis **Depuis mon ordinateur**, et choisissez le dossier de votre projet.",
-          "**Vérifiez votre nom et votre courriel** : Sloop les demande la première fois. Ils accompagnent chacun de vos enregistrements.",
-          "**Reliez le dossier à GitHub** : cliquez sur **Lien GitHub**, puis **Se connecter à GitHub** (une fenêtre GitHub s'ouvre ; Sloop ne voit jamais votre mot de passe). Cliquez ensuite sur **Créer sur GitHub** pour créer le dépôt en ligne, privé ou public.",
-          "**Ouvrez l'onglet « Changements »** : tous vos fichiers y sont, cochés et marqués « Nouveau ».",
-          "**Écrivez un message**, par exemple « Première version du site », ou cliquez sur **Utiliser ce message** pour garder celui que Sloop propose.",
-          "**Cliquez sur « Enregistrer et envoyer »**. Quand le message vert apparaît, vos fichiers sont sur GitHub."]),
-  ("!", "Vous vous êtes trompé ? Cliquez sur **↶ Annuler** dans le message qui suit l'action, ou appuyez sur **Ctrl + Z**, tant que rien n'est parti sur GitHub.")]),
- ("jour", "Le travail de tous les jours", [
-  "Une fois le projet relié à GitHub, la routine tient en quatre gestes.",
-  ("1.", ["**En commençant** : cliquez sur **Récupérer**, surtout si quelqu'un d'autre travaille sur le projet. (Sloop regarde aussi tout seul toutes les 20 minutes et vous prévient quand il y a du nouveau.)",
-          "**Travaillez** normalement dans vos fichiers, avec vos programmes habituels.",
-          "**Dans « Changements »**, cliquez sur chaque fichier pour vérifier ce qui a changé : en vert ce qui est ajouté, en rouge ce qui est enlevé.",
-          "**Écrivez un message** qui dit ce que vous avez fait, puis **Enregistrer et envoyer** (ou **Ctrl + Entrée**)."]),
-  "**Les bonnes habitudes** :",
-  ["Enregistrez souvent, par petites étapes : un enregistrement = une idée. C'est plus facile à relire et à défaire.",
-   "Un bon message commence par un verbe et dit le « quoi » : « Ajoute la page contact », « Corrige le prix du forfait ».",
-   "Pas d'Internet ? **Enregistrer seulement** garde votre travail sur l'ordinateur ; **Envoyer** le mettra sur GitHub plus tard."]]),
- ("depots", "Choisir, ajouter ou créer un dépôt", [
-  "L'écran d'accueil liste vos dépôts. Depuis un dépôt ouvert, revenez-y avec **Changer**, à côté du nom du dépôt.",
-  [("Chercher un dépôt", "Tapez quelques lettres pour filtrer la liste, puis cliquez sur un dépôt pour l'ouvrir."),
-   ("+ Ajouter un dépôt › Depuis mon ordinateur", "Un dossier déjà présent sur votre ordinateur, suivi par Git ou non."),
-   ("+ Ajouter un dépôt › Depuis GitHub ou un autre serveur", "Copie sur votre ordinateur un dépôt en ligne, à partir de son adresse."),
-   ("+ Ajouter un dépôt › Créer un nouveau dépôt", "Un projet vide, avec le nom de votre choix. Cochez **Créer aussi ce dépôt sur GitHub**, puis choisissez **Privé** (vous seul) ou **Public** (tout le monde)."),
-   ("Retirer ce projet de la liste", "Dans « Réglages du projet » : le projet disparaît de Sloop, mais **aucun fichier n'est effacé**.")],
-  ("!", "Vous avez déjà des dépôts sur GitHub ? **Synchroniser avec GitHub**, dans la barre du haut, vous propose de les copier sur votre ordinateur en une fois.")]),
- ("haut", "La barre du haut", [
-  "Cette barre bleu marine est toujours visible. De gauche à droite :",
-  [("Sloop __VERSION__", "Le nom et le numéro de votre version de Sloop."),
-   ("Dépôt ouvert · Changer", "Le dépôt affiché. **Changer** ouvre la liste de vos dépôts."),
-   ("Synchroniser avec GitHub", "Récupère en une fois les dernières versions de **tous** vos dépôts, et peut copier sur votre ordinateur ceux que vous n'avez pas encore. La première fois, Sloop demande de vous connecter à GitHub et votre nom."),
-   ("Lien GitHub", "Votre compte GitHub et le lien de ce dépôt avec GitHub (voir « Lien GitHub et comptes »)."),
-   ("◐ (Thème)", "Les couleurs : automatique (comme Windows), clair ou sombre. Chaque clic passe au suivant."),
-   ("⚙ (Réglages)", "Les réglages du dépôt ouvert (voir « Réglages du projet »)."),
-   ("? (Aide)", "Ouvre cette aide. **F1** l'ouvre à la bonne section."),
-   ("Français / English / Español", "La langue de Sloop.")],
-  "Quand une nouvelle version de Sloop existe, une bande s'affiche sous cette barre : **Voir la nouvelle version**, **Plus tard** ou **Ne plus me prévenir pour cette version**."]),
- ("github", "Le cadre GitHub : envoyer, récupérer, suivre", [
-  "Sous la barre du haut, le cadre bleu marine regroupe tout ce qui touche à votre dépôt **en ligne**.",
-  [("GitHub (nuage)", "Ouvre la page du dépôt sur GitHub, à la branche en cours. Il s'active quand le dépôt est relié à GitHub."),
-   ("Branches", "Ouvre la fenêtre des branches (voir « Les branches »)."),
-   ("main (liste)", "La branche en cours. Choisissez-en une autre, **+ Nouvelle branche…** pour en créer une, ou **Gérer les branches…**."),
-   ("Demandes de fusion (2)", "Pour un dépôt sur GitHub : les demandes ouvertes, avec leurs **vérifications** (réussies, échouées, en cours) et leur **relecture** (approuvée, changements demandés, en attente). **Ouvrir sur GitHub** permet de les lire ou de les accepter. Un point rose sur le bouton signale un problème."),
-   ("Récupérer", "Reçoit ce qui a changé sur GitHub. Le chiffre, par exemple « Récupérer (2) », dit combien d'enregistrements vous attendent."),
-   ("Envoyer (1)", "Ouvre la liste des enregistrements pas encore envoyés, avec leurs fichiers. Cochez ceux à envoyer (les plus anciens partent d'abord), puis **Envoyer**."),
-   ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est (voir « Vérifier le serveur »)."),
-   ("Actualiser", "Relit le dépôt et l'état de GitHub.")],
-  "**Sloop vous tient au courant** :",
-  ["Toutes les 20 minutes, il regarde s'il y a du nouveau sur GitHub et vous prévient (« 2 nouveaux enregistrements sont sur GitHub »). Il ne change rien à vos fichiers : c'est vous qui cliquez sur **Récupérer**.",
-   "Toutes les 5 minutes, il suit vos demandes de fusion et vous prévient quand une vérification échoue, qu'une relecture ou une nouvelle demande arrive.",
-   "Avant chaque envoi, il vérifie qu'aucun mot de passe ni fichier trop gros ne part (voir « Annuler, protéger et retrouver »)."]]),
- ("fichiers", "Écran « Fichiers du projet »", [
-  "À quoi sert cet écran : voir et ranger les fichiers du projet, comme dans l'Explorateur Windows. À gauche, les dossiers principaux ; au centre, le contenu du dossier ouvert.",
+GUIDE = {
+"fr": _guide("Guide de Sloop __VERSION__", [
+ ("Avant de commencer", [
+  "Sloop envoie vos fichiers sur GitHub sans ligne de commande. Ce guide explique chaque écran et chaque bouton, de haut en bas.",
+  ["**Git** doit être installé sur l'ordinateur (gratuit, sur git-scm.com). Sloop s'occupe de toutes les commandes.",
+   "Il vous faut un **compte GitHub** (gratuit) pour envoyer vos fichiers en ligne.",
+   "Sloop s'ouvre dans votre navigateur, mais il travaille seulement sur votre ordinateur. Personne d'autre ne peut y accéder.",
+   "Fermer l'onglet du navigateur arrête Sloop.",
+   "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : la case « Afficher le guide « Pour commencer » » en bas de cette aide.",
+   "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue au milieu de la fenêtre dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps.",
+   "**Fenêtres guide** : la première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Pour voir derrière, glissez son titre pour la déplacer (un double-clic sur le titre la remet au centre). Pour la revoir : le bouton « ? » en haut à droite de chaque fenêtre, ou « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche). Pour les afficher ou les masquer : la case « Afficher les fenêtres guide » (dans la fenêtre guide ou en bas de cette aide), ou le bouton **Fenêtres guide** à droite, sur la ligne de « Fichiers du projet » (sur l'écran des dépôts : à droite du titre)."]]),
+ ("Les mots à connaître", [[
+  ("Dépôt", "Un dossier de projet suivi par Git, par exemple « Site-du-chalet »."),
+  ("Enregistrer", "Garder une version de vos fichiers sur votre ordinateur, avec un message qui dit ce que vous avez changé."),
+  ("Envoyer", "Mettre vos enregistrements sur GitHub."),
+  ("Récupérer", "Recevoir sur votre ordinateur ce qui a changé sur GitHub."),
+  ("Branche", "Une version parallèle du projet. La branche principale s'appelle souvent `main`."),
+  ("Serveur", "L'endroit en ligne où se trouve votre dépôt, en général GitHub.")]]),
+ ("La barre du haut", [[
+  ("Sloop __VERSION__", "Le nom et le numéro de version de votre Sloop."),
+  ("Dépôt ouvert · Changer", "Montre le dépôt affiché. « Changer » ouvre la liste de vos dépôts pour en choisir un autre, en ajouter un ou en créer un."),
+  ("Synchroniser avec GitHub", "Va chercher les dernières versions de **tous** vos dépôts en une fois, et peut copier sur votre ordinateur les dépôts GitHub que vous n'avez pas encore."),
+  ("Lien GitHub", "Relie le dépôt ouvert à un dépôt sur GitHub, vérifie que le lien fonctionne, ou le crée sur GitHub."),
+  ("⚙ (Réglages)", "Ouvre les réglages du dépôt ouvert et de votre compte GitHub."),
+  ("? (Aide)", "Ouvre ce guide. La touche F1 l'ouvre directement à la bonne section."),
+  ("Français / English / Español", "Change la langue de Sloop : français, anglais ou espagnol.")]]),
+ ("Choisir, ajouter ou créer un dépôt", [
+  "Cliquez sur **Changer**, à côté du nom du dépôt.",
+  ["**Chercher un dépôt** : tapez quelques lettres pour filtrer la liste. Cliquez sur un dépôt pour l'ouvrir.",
+   "**+ Ajouter un dépôt** → **Depuis mon ordinateur** : un dossier déjà présent sur votre PC, suivi par Git ou non.",
+   "**+ Ajouter un dépôt** → **Depuis GitHub ou un autre serveur** : copie sur votre PC un dépôt en ligne, à partir de son adresse.",
+   "**+ Ajouter un dépôt** → **Créer un nouveau dépôt** : un projet vide. Cochez **Créer aussi ce dépôt sur GitHub**, puis choisissez **Privé** (vous seul) ou **Public** (tout le monde).",
+   "**Retirer ce projet de la liste** : il disparaît de Sloop, mais **aucun fichier n'est effacé**."]]),
+ ("La barre des onglets", [
+  "Le cadre bleu marine regroupe les actions sur votre dépôt en ligne, sur GitHub. La ligne du dessous regroupe les actions sur votre ordinateur : « Enregistrer sur mon ordinateur », « Récupérer des fichiers disparus » et « Ajouter des fichiers ou des dossiers » apparaissent seulement dans « Fichiers du projet ».", [
+  ("Fichiers du projet", "Vos fichiers et dossiers, comme dans l'Explorateur Windows."),
+  ("Changements (3)", "Les fichiers modifiés depuis le dernier enregistrement. Le chiffre indique combien."),
+  ("Historique", "Tous les enregistrements, avec la date et l'auteur."),
+  ("Fenêtres guide", "Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ». À droite, sur la ligne de « Fichiers du projet ». La petite case est cochée quand elles sont affichées."),
+  ("GitHub (nuage)", "Ouvre la page du dépôt sur GitHub, à la branche en cours, dans votre navigateur. Les boutons qui le suivent agissent sur votre dépôt en ligne. Il ne s'ouvre que si le dépôt est relié à GitHub."),
+  ("Branches", "Ouvre la fenêtre des branches (voir « Les branches »)."),
+  ("main (liste)", "La branche en cours. Choisissez-en une autre, **+ Nouvelle branche…** pour en créer une, ou **Gérer les branches…**."),
+  ("Récupérer", "Reçoit ce qui a changé sur GitHub pour ce dépôt."),
+  ("Envoyer (1)", "Ouvre une fenêtre qui liste les enregistrements pas encore envoyés, avec leurs fichiers. Cochez ceux à envoyer (les plus anciens partent d'abord), puis « Envoyer ». Le chiffre indique combien attendent."),
+  ("Vérifier le serveur", "Compare votre ordinateur avec GitHub et dit si tout y est."),
+  ("Actualiser", "Relit le dépôt et l'état du serveur."),
+  ("Enregistrer sur mon ordinateur", "Copie les fichiers et dossiers cochés dans « Fichiers du projet » vers un dossier de votre choix. Une fenêtre s'ouvre pour choisir le dossier, directement dans le dernier dossier choisi pour ce projet. Sloop suit ensuite la copie : si elle est modifiée, le fichier affiche « Nouvelle version » et « Mettre à jour » la ramène dans le projet. Le projet ne change pas, et rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
+  ("Récupérer des fichiers disparus", "Retrouve les fichiers supprimés dont Git garde une copie."),
+  ("Ajouter des fichiers ou des dossiers", "Copie dans le projet des fichiers venant d'ailleurs sur votre ordinateur (**Fichier…**, **Dossier…**, ou **Parcourir** puis **Copier dans**). Ils apparaissent ensuite dans « Changements ».")]]),
+ ("Écran 1 : Fichiers du projet", [
+  "Vos fichiers s'affichent comme dans l'Explorateur. À gauche, les dossiers principaux ; au centre, le contenu du dossier ouvert. Double-cliquez sur un fichier pour voir son contenu ; dans cette fenêtre, **Ouvrir dans mon éditeur** et **Afficher dans l'Explorateur** l'ouvrent hors de Sloop.",
   [("← → ↑", "Dossier précédent, suivant, ou dossier parent."),
    ("Chemin", "Où vous êtes. Cliquez dans le vide pour taper un chemin."),
    ("Rechercher dans…", "Trouve un fichier par son nom, dans tous les sous-dossiers."),
-   ("Tout cocher / Vider la sélection", "Coche tous les éléments affichés, ou décoche tout."),
-   ("Renommer", "Renomme l'élément coché (un seul à la fois)."),
-   ("Supprimer", "**Retirer du dépôt seulement** (le fichier reste sur votre ordinateur, mais n'est plus suivi) ou **Supprimer du dépôt et de l'ordinateur** (il va dans la corbeille de l'application). Dans les deux cas, l'ancienne version reste dans l'historique."),
-   ("Mettre à jour (3)", "Apparaît quand un fichier ajouté a changé là d'où il vient (deux flèches bleues à côté de son nom). Copie la nouvelle version dans le projet ; il reste à l'enregistrer."),
-   ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, l'origine, la date, le type et la taille. Glissez le bord d'un titre de colonne pour l'élargir ; un double-clic remet la largeur d'origine.")],
-  "**Sur la même ligne que le chemin du dépôt**, trois boutons agissent sur votre ordinateur :",
-  [("Enregistrer sur mon ordinateur", "Copie les éléments cochés vers un dossier de votre choix (une clé USB, par exemple). Rien n'est écrasé : une copie qui existe déjà devient « nom (2) »."),
-   ("Récupérer des fichiers disparus", "Retrouve les fichiers supprimés dont l'historique garde une copie."),
-   ("Ajouter des fichiers ou des dossiers", "Copie dans le projet des fichiers venant d'ailleurs sur votre ordinateur. Sloop retient d'où ils viennent.")],
-  "**Trois gestes pratiques** :",
-  ["**Double-cliquez sur un fichier** pour lire son contenu, avec le numéro de chaque ligne. **Ouvrir dans mon éditeur** et **Afficher dans l'Explorateur** l'ouvrent hors de Sloop.",
-   "**Glissez des fichiers ou des dossiers** depuis l'Explorateur dans la fenêtre de Sloop : ils sont copiés dans le dossier affiché. Si un fichier existe déjà, Sloop demande avant de le remplacer et garde l'ancien dans la corbeille.",
-   "**La colonne « État »** dit où en est chaque fichier : À jour, Modifié, Nouveau, Supprimé, Renommé, Conflit, ou Nouvelle version."],
-  ("!", "Après avoir ajouté, renommé ou supprimé des fichiers, allez dans « Changements » pour les enregistrer : tant que ce n'est pas fait, rien n'est gardé dans l'historique.")]),
- ("changements", "Écran « Changements »", [
-  "À quoi sert cet écran : relire ce que vous avez changé depuis le dernier enregistrement, puis l'enregistrer et l'envoyer. À gauche, la liste des fichiers ; à droite, ce qui a changé dans le fichier choisi.",
-  ("1.", ["**Cliquez sur un fichier** : la bande « ✓ Fichier chargé » confirme lequel est affiché. Chaque ligne montre son numéro ; en vert ce qui est ajouté, en rouge ce qui est enlevé.",
-          "**Choisissez ce qui part** : décochez un fichier entier, ou seulement certaines lignes (chaque ligne changée a sa case ; **Toutes les lignes** coche ou décoche tout le fichier). Ce qui n'est pas coché reste ici pour plus tard.",
-          "**Écrivez le message** (voir la section suivante).",
-          "**Enregistrer et envoyer**, ou **Enregistrer seulement** si vous enverrez plus tard."]),
-  "**La liste des fichiers** :",
-  ["Chaque fichier a sa case et son état : Modifié, Nouveau, Supprimé, Renommé ou Conflit. Le compteur dit par exemple « 2 sur 3 cochés ».",
+   ("Tout cocher", "Coche tous les fichiers affichés."),
+   ("Mettre à jour", "Apparaît quand un fichier ajouté a changé là d'où il vient (deux flèches bleues à côté de son nom). Copie la nouvelle version dans le projet ; il reste à l'enregistrer dans « Changements ». Sloop cherche aussi, dans le dossier commun d'où viennent vos fichiers (par exemple Bureau\\Sloop) et tous ses sous-dossiers, un fichier du même nom plus récent."),
+   ("Renommer", "Renomme le fichier ou le dossier coché (un seul à la fois)."),
+   ("Supprimer", "Retire les éléments cochés (voir ci-dessous)."),
+   ("Icônes / Détails", "Grandes icônes, ou liste avec l'état, la date, le type et la taille."),
+   ("Origine", "Dans la vue Détails : d'où vient un fichier ajouté (noir), sinon l'endroit de sa dernière copie faite avec « Enregistrer sur mon ordinateur » (vert), sinon son emplacement sur l'ordinateur (gris). L'info-bulle du fichier montre les trois chemins."),
+   ("Largeur des colonnes", "Glissez le bord droit d'un titre de colonne pour l'élargir ou la rétrécir. Sloop retient les largeurs pour chaque projet ; un double-clic sur le bord remet les largeurs d'origine."),
+   ("Vider la sélection", "Décoche tout.")],
+  "**La colonne « État »** : À jour, Modifié, Nouveau, Supprimé, Renommé, Conflit, ou Nouvelle version (l'original a changé : voir « Mettre à jour »).",
+  ["**Retirer du dépôt seulement** : le fichier n'est plus suivi par Git, mais il reste sur votre ordinateur.",
+   "**Supprimer du dépôt et de l'ordinateur** : le fichier va dans la **corbeille de l'application**.",
+   "Dans les deux cas, l'ancienne version reste dans l'historique."]]),
+ ("Écran 2 : Changements", [
+  "C'est ici que vous enregistrez et envoyez votre travail.",
+  ["Chaque fichier a une case à cocher et son état : Modifié, Nouveau ou Supprimé. Le compteur dit par exemple « 2 sur 3 cochés ».",
    "**Tout cocher / Tout décocher** coche ou décoche toute la liste.",
+   "**Supprimer** : **Retirer de la liste seulement** (le fichier reste sur votre ordinateur) ou **Supprimer de l'ordinateur**.",
+   "Le **×** au bout d'une ligne retire ce fichier de la liste ; il reste sur votre ordinateur.",
    "Les suppressions ne sont **jamais cochées d'avance** : cochez-les vous-même si vous voulez qu'elles partent sur GitHub.",
-   "Le **↺** au bout d'une ligne annule vos changements de ce fichier ; le **×** retire le fichier de la liste (il reste sur votre ordinateur).",
-   "Double-cliquez sur un nom pour ouvrir le fichier dans votre éditeur."],
-  "**Les boutons au-dessus du fichier affiché** :",
-  [("Ouvrir / Afficher dans l'Explorateur", "Ouvre le fichier dans votre éditeur habituel, ou montre le dossier où il se trouve. Les scripts (.py, .bat…) s'ouvrent pour être modifiés, jamais lancés."),
-   ("Côte à côte / Une colonne", "L'ancienne version à gauche, la nouvelle à droite ; **Une colonne** revient à l'affichage où l'on choisit les lignes."),
-   ("Ignorer les espaces", "Cache les changements qui ne touchent que les espaces et les retraits, pour voir ceux qui comptent."),
-   ("Plus de lignes autour / Tout le fichier", "Montre 10, puis 30 lignes autour de chaque changement, puis tout le fichier. **Affichage normal** revient aux 3 lignes habituelles."),
-   ("Annuler mes changements", "Remet le fichier comme au dernier enregistrement, après confirmation. Votre version est copiée dans la corbeille de l'application."),
-   ("Régler ce conflit…", "Apparaît pour un fichier en conflit (voir « Régler un conflit »).")],
-  "**Pour une image** (PNG, JPG, GIF, WebP, SVG…), l'ancienne et la nouvelle version s'affichent côte à côte, avec leur taille. **Différences** les superpose : ce qui a changé apparaît en clair, le reste en noir.",
-  ("!", "Pour cocher des lignes une par une, il faut l'affichage normal : une colonne, espaces compris, 3 lignes autour. Une note le rappelle quand ce n'est pas le cas.")]),
- ("message", "Écrire le message et ajouter des co-auteurs", [
-  "Le message est ce que vous lirez dans six mois pour comprendre ce qui s'est passé. Prenez dix secondes pour le soigner.",
-  [("Qu'avez-vous changé ?", "Sloop propose en gris un message détaillé : un résumé, puis une ligne par fichier (lignes ajoutées, modifiées ou enlevées, groupées comme « lignes 1 à 8, 12 »), et ce qui a changé dans le code (fonctions, variables, styles, titres, réglages…). Il suit les fichiers et les lignes que vous cochez."),
-   ("Analyse des fichiers en cours… / ✓ Message prêt", "La pastille à côté du titre dit si le message proposé est encore en préparation ou s'il est complet."),
-   ("Utiliser ce message", "Garde le message proposé. Vous pouvez ensuite le modifier."),
-   ("Co-auteurs", "Ajoute les personnes qui ont travaillé avec vous : cochez-les dans la liste (celles qui ont déjà enregistré dans ce dépôt), ou écrivez « Nom <courriel> » puis **Ajouter**. Leurs noms s'affichent sous le message, avec un ✕ pour les retirer. GitHub les montre à côté de vous dans l'historique."),
-   ("Enregistrer et envoyer", "Enregistre ce qui est coché, puis l'envoie sur GitHub. C'est le bouton de tous les jours. Raccourci : **Ctrl + Entrée**."),
-   ("Enregistrer seulement", "Enregistre sur votre ordinateur sans envoyer.")],
-  "**Exemples de bons messages** : « Ajoute la page contact », « Corrige l'adresse dans le pied de page », « Remplace le logo par la version bleue ». Évitez « modif » ou « test » : ils ne vous diront rien plus tard."]),
- ("historique", "Écran « Historique »", [
-  "À quoi sert cet écran : retrouver tout ce qui a été enregistré, du plus récent au plus ancien, avec le message, l'auteur, la date et un court code.",
-  ["**Le dessin à gauche** montre les branches : chaque point est un enregistrement, chaque couleur une branche ; deux traits qui se rejoignent montrent une fusion.",
-   "**Les étiquettes** donnent le nom des branches : en bleu foncé sur votre ordinateur, en clair sur GitHub (par exemple « origin/main »).",
-   "**La description complète** est affichée sous le titre de chaque enregistrement. Si elle est longue, cliquez sur « Voir tout le texte » pour la lire en entier, puis sur « Réduire le texte ».",
-   "**La case de recherche** trouve un enregistrement par son message, son auteur ou le nom d'un fichier."],
-  [("Annuler ce changement", "Crée un nouvel enregistrement qui défait celui-ci, même s'il est déjà sur GitHub. L'historique reste intact, et vous pouvez annuler l'annulation de la même façon."),
-   ("Revenir à cette version", "Remet **tout le projet** comme il était à ce moment, après confirmation. Les fichiers ajoutés depuis vont dans la corbeille de l'application. Le retour apparaît ensuite dans « Changements » : enregistrez-le pour le garder.")],
-  ("!", "Avant « Revenir à cette version », enregistrez ou mettez de côté vos changements en cours : sinon Sloop refuse, pour ne rien écraser.")]),
- ("branches", "Les branches", [
-  "À quoi servent les branches : essayer une idée à part, sans toucher à la version principale. Quand l'idée est bonne, on la **fusionne** ; sinon, on supprime la branche.",
-  ("1.", ["Cliquez sur **Branches** (ou **Ctrl + B**), puis **Nouvelle branche** et donnez-lui un nom, par exemple « nouveau-menu ».",
-          "Travaillez et enregistrez comme d'habitude : tout va dans cette branche.",
-          "Quand c'est prêt, revenez sur la branche principale (**Aller sur cette branche**), puis cliquez sur **Fusionner ici** à côté de votre branche."]),
-  [("Aller sur cette branche", "Affiche les fichiers de cette branche."),
-   ("Fusionner ici", "Ajoute le travail de cette branche à la branche actuelle, y compris les derniers changements faits sur GitHub : pas besoin de « Récupérer » avant. Ensuite, **Envoyer** met la fusion sur GitHub."),
-   ("Demande de fusion sur GitHub", "Pour une branche déjà envoyée (autre que la principale) : ouvre la page GitHub où une autre personne pourra relire votre travail avant de l'accepter."),
-   ("Renommer", "Change le nom de la branche. Le prochain envoi la met sur GitHub sous ce nom."),
-   ("Supprimer", "Supprime la branche de l'ordinateur, et de GitHub si vous le confirmez. Sloop prévient si du travail serait perdu."),
-   ("Supprimer les branches déjà fusionnées (3)", "En bas de la fenêtre : supprime d'un coup les branches dont tout le travail est déjà dans la branche actuelle. La branche principale n'est jamais touchée. Sloop demande s'il faut aussi les supprimer sur GitHub."),
-   ("Récupérer cette branche / Supprimer sur GitHub", "Pour une branche qui existe seulement sur GitHub : la copier sur l'ordinateur, ou la supprimer en ligne.")],
-  "Les étiquettes disent où en est chaque branche : actuelle, Déjà fusionnée, « 2 à envoyer », « 1 à recevoir », Pas encore sur GitHub.",
-  ("!", "Avant de changer de branche ou de fusionner, enregistrez ou mettez de côté vos changements en cours. Une branche supprimée sur l'ordinateur revient avec **Ctrl + Z**.")]),
- ("outils", "Écran « Outils »", [
-  "À quoi sert cet écran : les fonctions moins courantes, rangées en deux sous-menus. **Outils utiles** contient les cinq dont on a le plus souvent besoin ; **Outils avancés**, les autres. Sloop se souvient du dernier choisi.",
-  ("!", "Avant toute opération qui change l'historique ou jette quelque chose, Sloop garde une copie. Tout se retrouve dans « Retrouver un travail perdu »."),
-  "**Outils utiles** :",
-  [("Corriger le dernier enregistrement", "Change son message ou y ajoute des fichiers oubliés, tant qu'il n'est pas envoyé. **Annuler cet enregistrement** le défait : ses changements reviennent dans « Changements »."),
-   ("Mettre de côté", "Range vos changements en cours et remet le dossier au dernier enregistrement, par exemple pour changer de branche. **Remettre** les ramène ; **Jeter** les supprime (Sloop en garde une copie)."),
-   ("Comparer deux versions d'un fichier", "**Choisir un fichier…**, puis deux versions (ou « Sur le disque, maintenant »), puis **Comparer**. Les boutons **Côte à côte**, **Ignorer les espaces**, **Plus de lignes autour** et **Affichage normal** marchent comme dans « Changements » ; les images s'affichent côte à côte. **Qui a écrit chaque ligne** montre l'auteur et la date de chaque ligne."),
-   ("Enregistrer seulement une partie d'un fichier", "Cochez les lignes à enregistrer maintenant ; les autres restent dans « Changements »."),
-   ("Retrouver un travail perdu", "Liste les copies faites par Sloop et les dernières actions. **Récupérer cette version** remet un état perdu dans une nouvelle branche, sans toucher à la branche actuelle.")],
-  "**Outils avancés** :",
-  [("Étiquettes", "Marquent une version importante (« v1.0 »). **Envoyer** met l'étiquette sur GitHub, où elle sert à publier une version (« Release »)."),
-   ("Gros fichiers (Git LFS)", "GitHub refuse les fichiers de plus de 100 Mo. Ajoutez leur type (« *.mp4 ») pour qu'ils soient gardés à part, puis enregistrez le fichier « .gitattributes »."),
-   ("Prendre un changement d'une autre branche", "Copie un seul enregistrement d'une autre branche dans la branche actuelle, sans tout fusionner."),
-   ("Réorganiser les enregistrements pas encore envoyés", "Changez leurs messages, regroupez-les, changez leur ordre (↑ ↓) ou retirez-en un."),
-   ("Trouver quand un problème est apparu", "Choisissez une version où tout marchait, puis **Commencer la recherche**. À chaque étape, testez et répondez **Ça marche**, **Ça ne marche pas** ou **Je ne peux pas tester**. Sloop trouve l'enregistrement fautif, puis remet tout comme avant."),
-   ("Sous-projets", "Placent un autre projet GitHub dans un dossier de celui-ci."),
-   ("Dossiers de travail", "Ouvrent une autre branche dans un autre dossier, pour travailler sur deux branches en même temps.")]]),
- ("annuler", "Annuler, protéger et retrouver", [
-  "Sloop est construit pour qu'une erreur ne coûte jamais votre travail. Voici, du plus simple au plus complet, comment revenir en arrière.",
-  ("1.", ["**Ctrl + Z** (ou **↶ Annuler** dans le message qui suit une action) défait la dernière action : un enregistrement, une correction, une fusion, une récupération, une suppression de fichiers, de branches ou d'étiquette, un renommage, un changement de branche, une mise de côté, des fichiers glissés. **Maj + Ctrl + Z** (ou **↷ Refaire**) la refait.",
-          "**Annuler mes changements** (ou **↺**) dans « Changements » remet un fichier comme au dernier enregistrement.",
-          "**Annuler ce changement** dans « Historique » défait un ancien enregistrement, même s'il est déjà sur GitHub.",
-          "**Récupérer des fichiers disparus** ramène les fichiers supprimés qui avaient été enregistrés.",
-          "**Outils › Retrouver un travail perdu** retrouve les copies de sécurité que Sloop fait avant chaque opération risquée."]),
-  ("!", "Ce qui est déjà envoyé sur GitHub ne se défait pas avec Ctrl + Z, car d'autres personnes ont pu le recevoir. Sloop le dit et vous propose « Historique › Annuler ce changement »."),
-  "**Ce que Sloop vérifie pour vous** :",
-  [("Avant chaque envoi", "Sloop cherche les mots de passe, les clés (GitHub, Google, Amazon…), les fichiers comme « .env » et les fichiers de plus de 100 Mo. S'il en trouve, une bande rouge s'affiche : **Retirer ce fichier des envois** l'enlève (il reste sur votre ordinateur), ou cochez **J'ai vérifié : envoyer quand même**."),
-   ("La corbeille de l'application", "Tout ce que Sloop supprime ou remplace y est copié d'abord. Le message qui suit l'action donne son emplacement."),
-   ("Arrêter", "Le bouton de la bulle bleue interrompt un envoi, une récupération ou une copie. Une copie arrêtée ne laisse pas de dossier à moitié rempli.")],
-  ("!", "Un mot de passe est déjà parti sur GitHub ? Changez-le tout de suite : le retirer ensuite ne suffit pas, d'autres ont pu le copier.")]),
- ("conflit", "Régler un conflit", [
-  "Un conflit arrive quand la même partie d'un fichier a changé à deux endroits, par exemple sur votre ordinateur et sur GitHub. Ce n'est pas une panne : Sloop vous demande simplement de choisir.",
-  ("1.", ["Dans « Changements », cliquez sur le fichier marqué « Conflit », puis sur **Régler ce conflit…**.",
-          "La fenêtre montre les deux versions, côte à côte. Choisissez **Garder ma version**, **Garder la version reçue** ou **Garder les deux** (l'une après l'autre).",
-          "Vous préférez mélanger à la main ? Corrigez le fichier dans votre éditeur, puis **J'ai corrigé le fichier moi-même**.",
-          "Quand tous les conflits sont réglés, enregistrez : la fusion est terminée."]),
-  ("!", "Vous préférez tout laisser tomber ? **Annuler la fusion en cours**, à côté du chemin du dépôt, remet tout comme avant la fusion.")]),
- ("disparus", "Récupérer des fichiers disparus", [
-  "Un fichier a disparu du projet ? S'il avait été enregistré au moins une fois, il se retrouve.",
+   "Cliquez sur un fichier : à droite, la bande « ✓ Fichier chargé : nom du fichier » confirme qu'il est affiché. Dessous, ce qui a changé, avec le numéro de chaque ligne : en vert ce qui est ajouté, en rouge ce qui est enlevé.",
+   "Chaque ligne ajoutée ou enlevée a sa case : décochez celles à garder pour plus tard. **Toutes les lignes** coche ou décoche tout le fichier. Les lignes non cochées restent dans « Changements ».",
+   "Au-dessus du fichier affiché : **Ouvrir** l'ouvre dans votre éditeur habituel (ou double-cliquez sur son nom dans la liste) ; **Afficher dans l'Explorateur** montre où il est ; **Côte à côte** montre l'ancienne version à gauche et la nouvelle à droite (**Une colonne** revient à l'affichage normal, où l'on peut choisir les lignes).",
+   "**Annuler mes changements** (ou le **↺** au bout d'une ligne) remet ce fichier comme au dernier enregistrement. Sloop demande de confirmer et garde une copie de votre version dans la corbeille de l'application.",
+   "Un fichier en conflit montre le bouton **Régler ce conflit…** (voir « Protéger, annuler et retrouver »)."],
+  [("Qu'avez-vous changé ?", "Un message détaillé est proposé en gris (fichiers, lignes et ce qui a changé dans le code). Cliquez sur **Utiliser ce message** pour le garder, ou écrivez le vôtre, par exemple « Ajoute la page contact ». Il apparaîtra dans l'historique."),
+   ("Enregistrer et envoyer", "Enregistre les fichiers et les lignes cochés, puis les envoie sur GitHub. C'est le bouton à utiliser le plus souvent. Raccourci : Ctrl + Entrée."),
+   ("Enregistrer seulement", "Enregistre sur votre ordinateur sans envoyer, par exemple sans Internet. Vous enverrez plus tard avec « Envoyer ».")]]),
+ ("Écran 3 : Historique", [
+  "La liste de tous vos enregistrements, du plus récent au plus ancien : le message, l'auteur, la date et un court code.",
+  ["**Revenir à cette version** (à droite de chaque enregistrement passé) : remet tout le projet comme il était à ce moment. Sloop demande de confirmer.", "Les fichiers ajoutés depuis vont dans la corbeille de l'application. Rien n'est effacé de l'historique.", "Le retour en arrière apparaît dans « Changements » : enregistrez et envoyez pour le garder.", "Il faut d'abord enregistrer ou retirer vos changements en cours, pour qu'ils ne soient pas remplacés.",
+   "**Annuler ce changement** (à côté de chaque enregistrement) : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub.",
+   "À gauche, un dessin montre les branches : chaque point est un enregistrement, et deux traits qui se rejoignent montrent une fusion. Les étiquettes bleu foncé donnent le nom des branches sur votre ordinateur ; les étiquettes claires (par exemple « origin/main ») sont celles sur GitHub.",
+   "La case de recherche en haut trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."]]),
+ ("Récupérer des fichiers disparus", [
   ("1.", ["Dans « Fichiers du projet », cliquez sur **Récupérer des fichiers disparus**.",
-          "Pour chaque fichier, Sloop dit quand et pourquoi il a disparu.",
-          "Cochez ceux que vous voulez (ou **Tout cocher**), puis **Récupérer ces fichiers**."]),
-  "Les fichiers reviennent au même endroit. Enregistrez-les ensuite dans « Changements ».",
-  ("!", "Un fichier jamais enregistré ne peut pas être récupéré par l'historique. Regardez alors dans la corbeille de l'application… et enregistrez souvent.")]),
- ("serveur", "Vérifier le serveur", [
-  "Ce bouton répond à la question « Tout mon travail est-il bien sur GitHub ? ». Le titre de la fenêtre donne la réponse :",
-  [("Tout est bien sur le serveur", "Rien à faire."),
-   ("3 éléments ne sont pas sur le serveur", "La liste montre chaque élément absent et pourquoi. Cochez-les (ou **Tout cocher**), puis **Envoyer**."),
-   ("Vos fichiers sont sur une autre branche", "GitHub affiche d'abord une autre branche que la vôtre. **Tout mettre sur cette branche** réunit vos fichiers avec celle que GitHub montre.")],
-  "**Voir sur GitHub** ouvre la page du dépôt ; **Fermer** ferme la fenêtre."]),
- ("lien", "Lien GitHub et comptes", [
+          "Pour chaque fichier, Sloop indique quand et pourquoi il a été supprimé.",
+          "Cochez ceux que vous voulez, puis **Récupérer ces fichiers**."]),
+  "Les fichiers reviennent dans le projet, au même endroit. **Un fichier jamais enregistré ne peut pas être récupéré** : enregistrez souvent."]),
+ ("Vérifier le serveur", [
+  "Le bouton **Vérifier le serveur** compare votre ordinateur avec GitHub. Le titre de la fenêtre donne le résultat :",
+  ["**Tout est bien sur le serveur** : rien à faire.",
+   "**3 éléments ne sont pas sur le serveur** : la liste montre chaque fichier absent et pourquoi. Cochez-les (ou **Tout cocher**), puis **Envoyer** pour les mettre sur GitHub.",
+   "**Vos fichiers sont sur une autre branche** : GitHub affiche d'abord une autre branche. **Tout mettre sur cette branche** réunit vos fichiers avec celle que GitHub affiche.",
+   "**Voir sur GitHub** ouvre la page du dépôt dans votre navigateur ; **Fermer** ferme la fenêtre."]]),
+ ("Lien GitHub", [
   "Le bouton **Lien GitHub** ouvre la fenêtre « Lien avec GitHub », en deux parties.",
-  [("Votre compte", "**Se connecter à GitHub** : une fenêtre GitHub s'ouvre ; Sloop ne voit et ne garde jamais votre mot de passe. **Changer de compte** ou **Se déconnecter** au besoin."),
-   ("Ce dépôt › Dépôt sur GitHub", "Tapez compte/nom (par exemple `nordily/mon-site`) ou collez l'adresse complète."),
-   ("Enregistrer le lien", "Relie le dépôt à cette adresse."),
-   ("Tester le lien", "Vérifie que l'adresse répond et que vous avez le droit d'envoyer."),
-   ("Créer sur GitHub", "Crée le dépôt en ligne pour vous, privé ou public."),
-   ("Délier", "Coupe le lien. Rien n'est effacé, ni sur votre ordinateur ni sur GitHub.")],
-  "**Plusieurs comptes GitHub ?** (par exemple un compte personnel et un compte d'entreprise) Indiquez le compte à utiliser dans **Réglages du projet › Compte GitHub pour ce projet**. Chaque projet peut ainsi avoir le sien."]),
- ("reglages", "Réglages du projet", [
-  "Le bouton ⚙ ouvre « Réglages du projet », pour le dépôt ouvert.",
-  [("Nom affiché dans l'application", "Le nom montré dans Sloop. Le dossier n'est pas renommé."),
-   ("Adresse du dépôt sur GitHub ou un autre serveur", "La même adresse que dans « Lien GitHub »."),
-   ("Votre nom / Votre courriel", "Apparaissent dans l'historique comme auteur de vos enregistrements."),
-   ("Répertoire de sauvegarde", "Le dossier où « Enregistrer sur mon ordinateur » s'ouvre toujours pour ce projet (**Parcourir** pour le choisir). Vide : le dernier dossier utilisé."),
-   ("Compte GitHub pour ce projet", "Le compte à utiliser pour ce projet seulement, si vous en avez plusieurs ; Sloop propose ceux déjà connectés sur l'ordinateur. Vide : votre compte habituel. Au prochain envoi, une fenêtre peut s'ouvrir pour vous connecter à ce compte."),
-   ("Créer ce dépôt sur GitHub", "Apparaît si le dépôt n'est pas encore relié : l'adresse est remplie pour vous."),
-   ("Retirer ce projet de la liste", "Le projet disparaît de Sloop, sans effacer de fichier.")],
-  "**Enregistrer** garde les réglages ; **Annuler** ferme sans rien changer.",
-  "**En bas de la fenêtre**, le cadre « Préférences de Sloop » regroupe les réglages valables pour tous vos projets : fenêtres guide, guide « Pour commencer », nouveautés sur GitHub toutes les 20 minutes, nouvelles versions de Sloop. Voir « Vos préférences »."]),
- ("preferences", "Vos préférences", [
-  "Ces réglages valent pour tous vos projets. Ils sont en bas de la fenêtre **Réglages du projet** (bouton ⚙ en haut), dans le cadre « Préférences de Sloop ». Depuis cette aide, le bouton **Préférences…** les ouvre. Une case cochée ou décochée s'applique tout de suite.",
-  [("Fenêtres guide", "La première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Glissez son titre pour la déplacer ; un double-clic la remet au centre. Pour la revoir : le bouton **?** de chaque fenêtre, ou **Guide de cette page**. Pour les afficher ou les masquer : le bouton **Fenêtres guide**, à droite des onglets."),
-   ("Thème ◐", "Automatique (comme Windows), clair ou sombre."),
-   ("Langue", "Français, English ou Español, en haut à droite."),
-   ("Prévenir quand une nouvelle version de Sloop existe", "Dans les préférences. **Vérifier maintenant** regarde tout de suite."),
-   ("Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau", "Dans les préférences. Décochez pour que Sloop ne regarde que lorsque vous cliquez sur « Récupérer » ou « Actualiser »."),
-   ("Afficher le guide « Pour commencer »", "Dans les préférences : le cadre des premières étapes sur l'écran d'accueil.")]]),
- ("probleme", "Si quelque chose ne va pas", [
-  "Les messages de Sloop disent toujours quoi faire. Voici les cas les plus fréquents.",
-  [("« Pas connecté à GitHub » / « Connexion refusée »", "**Lien GitHub › Se connecter à GitHub**. Si vous avez plusieurs comptes, vérifiez **Compte GitHub pour ce projet** dans les réglages."),
-   ("« Le serveur contient des changements que vous n'avez pas »", "Cliquez sur **Récupérer**, puis à nouveau sur **Envoyer**."),
-   ("« Pas encore d'adresse distante »", "Cliquez sur **Lien GitHub** pour relier le dépôt."),
-   ("Un fichier est marqué « Conflit »", "Voir « Régler un conflit »."),
-   ("« Des fichiers non enregistrés seraient écrasés »", "Enregistrez vos changements, ou mettez-les de côté (Outils), puis recommencez."),
-   ("Une action est trop longue", "Cliquez sur **Arrêter** dans la bulle bleue. Rien n'est abîmé ; recommencez quand la connexion est meilleure."),
-   ("Windows dit qu'il y a une menace", "C'est une fausse alerte, fréquente avec les petits logiciels sans signature. Prenez plutôt « Sloop-Windows-dossier.zip » sur la page de la version, décompressez-le et lancez Sloop.exe."),
-   ("« L'application est arrêtée »", "Relancez Sloop ; vous pouvez fermer la page."),
-   ("« Session expirée »", "Rechargez la page (touche **F5**).")],
-  ("!", "Une erreur inattendue ? Le message contient un « Détail de Git » : copiez-le si vous demandez de l'aide.")]),
- ("raccourcis", "Raccourcis clavier", [
-  "Ils marchent quand aucune fenêtre n'est ouverte par-dessus. Sur Mac, utilisez Cmd à la place de Ctrl. **Ctrl + /** ouvre cette liste.",
-  [("Ctrl + Z", "Annuler la dernière action (sauf quand vous écrivez dans un champ : il annule alors votre texte)."),
-   ("Maj + Ctrl + Z ou Ctrl + Y", "Refaire l'action annulée."),
-   ("Ctrl + 1, 2, 3, 4", "Fichiers du projet, Changements, Historique, Outils."),
-   ("Ctrl + G", "Aller au champ « Qu'avez-vous changé ? »."),
-   ("Ctrl + Entrée", "Dans ce champ : enregistrer et envoyer."),
-   ("Ctrl + P / Maj + Ctrl + P", "Envoyer sur GitHub / Récupérer depuis GitHub."),
-   ("Ctrl + B", "Fenêtre des branches."),
-   ("Maj + Ctrl + F", "Dossier du projet dans l'Explorateur."),
-   ("↑ ↓, Entrée, Retour arrière", "Dans les fichiers : passer d'un fichier à l'autre, ouvrir, revenir au dossier parent."),
-   ("Ctrl + clic / Maj + clic", "Cocher plusieurs fichiers / une suite de fichiers."),
-   ("F1", "Aide à la section de l'écran où vous êtes."),
-   ("Échap", "Fermer la fenêtre ouverte.")]]),
-]
+  ["**Votre compte** : **Se connecter à GitHub** (une fenêtre GitHub s'ouvre ; Sloop n'enregistre jamais votre mot de passe), **Changer de compte** ou **Se déconnecter**.",
+   "**Ce dépôt › Dépôt sur GitHub** : tapez compte/nom (par exemple `votre-nom/mon-projet`) ou collez l'adresse complète.",
+   "**Enregistrer le lien** : relie le dépôt à cette adresse.",
+   "**Tester le lien** : vérifie que l'adresse fonctionne et que vous avez le droit d'envoyer.",
+   "**Créer sur GitHub** : crée le dépôt en ligne pour vous, privé ou public.",
+   "**Délier** : coupe le lien. Rien n'est effacé, ni sur votre ordinateur ni sur GitHub."]]),
+ ("Réglages (⚙)", [
+  "Le bouton ⚙ ouvre « Réglages du projet ».",
+  ["**Nom affiché dans l'application** : le nom montré dans Sloop. Le dossier n'est pas renommé.",
+   "**Adresse du dépôt sur GitHub ou un autre serveur** : la même adresse que dans « Lien GitHub ».",
+   "**Votre nom** et **Votre courriel** : apparaissent dans l'historique comme auteur.",
+   "**Répertoire de sauvegarde** : le dossier où « Enregistrer sur mon ordinateur » s'ouvre toujours pour ce projet (bouton **Parcourir**). Laissez vide pour reprendre le dernier dossier choisi.",
+   "**Créer ce dépôt sur GitHub** : apparaît si le dépôt n'est pas encore relié ; l'adresse est remplie pour vous.",
+   "**Retirer ce projet de la liste** : il disparaît de Sloop, sans effacer de fichier.",
+   "**Enregistrer** garde les réglages ; **Annuler** ferme sans rien changer. Le compte GitHub se règle dans « Lien GitHub »."]]),
+ ("Si quelque chose ne va pas", [[
+  ("Conflit", "Le même fichier a changé sur votre ordinateur et sur GitHub. Dans « Changements », cliquez sur le fichier puis sur « Régler ce conflit… », choisissez la version à garder, puis enregistrez. Pour tout annuler : « Annuler la fusion en cours »."),
+  ("Pas connecté à GitHub", "Lien GitHub → Se connecter à GitHub."),
+  ("Windows dit qu'il y a une menace", "C'est une fausse alerte, fréquente avec les petits logiciels sans signature. Téléchargez plutôt « Sloop-Windows-dossier.zip » sur la page de la version (Release), décompressez-le et lancez Sloop.exe dans le dossier."),
+  ("Pas encore d'adresse distante", "Cliquez sur « Lien GitHub » pour relier le dépôt."),
+  ("L'application est arrêtée", "Relancez Sloop ; vous pouvez fermer la page."),
+  ("Session expirée", "Rechargez la page (touche F5).")]]),
+ ("Raccourcis clavier", [[
+  ("↑ ↓", "Passer d'un fichier à l'autre."),
+  ("Entrée", "Ouvrir le dossier ou le fichier."),
+  ("Retour arrière", "Revenir au dossier parent."),
+  ("Ctrl + clic / Maj + clic", "Cocher plusieurs fichiers / une suite de fichiers."),
+  ("Ctrl + Entrée", "Dans « Qu'avez-vous changé ? » : enregistrer et envoyer (ou enregistrer seulement, sans adresse distante)."),
+  ("Échap", "Fermer une fenêtre."),
+  ("F1", "Ouvrir ce guide à la section de l'écran où vous êtes.")]]),
+ ("Les branches", [
+  "Le bouton **Branches**, dans le cadre GitHub à côté de la liste des branches, ouvre la liste de toutes vos branches. La même fenêtre s'ouvre avec « Gérer les branches… » dans la liste.",
+  [("Aller sur cette branche", "Affiche les fichiers de cette branche."),
+   ("Demande de fusion sur GitHub", "Pour une branche déjà envoyée sur GitHub (autre que la branche principale) : ouvre GitHub dans votre navigateur pour demander que cette branche soit ajoutée à la branche principale. Une autre personne peut la relire avant d'accepter."),
+   ("Fusionner ici", "Ajoute les enregistrements de cette branche à la branche actuelle, y compris les derniers changements faits sur GitHub par d'autres personnes : pas besoin de « Récupérer » avant. Ensuite, « Envoyer » met la fusion sur GitHub."),
+   ("Renommer", "Change le nom de la branche. Le prochain envoi la met sur GitHub sous ce nom."),
+   ("Supprimer", "Supprime la branche de l'ordinateur, et sur GitHub si vous le confirmez. Sloop prévient si des enregistrements seraient perdus."),
+   ("Nouvelle branche", "Crée une branche à partir de la branche actuelle."),
+   ("Récupérer cette branche", "Pour une branche qui est seulement sur GitHub : la copie sur l'ordinateur et va dessus."),
+   ("Supprimer sur GitHub", "Supprime une branche qui est seulement sur GitHub.")],
+  "Les étiquettes disent où en est chaque branche : actuelle, Déjà fusionnée, « 2 à envoyer », « 1 à recevoir », Pas encore sur GitHub.",
+  "**En cas de conflit** pendant une fusion : Sloop ouvre « Changements ». Corrigez les fichiers marqués « Conflit », puis enregistrez. Pour tout annuler : « Annuler la fusion en cours ».",
+  "Avant de fusionner, enregistrez ou retirez vos changements en cours."]),
+ ("Les outils", [
+  "L'onglet **Outils** regroupe les fonctions avancées de Git. Deux sous-menus en haut : **Outils utiles** (les 5 plus utiles : Corriger, Mettre de côté, Comparer, Enregistrer une partie, Retrouver) et **Outils avancés** (les 7 autres). Sloop se souvient du dernier choisi. Avant chaque opération qui change l'historique ou jette quelque chose, Sloop garde une copie : rien n'est perdu, tout se retrouve dans « Retrouver un travail perdu ».",
+  [("Corriger le dernier enregistrement", "Change son message, ou y ajoute des fichiers : cochez-les dans la liste du cadre. Seulement s'il n'est pas encore envoyé sur GitHub."),
+   ("Mettre de côté", "Range vos changements en cours et remet le dossier au dernier enregistrement. Décochez dans la liste les fichiers à garder. « Remettre » les ramène ; « Jeter » les supprime, mais Sloop en garde une copie."),
+   ("Annuler cet enregistrement", "Dans le cadre « Corriger le dernier enregistrement » : défait le dernier enregistrement pas encore envoyé. Ses changements reviennent dans « Changements »."),
+   ("Enregistrer seulement une partie d'un fichier", "Choisissez un fichier modifié : ses changements s'affichent en parties, ligne par ligne. Cochez les lignes à enregistrer maintenant (la case « Partie » coche toute la partie) ; les autres restent dans « Changements »."),
+   ("Comparer deux versions d'un fichier", "Cliquez sur « Choisir un fichier… » : les fichiers du projet s'ouvrent comme dans l'Explorateur. Choisissez ensuite deux versions (ou « Sur le disque, maintenant ») puis « Comparer ». Les lignes ajoutées sont en vert, les lignes enlevées en rouge. Le bouton **Côte à côte** montre les deux versions l'une à côté de l'autre."),
+   ("Qui a écrit chaque ligne", "Montre, pour chaque ligne du fichier, qui l'a écrite et quand. Passez la souris sur le nom pour voir le message de l'enregistrement."),
+   ("Étiquettes", "Marquent une version importante (ex. : « v1.0 »). « Envoyer » met l'étiquette sur GitHub, où elle sert à créer une « Release »."),
+   ("Retrouver un travail perdu", "Liste les copies faites par Sloop et les dernières actions de Git. « Récupérer cette version » remet un état perdu dans une nouvelle branche, sans toucher à la branche actuelle."),
+   ("Gros fichiers (Git LFS)", "GitHub refuse les fichiers de plus de 100 Mo. Ajoutez leur type (ex. : « *.mp4 ») pour que Git LFS les garde à part, puis enregistrez le fichier « .gitattributes »."),
+   ("Prendre un changement d'une autre branche", "Choisissez une branche, puis « Prendre » à côté d'un enregistrement : il est copié dans la branche actuelle, sans tout fusionner."),
+   ("Réorganiser les enregistrements pas encore envoyés", "Changez leurs messages, cochez « Regrouper avec celui du dessus » pour en faire un seul, changez l'ordre avec ↑ et ↓, ou cochez « Retirer cet enregistrement ». Changer l'ordre ou retirer change aussi les fichiers du dossier."),
+   ("Trouver quand un problème est apparu", "Choisissez une version où tout marchait, puis « Commencer la recherche ». À chaque étape, testez votre projet et répondez dans la bande bleue : « Ça marche », « Ça ne marche pas » ou « Je ne peux pas tester ». Sloop trouve l'enregistrement qui a causé le problème, puis remet tout comme avant. Pendant la recherche, l'enregistrement et l'envoi sont bloqués."),
+   ("Sous-projets", "Mettent un autre projet GitHub dans un dossier de celui-ci. « Mettre à jour les sous-projets » les télécharge ; « Retirer » les enlève (ils restent sur GitHub). Enregistrez ensuite le changement."),
+   ("Dossiers de travail", "Ouvrent une autre branche dans un autre dossier, pour travailler sur deux branches en même temps. Le nouveau dossier s'ajoute à la liste des dépôts. « Retirer » met ses fichiers dans la corbeille de l'application.")],
+  "Pour toute correction ou réorganisation, les étiquettes suivent leurs enregistrements.",
+  "Les copies de Sloop restent tant que vous ne les supprimez pas : elles ne prennent presque pas de place."]),
+ ("Protéger, annuler et retrouver", [
+  "Sloop vous protège des erreurs les plus courantes avec Git.",
+  [("Vérification avant l'envoi", "Quand vous cliquez sur « Envoyer », Sloop cherche dans ce qui va partir les mots de passe, les clés (GitHub, Google, Amazon…), les fichiers comme « .env » et les fichiers de plus de 100 Mo. S'il en trouve, une bande rouge s'affiche : « Retirer ce fichier des envois » l'enlève des enregistrements pas encore envoyés (il reste sur votre ordinateur et est ignoré), ou cochez « J'ai vérifié : envoyer quand même »."),
+   ("Annuler ce changement", "Dans « Historique », à côté de chaque enregistrement : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub. L'historique reste intact."),
+   ("Chercher dans l'historique", "La case en haut de « Historique » trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."),
+   ("Régler ce conflit", "Dans « Changements », un fichier en conflit montre le bouton « Régler ce conflit… ». La fenêtre affiche votre version et la version reçue : « Garder ma version », « Garder la version reçue », « Garder les deux », ou « J'ai corrigé le fichier moi-même »."),
+   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées et leurs numéros, groupés comme « lignes 1 à 8, 12 »), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). À côté du titre, « Analyse des fichiers en cours… » s'affiche pendant que Sloop prépare ce message, puis « ✓ Message prêt » quand il est complet. Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
+   ("Choisir les lignes", "Dans « Changements », cliquez sur un fichier modifié : en haut à droite, « Fichier chargé : nom du fichier » confirme qu'il est affiché. Chaque ligne montre son numéro, et chaque ligne ajoutée ou enlevée a une case. Le numéro apparaît aussi quand vous ouvrez un fichier dans « Fichiers du projet » et dans « Comparer deux versions ». Décochez celles à garder pour plus tard ; « Toutes les lignes » coche ou décoche tout. Le message proposé compte seulement les lignes cochées, et les autres restent dans « Changements » après l'enregistrement.")],
+  "Si un mot de passe est déjà parti sur GitHub, changez-le tout de suite : le retirer ensuite ne suffit pas, car d'autres ont pu le copier."]),
+]),
 
-
-GEN = [
- ("debut", "Welcome to Sloop", [
-  "Sloop keeps your files safe on GitHub, without a single command to type. This guide starts from zero: read “Words to know” and “First steps”, then come back here whenever you look for a specific button.",
-  ("!", "No worries: with Sloop, almost everything can be undone. **Ctrl + Z** undoes the last action, and anything deleted goes first through the **app's own trash**."),
-  "**How it works, in one picture**: your work goes through three places.",
-  ("1.", ["**Your folder**: the files you work on, as usual.",
-          "**Your saves**: when you click “Save”, Sloop keeps a snapshot of your files on your computer, with a message.",
-          "**GitHub**: when you click “Push”, those snapshots go online. They are safe, and others can work with you."]),
-  "The other way round, **Pull** brings to your computer what changed on GitHub.",
-  "**What you need**:",
-  ["**Git**, installed on the computer (free, at git-scm.com). You will never use it yourself: Sloop takes care of it.",
-   "A **GitHub account** (free), to put your files online.",
-   "Sloop opens in your browser, but everything happens on your computer: nobody else can reach it. Closing the tab stops Sloop."],
-  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**. In “Source Control”, Sloop also has its list: changed files, the proposed message, Save and push; and coloured letters next to files in the Explorer. In the editor, changed lines are highlighted in red."),
-  "**Help along the way**:",
-  ["**Guide windows** explain each page the first time you open it (see “Your preferences”).",
-   "Hover over a button: a **tooltip** says what it does.",
-   "**F1** opens this help right at the section of the screen you are on.",
-   "During a long action (push, pull, copy), a **blue bubble** in the middle of the window says what Sloop is doing. Its **Stop** button interrupts it without damaging anything."]]),
- ("mots", "Words to know", [
-  "Sloop uses few technical words. Here they are, from the most common to the rarest.",
-  [("Repository (or project)", "A folder followed by Sloop, for example “Cottage-site”. Sloop keeps the history of everything that happens in it."),
-   ("Save", "Keep a snapshot of your files on your computer, with a message saying what you changed. A save does not go online by itself."),
-   ("Push", "Put your saves on GitHub."),
-   ("Pull", "Get on your computer what changed on GitHub (for example someone else's work)."),
-   ("History", "The list of all saves, newest first. You can always go back to them."),
-   ("Branch", "A parallel version of the project, to try an idea without touching the main version (often called `main`)."),
-   ("Merge", "Add a branch's work into another one."),
-   ("Conflict", "The same line of a file was changed in two different ways. Sloop asks you which one to keep."),
-   ("Pull request", "On GitHub, a request to add a branch to the main branch, after review by someone else."),
-   ("Tag", "A name put on an important version, for example “v1.0”."),
-   ("App's own trash", "The folder where Sloop keeps a copy of everything it deletes or replaces. Nothing in it is deleted for good.")]]),
- ("premiers", "First steps: your first push", [
-  "Follow these steps once. After that, everyday work takes only two clicks.",
-  ("1.", ["**Add your folder**: on the home screen, click **+ Add a repository**, then **From my computer**, and choose your project folder.",
-          "**Check your name and email**: Sloop asks for them the first time. They go with each of your saves.",
-          "**Link the folder to GitHub**: click **GitHub link**, then **Sign in to GitHub** (a GitHub window opens; Sloop never sees your password). Then click **Create on GitHub** to create the online repository, private or public.",
-          "**Open the “Changes” tab**: all your files are there, ticked and marked “New”.",
-          "**Write a message**, for example “First version of the site”, or click **Use this message** to keep the one Sloop suggests.",
-          "**Click “Save and push”**. When the green message appears, your files are on GitHub."]),
-  ("!", "Made a mistake? Click **↶ Undo** in the message after the action, or press **Ctrl + Z**, as long as nothing has gone to GitHub.")]),
- ("jour", "Everyday work", [
-  "Once the project is linked to GitHub, the routine is four steps.",
-  ("1.", ["**When you start**: click **Pull**, especially if someone else works on the project. (Sloop also checks by itself every 20 minutes and tells you when there is something new.)",
-          "**Work** in your files as usual, with your usual programs.",
-          "**In “Changes”**, click each file to check what changed: green is added, red is removed.",
-          "**Write a message** saying what you did, then **Save and push** (or **Ctrl + Enter**)."]),
-  "**Good habits**:",
-  ["Save often, in small steps: one save = one idea. It is easier to read and to undo.",
-   "A good message starts with a verb and says “what”: “Add the contact page”, “Fix the package price”.",
-   "No Internet? **Save only** keeps your work on the computer; **Push** will put it on GitHub later."]]),
- ("depots", "Pick, add or create a repository", [
-  "The home screen lists your repositories. From an open repository, go back to it with **Change**, next to the repository name.",
-  [("Search repositories", "Type a few letters to filter the list, then click a repository to open it."),
-   ("+ Add a repository › From my computer", "A folder already on your computer, followed by Git or not."),
-   ("+ Add a repository › From GitHub or another server", "Copies an online repository to your computer, from its address."),
-   ("+ Add a repository › Create a new repository", "An empty project, with the name you choose. Tick **Also create this repository on GitHub**, then choose **Private** (only you) or **Public** (everyone)."),
-   ("Remove this project from the list", "In “Project settings”: the project disappears from Sloop, but **no file is deleted**.")],
-  ("!", "Already have repositories on GitHub? **Sync with GitHub**, in the top bar, offers to copy them all to your computer at once.")]),
- ("haut", "The top bar", [
-  "This navy bar is always visible. From left to right:",
-  [("Sloop __VERSION__", "The name and number of your version of Sloop."),
-   ("Current repository · Change", "The repository shown. **Change** opens the list of your repositories."),
-   ("Sync with GitHub", "Pulls the latest versions of **all** your repositories at once, and can copy to your computer the ones you don't have yet. The first time, Sloop asks you to sign in to GitHub and for your name."),
-   ("GitHub link", "Your GitHub account and this repository's link with GitHub (see “GitHub link and accounts”)."),
-   ("◐ (Theme)", "The colours: automatic (like Windows), light or dark. Each click moves to the next."),
-   ("⚙ (Settings)", "The settings of the open repository (see “Project settings”)."),
-   ("? (Help)", "Opens this help. **F1** opens it at the right section."),
-   ("Français / English / Español", "Sloop's language.")],
-  "When a new version of Sloop exists, a band appears under this bar: **See the new version**, **Later** or **Don't remind me about this version**."]),
- ("github", "The GitHub group: push, pull, follow", [
-  "Under the top bar, the navy group holds everything about your **online** repository.",
-  [("GitHub (cloud)", "Opens the repository page on GitHub, at the current branch. It turns on when the repository is linked to GitHub."),
-   ("Branches", "Opens the branches window (see “Branches”)."),
-   ("main (list)", "The current branch. Choose another, **+ New branch…** to create one, or **Manage branches…**."),
-   ("Pull requests (2)", "For a repository on GitHub: the open requests, with their **checks** (passed, failed, running) and their **review** (approved, changes requested, waiting). **Open on GitHub** lets you read or accept them. A pink dot on the button signals a problem."),
-   ("Pull", "Gets what changed on GitHub. The number, for example “Pull (2)”, says how many saves are waiting for you."),
-   ("Push (1)", "Opens the list of saves not pushed yet, with their files. Tick the ones to push (the oldest go first), then **Push**."),
-   ("Check server", "Compares your computer with GitHub and says whether everything is there (see “Check server”)."),
-   ("Refresh", "Reads the repository and GitHub's state again.")],
-  "**Sloop keeps you informed**:",
-  ["Every 20 minutes, it checks GitHub for anything new and tells you (“2 new saves are on GitHub”). It changes nothing in your files: you click **Pull** yourself.",
-   "Every 5 minutes, it follows your pull requests and tells you when a check fails, or a review or a new request arrives.",
-   "Before each push, it checks that no password or oversized file is leaving (see “Undo, protect and find”)."]]),
- ("fichiers", "The “Project files” screen", [
-  "What this screen is for: seeing and organising the project's files, as in Windows Explorer. On the left, the main folders; in the middle, the content of the open folder.",
+"en": _guide("Sloop __VERSION__ guide", [
+ ("Before you start", [
+  "Sloop puts your files on GitHub with no command line. This guide explains every screen and every button, from top to bottom.",
+  ["**Git** must be installed on the computer (free, from git-scm.com). Sloop runs all the commands for you.",
+   "You need a **GitHub account** (free) to push your files online.",
+   "Sloop opens in your browser, but it only works on your computer. Nobody else can reach it.",
+   "Closing the browser tab stops Sloop.",
+   "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: the “Show the “Getting started” guide” box at the bottom of this help.",
+   "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble in the middle of the window says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile.",
+   "**Guide windows**: the first time you open a page or a window, a guide window explains its functions. To see behind it, drag its title to move it (a double-click on the title puts it back in the middle). To see it again: the “?” button at the top right of each window, or “Guide for this page”, just before “Save to my computer” (on the repositories screen: bottom left). To show or hide them: the “Show the guide windows” box (in the guide window or at the bottom of this help), or the **Guide windows** button on the right, on the “Project files” row (on the repositories screen: right of the title)."]]),
+ ("Words to know", [[
+  ("Repository", "A project folder tracked by Git, for example “Cabin-website”."),
+  ("Save", "Keep a version of your files on your computer, with a message saying what you changed."),
+  ("Push", "Put your saves on GitHub."),
+  ("Pull", "Get onto your computer what changed on GitHub."),
+  ("Branch", "A parallel version of the project. The main branch is often called `main`."),
+  ("Server", "The online place where your repository lives, usually GitHub.")]]),
+ ("The top bar", [[
+  ("Sloop __VERSION__", "The name and version number of your Sloop."),
+  ("Current repository · Change", "Shows the repository on screen. “Change” opens your list of repositories to pick another, add one or create one."),
+  ("Sync with GitHub", "Gets the latest version of **all** your repositories at once, and can copy onto your computer the GitHub repositories you don't have yet."),
+  ("GitHub link", "Links the open repository to one on GitHub, checks that the link works, or creates it on GitHub."),
+  ("⚙ (Settings)", "Opens the settings of the open repository and of your GitHub account."),
+  ("? (Help)", "Opens this guide. The F1 key opens it straight at the right section."),
+  ("Français / English / Español", "Changes Sloop's language: French, English or Spanish.")]]),
+ ("Pick, add or create a repository", [
+  "Click **Change**, next to the repository name.",
+  ["**Search repositories**: type a few letters to filter the list. Click a repository to open it.",
+   "**+ Add a repository** → **From my computer**: a folder already on your PC, tracked by Git or not.",
+   "**+ Add a repository** → **From GitHub or another server**: copies an online repository onto your PC from its address.",
+   "**+ Add a repository** → **Create a new repository**: an empty project. Tick **Also create this repository on GitHub**, then choose **Private** (only you) or **Public** (everyone).",
+   "**Remove this project from the list**: it leaves Sloop, but **no file is erased**."]]),
+ ("The tab bar", [
+  "The navy box groups the actions on your online repository, on GitHub. The row below groups the actions on your computer: “Save to my computer”, “Recover missing files” and “Add files or folders” only show in “Project files”.", [
+  ("Project files", "Your files and folders, just like in Windows Explorer."),
+  ("Changes (3)", "Files changed since the last save. The number says how many."),
+  ("History", "Every save, with the date and the author."),
+  ("Guide windows", "Shows or hides the guide windows of each page and the “?” buttons. On the right, on the “Project files” row. The small box is ticked when they are shown."),
+  ("GitHub (cloud)", "Opens the repository's GitHub page, on the current branch, in your browser. The buttons after it act on your online repository. It only opens when the repository is linked to GitHub."),
+  ("Branches", "Opens the branches window (see “Branches”)."),
+  ("main (list)", "The current branch. Pick another, **+ New branch…** to create one, or **Manage branches…**."),
+  ("Pull", "Gets what changed on GitHub for this repository."),
+  ("Push (1)", "Opens a window listing the saves not pushed yet, with their files. Tick the ones to push (the oldest go first), then “Push”. The number says how many are waiting."),
+  ("Check server", "Compares your computer with GitHub and tells you whether everything is there."),
+  ("Refresh", "Reads the repository and the server status again."),
+  ("Save to my computer", "Copies the files and folders ticked in “Project files” to a folder of your choice. A window opens to pick the folder, right in the last folder chosen for this project. Sloop then follows the copy: if it is changed, the file shows “New version” and “Update” brings it back into the project. The project does not change and nothing is overwritten: a copy that already exists becomes “name (2)”."),
+  ("Recover missing files", "Finds deleted files that Git still keeps a copy of."),
+  ("Add files or folders", "Copies files from elsewhere on your computer into the project (**File…**, **Folder…**, or **Browse** then **Copy to**). They then show up in “Changes”.")]]),
+ ("Screen 1: Project files", [
+  "Your files are shown as in Explorer. On the left, the main folders; in the middle, the content of the open folder. Double-click a file to see its content; in that window, **Open in my editor** and **Show in Explorer** open it outside Sloop.",
   [("← → ↑", "Previous folder, next folder, or parent folder."),
    ("Path", "Where you are. Click in the empty space to type a path."),
-   ("Search in…", "Finds a file by name, in all subfolders."),
-   ("Tick all / Clear selection", "Ticks every item shown, or unticks everything."),
-   ("Rename", "Renames the ticked item (one at a time)."),
-   ("Delete", "**Remove from the repository only** (the file stays on your computer, but is no longer followed) or **Delete from the repository and the computer** (it goes to the app's own trash). Either way, the old version stays in the history."),
-   ("Update (3)", "Appears when an added file changed where it comes from (two blue arrows next to its name). Copies the new version into the project; it still has to be saved."),
-   ("Icons / Details", "Large icons, or a list with status, origin, date, type and size. Drag the edge of a column title to widen it; a double-click restores the original width.")],
-  "**On the same line as the repository path**, three buttons act on your computer:",
-  [("Save to my computer", "Copies the ticked items to a folder of your choice (a USB stick, for example). Nothing is overwritten: an existing copy becomes “name (2)”."),
-   ("Recover missing files", "Finds deleted files that the history still has a copy of."),
-   ("Add files or folders", "Copies into the project files from elsewhere on your computer. Sloop remembers where they come from.")],
-  "**Three handy moves**:",
-  ["**Double-click a file** to read its content, with each line's number. **Open in my editor** and **Show in Explorer** open it outside Sloop.",
-   "**Drag files or folders** from Explorer into the Sloop window: they are copied into the folder shown. If a file already exists, Sloop asks before replacing it and keeps the old one in the trash.",
-   "**The “Status” column** says where each file stands: Up to date, Modified, New, Deleted, Renamed, Conflict, or New version."],
-  ("!", "After adding, renaming or deleting files, go to “Changes” to save them: until then, nothing is kept in the history.")]),
- ("changements", "The “Changes” screen", [
-  "What this screen is for: reviewing what you changed since the last save, then saving and pushing it. On the left, the list of files; on the right, what changed in the chosen file.",
-  ("1.", ["**Click a file**: the “✓ File loaded” band confirms which one is shown. Each line shows its number; green is added, red is removed.",
-          "**Choose what goes**: untick a whole file, or only some lines (each changed line has its box; **All lines** ticks or unticks the whole file). Whatever is not ticked stays here for later.",
-          "**Write the message** (see the next section).",
-          "**Save and push**, or **Save only** if you will push later."]),
-  "**The list of files**:",
-  ["Each file has its box and its status: Modified, New, Deleted, Renamed or Conflict. The counter says, for example, “2 of 3 ticked”.",
+   ("Search in…", "Finds a file by name, in every subfolder."),
+   ("Tick all", "Ticks every file shown."),
+   ("Update", "Shows up when an added file changed where it came from (two blue arrows next to its name). Copies the new version into the project; you then save it in “Changes”. Sloop also looks, in the common folder your files come from (for example Desktop\\Sloop) and all its subfolders, for a newer file with the same name."),
+   ("Rename", "Renames the ticked file or folder (one at a time)."),
+   ("Delete", "Removes the ticked items (see below)."),
+   ("Icons / Details", "Large icons, or a list with status, date, type and size."),
+   ("Origin", "In Details view: where an added file comes from (black), otherwise where its last “Save to my computer” copy is (green), otherwise where it sits on the computer (grey). The file's tooltip shows all three paths."),
+   ("Column width", "Drag the right edge of a column title to widen or narrow it. Sloop remembers the widths for each project; double-click the edge to restore the original widths."),
+   ("Clear selection", "Unticks everything.")],
+  "**The “Status” column**: Up to date, Modified, New, Deleted, Renamed, Conflict, or New version (the original changed: see “Update”).",
+  ["**Remove from the repository only**: Git stops tracking the file, but it stays on your computer.",
+   "**Delete from the repository and the computer**: the file goes to the **app's own trash**.",
+   "Either way, the old version stays in the history."]]),
+ ("Screen 2: Changes", [
+  "This is where you save and push your work.",
+  ["Each file has a checkbox and its status: Modified, New or Deleted. The counter says, for example, “2 of 3 ticked”.",
    "**Tick all / Untick all** ticks or unticks the whole list.",
+   "**Delete**: **Remove from the list only** (the file stays on your computer) or **Delete from the computer**.",
+   "The **×** at the end of a row takes that file off the list; it stays on your computer.",
    "Deletions are **never ticked in advance**: tick them yourself if you want them to reach GitHub.",
-   "The **↺** at the end of a row undoes your changes to that file; the **×** takes the file off the list (it stays on your computer).",
-   "Double-click a name to open the file in your editor."],
-  "**The buttons above the file shown**:",
-  [("Open / Show in Explorer", "Opens the file in your usual editor, or shows the folder it is in. Scripts (.py, .bat…) open for editing, never run."),
-   ("Side by side / One column", "The old version on the left, the new one on the right; **One column** goes back to the view where you choose lines."),
-   ("Ignore spaces", "Hides changes that only touch spaces and indentation, to see the ones that matter."),
-   ("More lines around / Whole file", "Shows 10, then 30 lines around each change, then the whole file. **Normal view** goes back to the usual 3 lines."),
-   ("Undo my changes", "Puts the file back as it was at the last save, after confirming. Your version is copied to the app's own trash."),
-   ("Resolve this conflict…", "Appears for a file in conflict (see “Resolve a conflict”).")],
-  "**For an image** (PNG, JPG, GIF, WebP, SVG…), the old and new versions are shown side by side, with their size. **Differences** lays one over the other: what changed shows up light, the rest black.",
-  ("!", "To tick lines one by one, you need the normal view: one column, spaces included, 3 lines around. A note reminds you when that is not the case.")]),
- ("message", "Write the message and add co-authors", [
-  "The message is what you will read in six months to understand what happened. Take ten seconds to get it right.",
-  [("What did you change?", "Sloop suggests a detailed message in grey: a summary, then one line per file (lines added, modified or removed, grouped like “lines 1 to 8, 12”), and what changed in the code (functions, variables, styles, headings, settings…). It follows the files and lines you tick."),
-   ("Analysing the files… / ✓ Message ready", "The badge next to the title says whether the suggested message is still being prepared or is complete."),
-   ("Use this message", "Keeps the suggested message. You can then edit it."),
-   ("Co-authors", "Adds the people who worked with you: tick them in the list (those who already saved in this repository), or type “Name <email>” then **Add**. Their names appear under the message, with a ✕ to remove them. GitHub shows them next to you in the history."),
-   ("Save and push", "Saves what is ticked, then pushes it to GitHub. This is the everyday button. Shortcut: **Ctrl + Enter**."),
-   ("Save only", "Saves on your computer without pushing.")],
-  "**Examples of good messages**: “Add the contact page”, “Fix the address in the footer”, “Replace the logo with the blue version”. Avoid “changes” or “test”: they will tell you nothing later."]),
- ("historique", "The “History” screen", [
-  "What this screen is for: finding everything that was saved, newest first, with the message, the author, the date and a short code.",
-  ["**The drawing on the left** shows the branches: each dot is a save, each colour a branch; two lines that join show a merge.",
-   "**The labels** give branch names: dark blue on your computer, light on GitHub (for example “origin/main”).",
-   "**The full description** is shown under the title of each save. If it is long, click “Show the full text” to read all of it, then “Show less”.",
-   "**The search box** finds a save by its message, its author or a file name."],
-  [("Undo this change", "Creates a new save that undoes this one, even if it is already on GitHub. The history stays intact, and you can undo the undo the same way."),
-   ("Go back to this version", "Puts **the whole project** back as it was at that moment, after confirming. Files added since go to the app's own trash. The change then appears in “Changes”: save it to keep it.")],
-  ("!", "Before “Go back to this version”, save or set aside your current changes: otherwise Sloop refuses, so as not to overwrite anything.")]),
- ("branches", "Branches", [
-  "What branches are for: trying an idea on the side, without touching the main version. When the idea is good, you **merge** it; otherwise, you delete the branch.",
-  ("1.", ["Click **Branches** (or **Ctrl + B**), then **New branch** and give it a name, for example “new-menu”.",
-          "Work and save as usual: everything goes into that branch.",
-          "When it is ready, go back to the main branch (**Switch to this branch**), then click **Merge here** next to your branch."]),
-  [("Switch to this branch", "Shows the files of this branch."),
-   ("Merge here", "Adds this branch's work to the current branch, including the latest changes made on GitHub: no need to “Pull” first. Then **Push** puts the merge on GitHub."),
-   ("Pull request on GitHub", "For a branch already pushed (other than the main one): opens the GitHub page where someone else can review your work before accepting it."),
-   ("Rename", "Changes the branch name. The next push puts it on GitHub under that name."),
-   ("Delete", "Deletes the branch from the computer, and from GitHub if you confirm. Sloop warns you if work would be lost."),
-   ("Delete branches already merged (3)", "At the bottom of the window: deletes at once the branches whose work is all in the current branch already. The main branch is never touched. Sloop asks whether to delete them on GitHub too."),
-   ("Get this branch / Delete on GitHub", "For a branch that exists only on GitHub: copy it to the computer, or delete it online.")],
-  "The labels say where each branch stands: current, Already merged, “2 to push”, “1 to pull”, Not on GitHub yet.",
-  ("!", "Before switching branches or merging, save or set aside your current changes. A branch deleted on the computer comes back with **Ctrl + Z**.")]),
- ("outils", "The “Tools” screen", [
-  "What this screen is for: the less common functions, in two sub-menus. **Useful tools** holds the five you need most often; **Advanced tools**, the others. Sloop remembers the last one chosen.",
-  ("!", "Before any operation that changes the history or throws something away, Sloop keeps a copy. Everything can be found in “Recover lost work”."),
-  "**Useful tools**:",
-  [("Fix the last save", "Changes its message or adds forgotten files, as long as it is not pushed. **Undo this save** undoes it: its changes come back to “Changes”."),
-   ("Set aside", "Puts your current changes away and returns the folder to the last save, for example to switch branches. **Put back** brings them back; **Discard** deletes them (Sloop keeps a copy)."),
-   ("Compare two versions of a file", "**Choose a file…**, then two versions (or “On disk, now”), then **Compare**. The **Side by side**, **Ignore spaces**, **More lines around** and **Normal view** buttons work as in “Changes”; images are shown side by side. **Who wrote each line** shows the author and date of each line."),
-   ("Save only part of a file", "Tick the lines to save now; the others stay in “Changes”."),
-   ("Recover lost work", "Lists the copies made by Sloop and the latest actions. **Recover this version** puts a lost state into a new branch, without touching the current branch.")],
-  "**Advanced tools**:",
-  [("Tags", "Mark an important version (“v1.0”). **Push** puts the tag on GitHub, where it is used to publish a version (“Release”)."),
-   ("Large files (Git LFS)", "GitHub refuses files over 100 MB. Add their type (“*.mp4”) so they are kept apart, then save the “.gitattributes” file."),
-   ("Take a change from another branch", "Copies a single save from another branch into the current branch, without merging everything."),
-   ("Reorganize the saves not pushed yet", "Change their messages, combine them, change their order (↑ ↓) or remove one."),
-   ("Find when a problem appeared", "Choose a version where everything worked, then **Start the search**. At each step, test and answer **It works**, **It doesn't work** or **I can't test**. Sloop finds the faulty save, then puts everything back as before."),
-   ("Subprojects", "Put another GitHub project inside a folder of this one."),
-   ("Working folders", "Open another branch in another folder, to work on two branches at the same time.")]]),
- ("annuler", "Undo, protect and find", [
-  "Sloop is built so that a mistake never costs you your work. Here, from the simplest to the most complete, is how to go back.",
-  ("1.", ["**Ctrl + Z** (or **↶ Undo** in the message after an action) undoes the last action: a save, a fix, a merge, a pull, deleting files, branches or a tag, a rename, a branch switch, setting aside, dragged files. **Shift + Ctrl + Z** (or **↷ Redo**) redoes it.",
-          "**Undo my changes** (or **↺**) in “Changes” puts a file back as it was at the last save.",
-          "**Undo this change** in “History” undoes an old save, even if it is already on GitHub.",
-          "**Recover missing files** brings back deleted files that had been saved.",
-          "**Tools › Recover lost work** finds the safety copies Sloop makes before each risky operation."]),
-  ("!", "What is already pushed to GitHub is not undone with Ctrl + Z, because other people may have received it. Sloop says so and suggests “History › Undo this change”."),
-  "**What Sloop checks for you**:",
-  [("Before each push", "Sloop looks for passwords, keys (GitHub, Google, Amazon…), files like “.env” and files over 100 MB. If it finds any, a red band appears: **Take this file out of the push** removes it (it stays on your computer), or tick **I have checked: push anyway**."),
-   ("The app's own trash", "Everything Sloop deletes or replaces is copied there first. The message after the action gives its location."),
-   ("Stop", "The button in the blue bubble interrupts a push, a pull or a copy. A stopped copy leaves no half-filled folder.")],
-  ("!", "A password has already gone to GitHub? Change it right away: removing it afterwards is not enough, others may have copied it.")]),
- ("conflit", "Resolve a conflict", [
-  "A conflict happens when the same part of a file changed in two places, for example on your computer and on GitHub. It is not a breakdown: Sloop simply asks you to choose.",
-  ("1.", ["In “Changes”, click the file marked “Conflict”, then **Resolve this conflict…**.",
-          "The window shows both versions, side by side. Choose **Keep my version**, **Keep the incoming version** or **Keep both** (one after the other).",
-          "Prefer to mix them by hand? Fix the file in your editor, then **I fixed the file myself**.",
-          "When all conflicts are resolved, save: the merge is done."]),
-  ("!", "Rather drop it all? **Cancel the current merge**, next to the repository path, puts everything back as before the merge.")]),
- ("disparus", "Recover missing files", [
-  "A file has disappeared from the project? If it was saved at least once, it can be found.",
+   "Click a file: on the right, the “✓ File loaded: file name” band confirms it is shown. Below, what changed, with each line's number: added lines in green, removed lines in red.",
+   "Each added or removed line has its box: untick the ones to keep for later. **All lines** ticks or unticks the whole file. Unticked lines stay in “Changes”.",
+   "Above the file shown: **Open** opens it in your usual editor (or double-click its name in the list); **Show in Explorer** shows where it is; **Side by side** shows the old version on the left and the new one on the right (**One column** goes back to the normal view, where you can choose lines).",
+   "**Undo my changes** (or the **↺** at the end of a row) puts this file back as it was at the last save. Sloop asks you to confirm and keeps a copy of your version in the app's own trash.",
+   "A file in conflict shows the **Resolve this conflict…** button (see “Protect, undo and find”)."],
+  [("What did you change?", "A detailed message is suggested in grey (files, lines and what changed in the code). Click **Use this message** to keep it, or write your own, for example “Add the contact page”. It will show in the history."),
+   ("Save and push", "Saves the ticked files and lines, then pushes them to GitHub. This is the button you will use most. Shortcut: Ctrl + Enter."),
+   ("Save only", "Saves on your computer without pushing, for example with no Internet. Push later with “Push”.")]]),
+ ("Screen 3: History", [
+  "The list of all your saves, newest first: the message, the author, the date and a short code.",
+  ["**Go back to this version** (to the right of each past save): puts the whole project back as it was then. Sloop asks you to confirm.", "Files added since then go to the app's own trash. Nothing is erased from the history.", "The rollback shows up in “Changes”: save and push to keep it.", "Save or remove your current changes first, so they are not replaced.",
+   "**Undo this change** (next to each save): creates a new save that undoes that change, even if it is already on GitHub.",
+   "On the left, a drawing shows the branches: each dot is a save, and two lines that join show a merge. Dark blue labels give the names of the branches on your computer; light labels (for example “origin/main”) are the ones on GitHub.",
+   "The search box at the top finds saves by their message, their author or a file name."]]),
+ ("Recover missing files", [
   ("1.", ["In “Project files”, click **Recover missing files**.",
-          "For each file, Sloop says when and why it disappeared.",
-          "Tick the ones you want (or **Tick all**), then **Recover**."]),
-  "The files come back to the same place. Then save them in “Changes”.",
-  ("!", "A file that was never saved cannot be recovered from the history. Look in the app's own trash… and save often.")]),
- ("serveur", "Check server", [
-  "This button answers the question “Is all my work really on GitHub?”. The window title gives the answer:",
-  [("Everything is on the server", "Nothing to do."),
-   ("3 items are not on the server", "The list shows each missing item and why. Tick them (or **Tick all**), then **Push**."),
-   ("Your files are on another branch", "GitHub shows another branch first. **Move everything to this branch** brings your files together with the one GitHub shows.")],
-  "**View on GitHub** opens the repository page; **Close** closes the window."]),
- ("lien", "GitHub link and accounts", [
+          "For each file, Sloop says when and why it was deleted.",
+          "Tick the ones you want, then **Recover**."]),
+  "The files come back to the project, in the same place. **A file that was never saved cannot be recovered**: save often."]),
+ ("Check server", [
+  "The **Check server** button compares your computer with GitHub. The window's title gives the result:",
+  ["**Everything is on the server**: nothing to do.",
+   "**3 items are not on the server**: the list shows each missing file and why. Tick them (or **Tick all**), then **Push** to put them on GitHub.",
+   "**Your files are on another branch**: GitHub shows another branch first. **Move everything to this branch** joins your files with the one GitHub shows.",
+   "**View on GitHub** opens the repository's page in your browser; **Close** closes the window."]]),
+ ("GitHub link", [
   "The **GitHub link** button opens the “GitHub link” window, in two parts.",
-  [("Your account", "**Sign in to GitHub**: a GitHub window opens; Sloop never sees nor keeps your password. **Switch account** or **Sign out** if needed."),
-   ("This repository › Repository on GitHub", "Type account/name (for example `nordily/my-site`) or paste the full address."),
-   ("Save link", "Links the repository to that address."),
-   ("Test link", "Checks that the address answers and that you are allowed to push."),
-   ("Create on GitHub", "Creates the online repository for you, private or public."),
-   ("Unlink", "Cuts the link. Nothing is deleted, neither on your computer nor on GitHub.")],
-  "**Several GitHub accounts?** (for example a personal one and a business one) Set the account to use in **Project settings › GitHub account for this project**. Each project can thus have its own."]),
- ("reglages", "Project settings", [
-  "The ⚙ button opens “Project settings”, for the open repository.",
-  [("Name shown in the app", "The name shown in Sloop. The folder is not renamed."),
-   ("Repository address on GitHub or another server", "The same address as in “GitHub link”."),
-   ("Your name / Your email", "Shown in the history as the author of your saves."),
-   ("Backup folder", "The folder where “Save to my computer” always opens for this project (**Browse** to choose it). Empty: the last folder used."),
-   ("GitHub account for this project", "The account to use for this project only, if you have several; Sloop suggests those already signed in on the computer. Empty: your usual account. On the next push, a window may open to sign you in to that account."),
-   ("Create this repository on GitHub", "Appears if the repository is not linked yet: the address is filled in for you."),
-   ("Remove this project from the list", "The project disappears from Sloop, without deleting any file.")],
-  "**Save** keeps the settings; **Cancel** closes without changing anything.",
-  "**At the bottom of the window**, the “Sloop preferences” frame holds the settings for all your projects: guide windows, “Getting started” guide, news on GitHub every 20 minutes, new Sloop versions. See “Your preferences”."]),
- ("preferences", "Your preferences", [
-  "These settings apply to all your projects. They are at the bottom of the **Project settings** window (⚙ button at the top), in the “Sloop preferences” frame. From this help, the **Preferences…** button opens them. Ticking or unticking a box takes effect right away.",
-  [("Guide windows", "The first time you open a page or a window, a guide window explains its functions. Drag its title to move it; a double-click puts it back in the centre. To see it again: the **?** button of each window, or **Guide for this page**. To show or hide them: the **Guide windows** button, to the right of the tabs."),
-   ("Theme ◐", "Automatic (like Windows), light or dark."),
-   ("Language", "Français, English or Español, at the top right."),
-   ("Tell me when a new version of Sloop exists", "In the preferences. **Check now** looks right away."),
-   ("Check GitHub every 20 minutes for anything new", "In the preferences. Untick it so that Sloop only checks when you click “Pull” or “Refresh”."),
-   ("Show the “Getting started” guide", "In the preferences: the frame with the first steps on the home screen.")]]),
- ("probleme", "If something goes wrong", [
-  "Sloop's messages always say what to do. Here are the most frequent cases.",
-  [("“Not connected to GitHub” / “Connection refused”", "**GitHub link › Sign in to GitHub**. If you have several accounts, check **GitHub account for this project** in the settings."),
-   ("“The server has changes you don't have”", "Click **Pull**, then **Push** again."),
-   ("“No remote address yet”", "Click **GitHub link** to link the repository."),
-   ("A file is marked “Conflict”", "See “Resolve a conflict”."),
-   ("“Unsaved files would be overwritten”", "Save your changes, or set them aside (Tools), then try again."),
-   ("An action takes too long", "Click **Stop** in the blue bubble. Nothing is damaged; try again when the connection is better."),
-   ("Windows says there is a threat", "It is a false alarm, common with small unsigned programs. Take “Sloop-Windows-dossier.zip” from the version page instead, unzip it and run Sloop.exe."),
-   ("“The app has stopped”", "Restart Sloop; you can close the page."),
-   ("“Session expired”", "Reload the page (**F5** key).")],
-  ("!", "An unexpected error? The message contains a “Git details” part: copy it if you ask for help.")]),
- ("raccourcis", "Keyboard shortcuts", [
-  "They work when no window is open on top. On a Mac, use Cmd instead of Ctrl. **Ctrl + /** opens this list.",
-  [("Ctrl + Z", "Undo the last action (except when you are typing in a box: it then undoes your text)."),
-   ("Shift + Ctrl + Z or Ctrl + Y", "Redo the undone action."),
-   ("Ctrl + 1, 2, 3, 4", "Project files, Changes, History, Tools."),
-   ("Ctrl + G", "Go to the “What did you change?” box."),
-   ("Ctrl + Enter", "In that box: save and push."),
-   ("Ctrl + P / Shift + Ctrl + P", "Push to GitHub / Pull from GitHub."),
-   ("Ctrl + B", "Branches window."),
-   ("Shift + Ctrl + F", "Project folder in Explorer."),
-   ("↑ ↓, Enter, Backspace", "In the files: move from one file to another, open, go back to the parent folder."),
-   ("Ctrl + click / Shift + click", "Tick several files / a run of files."),
-   ("F1", "Help at the section of the screen you are on."),
-   ("Esc", "Close the open window.")]]),
-]
+  ["**Your account**: **Sign in to GitHub** (a GitHub window opens; Sloop never stores your password), **Switch account** or **Sign out**.",
+   "**This repository › Repository on GitHub**: type account/name (for example `your-name/my-project`) or paste the full address.",
+   "**Save link**: links the repository to that address.",
+   "**Test link**: checks that the address works and that you are allowed to push.",
+   "**Create on GitHub**: creates the online repository for you, private or public.",
+   "**Unlink**: cuts the link. Nothing is erased, on your computer or on GitHub."]]),
+ ("Settings (⚙)", [
+  "The ⚙ button opens “Project settings”.",
+  ["**Name shown in the app**: the name shown in Sloop. The folder is not renamed.",
+   "**Repository address on GitHub or another server**: the same address as in “GitHub link”.",
+   "**Your name** and **Your email**: shown in the history as the author.",
+   "**Backup folder**: the folder where “Save to my computer” always opens for this project (**Browse** button). Leave empty to use the last folder chosen.",
+   "**Create this repository on GitHub**: shows up if the repository is not linked yet; the address is filled in for you.",
+   "**Remove this project from the list**: it leaves Sloop, with no file erased.",
+   "**Save** keeps the settings; **Cancel** closes without changing anything. The GitHub account is set in “GitHub link”."]]),
+ ("If something goes wrong", [[
+  ("Conflict", "The same file changed on your computer and on GitHub. In “Changes”, click the file, then “Resolve this conflict…”, choose the version to keep, then save. To undo it all: “Cancel the current merge”."),
+  ("Not signed in to GitHub", "GitHub link → Sign in to GitHub."),
+  ("Windows says there is a threat", "It is a false alarm, common with small unsigned programs. Download “Sloop-Windows-dossier.zip” from the version's page (Release) instead, unzip it and start Sloop.exe in the folder."),
+  ("No remote address yet", "Click “GitHub link” to link the repository."),
+  ("The app has stopped", "Start Sloop again; you can close the page."),
+  ("Session expired", "Reload the page (F5 key).")]]),
+ ("Keyboard shortcuts", [[
+  ("↑ ↓", "Move from one file to the next."),
+  ("Enter", "Open the folder or file."),
+  ("Backspace", "Go back to the parent folder."),
+  ("Ctrl + click / Shift + click", "Tick several files / a run of files."),
+  ("Ctrl + Enter", "In “What did you change?”: save and push (or save only, with no remote address)."),
+  ("Esc", "Close a window."),
+  ("F1", "Open this guide at the section for the screen you are on.")]]),
+ ("Branches", [
+  "The **Branches** button, in the GitHub box next to the branch list, opens the list of all your branches. “Manage branches…” in the list opens the same window.",
+  [("Switch to this branch", "Shows this branch's files."),
+   ("Pull request on GitHub", "For a branch already pushed to GitHub (other than the main branch): opens GitHub in your browser to ask for this branch to be added to the main branch. Someone else can review it before accepting."),
+   ("Merge here", "Adds this branch's saves to the current branch, including the latest changes made on GitHub by other people: no need to “Pull” first. Then “Push” puts the merge on GitHub."),
+   ("Rename", "Changes the branch name. The next push puts it on GitHub under this name."),
+   ("Delete", "Deletes the branch from the computer, and on GitHub if you confirm. Sloop warns you if saves would be lost."),
+   ("New branch", "Creates a branch from the current branch."),
+   ("Get this branch", "For a branch that is only on GitHub: copies it onto the computer and switches to it."),
+   ("Delete on GitHub", "Deletes a branch that is only on GitHub.")],
+  "Labels show where each branch stands: current, Already merged, “2 to push”, “1 to pull”, Not on GitHub yet.",
+  "**If there is a conflict** during a merge: Sloop opens “Changes”. Fix the files marked “Conflict”, then save. To undo it all: “Cancel the current merge”.",
+  "Before merging, save or remove your current changes."]),
+ ("Tools", [
+  "The **Tools** tab gathers Git's advanced features. Two sub-menus at the top: **Useful tools** (the 5 most useful: Fix, Set aside, Compare, Save part of a file, Find lost work) and **Advanced tools** (the other 7). Sloop remembers the last one chosen. Before any operation that changes the history or throws something away, Sloop keeps a copy: nothing is lost, everything can be found in “Recover lost work”.",
+  [("Fix the last save", "Changes its message, or adds files to it: tick them in the box's list. Only if it has not been pushed to GitHub yet."),
+   ("Set aside", "Puts your current changes away; untick in the list the files to keep. It brings the folder back to the last save. “Bring back” returns them; “Discard” deletes them, but Sloop keeps a copy."),
+   ("Undo this save", "In the “Fix the last save” box: undoes the last save not pushed yet. Its changes go back to “Changes”."),
+   ("Save only part of a file", "Choose a modified file: its changes are shown in parts, line by line. Tick the lines to save now (the “Part” box ticks the whole part); the others stay in “Changes”."),
+   ("Compare two versions of a file", "Click “Choose a file…”: the project files open as in Explorer. Then choose two versions (or “On disk, now”) then “Compare”. Added lines are green, removed lines are red. The **Side by side** button shows the two versions next to each other."),
+   ("Who wrote each line", "Shows, for each line of the file, who wrote it and when. Hover over the name to see the save's message."),
+   ("Tags", "Mark an important version (e.g. “v1.0”). “Push” puts the tag on GitHub, where it is used to create a “Release”."),
+   ("Recover lost work", "Lists the copies made by Sloop and Git's last actions. “Recover this version” puts a lost state into a new branch, without touching the current branch."),
+   ("Large files (Git LFS)", "GitHub refuses files over 100 MB. Add their type (e.g. “*.mp4”) so Git LFS keeps them apart, then save the “.gitattributes” file."),
+   ("Take a change from another branch", "Choose a branch, then “Take” next to a save: it is copied into the current branch, without merging everything."),
+   ("Reorganize the saves not pushed yet", "Change their messages, tick “Combine with the one above” to make them one, change the order with ↑ and ↓, or tick “Remove this save”. Changing the order or removing also changes the folder's files."),
+   ("Find when a problem appeared", "Choose a version where everything worked, then “Start the search”. At each step, test your project and answer in the blue band: “It works”, “It doesn't work” or “I can't test”. Sloop finds the save that caused the problem, then puts everything back as before. During the search, saving and pushing are blocked."),
+   ("Subprojects", "Put another GitHub project in a folder of this one. “Update the subprojects” downloads them; “Remove” takes them out (they stay on GitHub). Then save the change."),
+   ("Working folders", "Open another branch in another folder, to work on two branches at the same time. The new folder is added to the repository list. “Remove” puts its files in the app's own trash.")],
+  "With any correction or reorganization, tags follow their saves.",
+  "Sloop's copies stay until you delete them: they take almost no space."]),
+ ("Protect, undo and find", [
+  "Sloop protects you from the most common Git mistakes.",
+  [("Check before pushing", "When you click “Push”, Sloop looks in what is about to go out for passwords, keys (GitHub, Google, Amazon…), files like “.env” and files over 100 MB. If it finds any, a red band appears: “Take this file out of the push” removes it from the saves not pushed yet (it stays on your computer and is ignored), or tick “I have checked: push anyway”."),
+   ("Undo this change", "In “History”, next to each save: creates a new save that reverses this change, even if it is already on GitHub. The history stays intact."),
+   ("Search the history", "The box at the top of “History” finds saves by their message, their author or a file name."),
+   ("Resolve this conflict", "In “Changes”, a file in conflict shows the “Resolve this conflict…” button. The window shows your version and the incoming version: “Keep my version”, “Keep the incoming version”, “Keep both”, or “I fixed the file myself”."),
+   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed and their numbers, grouped as “lines 1 to 8, 12”), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Next to the title, “Analysing the files…” shows while Sloop prepares this message, then “✓ Message ready” once it is complete. Click “Use this message” to keep it, or write your own."),
+   ("Choose the lines", "In “Changes”, click a changed file: at the top right, “File loaded: file name” confirms it is shown. Each line shows its number, and each added or removed line has a box. The number also appears when you open a file in “Project files” and in “Compare two versions”. Untick the ones to keep for later; “All lines” ticks or unticks everything. The suggested message counts only the ticked lines, and the others stay in “Changes” after saving.")],
+  "If a password has already gone to GitHub, change it right away: removing it afterwards is not enough, because others may have copied it."]),
+]),
 
-
-GES = [
- ("debut", "Bienvenido a Sloop", [
-  "Sloop pone sus archivos a salvo en GitHub, sin escribir ningún comando. Esta guía empieza desde cero: lea «Palabras clave» y «Primeros pasos», y vuelva aquí cuando busque un botón concreto.",
-  ("!", "Tranquilo: con Sloop, casi todo se puede deshacer. **Ctrl + Z** deshace la última acción, y lo que se elimina pasa primero por la **papelera de la aplicación**."),
-  "**Cómo funciona, en una imagen**: su trabajo pasa por tres lugares.",
-  ("1.", ["**Su carpeta**: los archivos con los que trabaja, como siempre.",
-          "**Sus guardados**: cuando pulsa «Guardar», Sloop guarda una foto de sus archivos en su ordenador, con un mensaje.",
-          "**GitHub**: cuando pulsa «Enviar», esas fotos se suben a internet. Quedan a salvo, y otras personas pueden trabajar con usted."]),
-  "En sentido contrario, **Recibir** trae a su ordenador lo que cambió en GitHub.",
-  "**Lo que necesita**:",
-  ["**Git**, instalado en el ordenador (gratis, en git-scm.com). Nunca tendrá que usarlo usted: Sloop se encarga.",
-   "Una **cuenta de GitHub** (gratis), para subir sus archivos.",
-   "Sloop se abre en su navegador, pero todo ocurre en su ordenador: nadie más tiene acceso. Cerrar la pestaña detiene Sloop."],
-  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**. En «Control de código fuente», Sloop también tiene su lista: archivos cambiados, mensaje propuesto, Guardar y enviar; y letras de color junto a los archivos en el Explorador. En el editor, las líneas cambiadas se resaltan en rojo."),
-  "**Ayuda por el camino**:",
-  ["Las **ventanas de guía** explican cada página la primera vez que la abre (vea «Sus preferencias»).",
-   "Pase el ratón sobre un botón: una **información emergente** dice lo que hace.",
-   "**F1** abre esta ayuda directamente en la sección de la pantalla donde está.",
-   "Durante una acción larga (envío, recepción, copia), una **burbuja azul** en el centro de la ventana dice lo que hace Sloop. Su botón **Detener** la interrumpe sin dañar nada."]]),
- ("mots", "Palabras clave", [
-  "Sloop usa pocas palabras técnicas. Aquí están, de la más común a la más rara.",
-  [("Repositorio (o proyecto)", "Una carpeta seguida por Sloop, por ejemplo «Sitio-del-chalet». Sloop guarda el historial de todo lo que pasa en ella."),
-   ("Guardar", "Guardar una foto de sus archivos en su ordenador, con un mensaje que dice lo que cambió. Un guardado no se sube solo a internet."),
-   ("Enviar", "Subir sus guardados a GitHub."),
-   ("Recibir", "Traer a su ordenador lo que cambió en GitHub (por ejemplo el trabajo de otra persona)."),
-   ("Historial", "La lista de todos los guardados, del más reciente al más antiguo. Siempre se puede volver a ellos."),
-   ("Rama", "Una versión paralela del proyecto, para probar una idea sin tocar la versión principal (a menudo llamada `main`)."),
-   ("Fusionar", "Añadir el trabajo de una rama a otra."),
-   ("Conflicto", "La misma línea de un archivo se cambió de dos maneras distintas. Sloop le pregunta cuál conservar."),
-   ("Solicitud de fusión", "En GitHub, una petición para añadir una rama a la rama principal, tras la revisión de otra persona (en inglés: «pull request»)."),
-   ("Etiqueta", "Un nombre puesto a una versión importante, por ejemplo «v1.0»."),
-   ("Papelera de la aplicación", "La carpeta donde Sloop guarda una copia de todo lo que elimina o reemplaza. Nada se borra de ella para siempre.")]]),
- ("premiers", "Primeros pasos: su primer envío", [
-  "Siga estos pasos una vez. Después, el trabajo diario solo pide dos clics.",
-  ("1.", ["**Añada su carpeta**: en la pantalla de inicio, pulse **+ Añadir un repositorio**, luego **Desde mi ordenador**, y elija la carpeta de su proyecto.",
-          "**Compruebe su nombre y su correo**: Sloop los pide la primera vez. Acompañan cada uno de sus guardados.",
-          "**Vincule la carpeta con GitHub**: pulse **Vínculo GitHub** y luego **Iniciar sesión en GitHub** (se abre una ventana de GitHub; Sloop nunca ve su contraseña). Pulse después **Crear en GitHub** para crear el repositorio en línea, privado o público.",
-          "**Abra la pestaña «Cambios»**: todos sus archivos están ahí, marcados y con el estado «Nuevo».",
-          "**Escriba un mensaje**, por ejemplo «Primera versión del sitio», o pulse **Usar este mensaje** para conservar el que propone Sloop.",
-          "**Pulse «Guardar y enviar»**. Cuando aparece el mensaje verde, sus archivos están en GitHub."]),
-  ("!", "¿Se equivocó? Pulse **↶ Deshacer** en el mensaje que sigue a la acción, o **Ctrl + Z**, mientras nada se haya enviado a GitHub.")]),
- ("jour", "El trabajo de cada día", [
-  "Una vez vinculado el proyecto con GitHub, la rutina cabe en cuatro gestos.",
-  ("1.", ["**Al empezar**: pulse **Recibir**, sobre todo si otra persona trabaja en el proyecto. (Sloop también mira solo cada 20 minutos y le avisa cuando hay novedades.)",
-          "**Trabaje** en sus archivos como siempre, con sus programas habituales.",
-          "**En «Cambios»**, pulse cada archivo para comprobar lo que cambió: en verde lo añadido, en rojo lo quitado.",
-          "**Escriba un mensaje** que diga lo que hizo, y luego **Guardar y enviar** (o **Ctrl + Intro**)."]),
-  "**Buenas costumbres**:",
-  ["Guarde a menudo, en pasos pequeños: un guardado = una idea. Es más fácil de releer y de deshacer.",
-   "Un buen mensaje empieza con un verbo y dice el «qué»: «Añade la página de contacto», «Corrige el precio del paquete».",
-   "¿Sin internet? **Solo guardar** conserva su trabajo en el ordenador; **Enviar** lo subirá a GitHub más tarde."]]),
- ("depots", "Elegir, añadir o crear un repositorio", [
-  "La pantalla de inicio muestra sus repositorios. Desde un repositorio abierto, vuelva a ella con **Cambiar**, junto al nombre del repositorio.",
-  [("Buscar un repositorio", "Escriba unas letras para filtrar la lista y pulse un repositorio para abrirlo."),
-   ("+ Añadir un repositorio › Desde mi ordenador", "Una carpeta que ya está en su ordenador, seguida por Git o no."),
-   ("+ Añadir un repositorio › Desde GitHub u otro servidor", "Copia en su ordenador un repositorio en línea, a partir de su dirección."),
-   ("+ Añadir un repositorio › Crear un repositorio nuevo", "Un proyecto vacío, con el nombre que elija. Marque **Crear también este repositorio en GitHub** y elija **Privado** (solo usted) o **Público** (todo el mundo)."),
-   ("Quitar este proyecto de la lista", "En «Ajustes del proyecto»: el proyecto desaparece de Sloop, pero **no se borra ningún archivo**.")],
-  ("!", "¿Ya tiene repositorios en GitHub? **Sincronizar con GitHub**, en la barra superior, le propone copiarlos todos en su ordenador de una vez.")]),
- ("haut", "La barra superior", [
-  "Esta barra azul marino siempre está visible. De izquierda a derecha:",
-  [("Sloop __VERSION__", "El nombre y el número de su versión de Sloop."),
-   ("Repositorio abierto · Cambiar", "El repositorio mostrado. **Cambiar** abre la lista de sus repositorios."),
-   ("Sincronizar con GitHub", "Recibe de una vez las últimas versiones de **todos** sus repositorios, y puede copiar en su ordenador los que aún no tiene. La primera vez, Sloop le pide iniciar sesión en GitHub y su nombre."),
-   ("Vínculo GitHub", "Su cuenta de GitHub y el vínculo de este repositorio con GitHub (vea «Vínculo GitHub y cuentas»)."),
-   ("◐ (Tema)", "Los colores: automático (como Windows), claro u oscuro. Cada clic pasa al siguiente."),
-   ("⚙ (Ajustes)", "Los ajustes del repositorio abierto (vea «Ajustes del proyecto»)."),
-   ("? (Ayuda)", "Abre esta ayuda. **F1** la abre en la sección adecuada."),
-   ("Français / English / Español", "El idioma de Sloop.")],
-  "Cuando existe una nueva versión de Sloop, aparece una banda bajo esta barra: **Ver la nueva versión**, **Más tarde** o **No avisarme más de esta versión**."]),
- ("github", "El grupo GitHub: enviar, recibir, seguir", [
-  "Bajo la barra superior, el grupo azul marino reúne todo lo que toca a su repositorio **en línea**.",
-  [("GitHub (nube)", "Abre la página del repositorio en GitHub, en la rama actual. Se activa cuando el repositorio está vinculado con GitHub."),
-   ("Ramas", "Abre la ventana de las ramas (vea «Las ramas»)."),
-   ("main (lista)", "La rama actual. Elija otra, **+ Nueva rama…** para crear una, o **Gestionar ramas…**."),
-   ("Solicitudes de fusión (2)", "Para un repositorio en GitHub: las solicitudes abiertas, con sus **comprobaciones** (superadas, fallidas, en curso) y su **revisión** (aprobada, cambios solicitados, en espera). **Abrir en GitHub** permite leerlas o aceptarlas. Un punto rosa en el botón señala un problema."),
-   ("Recibir", "Trae lo que cambió en GitHub. El número, por ejemplo «Recibir (2)», dice cuántos guardados le esperan."),
-   ("Enviar (1)", "Abre la lista de los guardados aún no enviados, con sus archivos. Marque los que quiere enviar (los más antiguos salen primero) y luego **Enviar**."),
-   ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está ahí (vea «Comprobar el servidor»)."),
-   ("Actualizar", "Vuelve a leer el repositorio y el estado de GitHub.")],
-  "**Sloop le mantiene informado**:",
-  ["Cada 20 minutos, mira si hay novedades en GitHub y le avisa («2 nuevos guardados están en GitHub»). No cambia nada en sus archivos: es usted quien pulsa **Recibir**.",
-   "Cada 5 minutos, sigue sus solicitudes de fusión y le avisa cuando una comprobación falla, o llega una revisión o una solicitud nueva.",
-   "Antes de cada envío, comprueba que no salga ninguna contraseña ni ningún archivo demasiado grande (vea «Deshacer, proteger y encontrar»)."]]),
- ("fichiers", "La pantalla «Archivos del proyecto»", [
-  "Para qué sirve esta pantalla: ver y ordenar los archivos del proyecto, como en el Explorador de Windows. A la izquierda, las carpetas principales; en el centro, el contenido de la carpeta abierta.",
+"es": _guide("Guía de Sloop __VERSION__", [
+ ("Antes de empezar", [
+  "Sloop sube sus archivos a GitHub sin línea de comandos. Esta guía explica cada pantalla y cada botón, de arriba abajo.",
+  "Sloop está en francés, inglés o español: elija el idioma en la lista de la barra superior.",
+  ["**Git** debe estar instalado en el ordenador (gratis, en git-scm.com). Sloop ejecuta todos los comandos por usted.",
+   "Necesita una **cuenta de GitHub** (gratis) para subir sus archivos.",
+   "Sloop se abre en su navegador, pero solo funciona en su ordenador. Nadie más puede acceder.",
+   "Cerrar la pestaña del navegador detiene Sloop.",
+   "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: la casilla «Mostrar la guía «Para empezar»» al pie de esta ayuda.",
+   "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul en el centro de la ventana indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto.",
+   "**Ventanas de guía**: la primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Para ver detrás, arrastre su título para moverla (un doble clic en el título la vuelve a centrar). Para volver a verla: el botón «?» arriba a la derecha de cada ventana, o «Guía de esta página», justo antes de «Guardar en mi ordenador» (en la pantalla de repositorios: abajo a la izquierda). Para mostrarlas u ocultarlas: la casilla «Mostrar las ventanas de guía» (en la ventana de guía o al pie de esta ayuda), o el botón **Ventanas de guía** a la derecha, en la fila de «Archivos del proyecto» (en la pantalla de repositorios: a la derecha del título)."]]),
+ ("Palabras clave", [[
+  ("Repositorio", "Una carpeta de proyecto seguida por Git, por ejemplo «Web-de-la-cabaña»."),
+  ("Guardar", "Conservar una versión de sus archivos en su ordenador, con un mensaje que dice qué cambió."),
+  ("Enviar", "Subir sus guardados a GitHub."),
+  ("Recibir", "Traer a su ordenador lo que cambió en GitHub."),
+  ("Rama", "Una versión paralela del proyecto. La rama principal suele llamarse `main`."),
+  ("Servidor", "El lugar en línea donde está su repositorio, normalmente GitHub.")]]),
+ ("La barra superior", [[
+  ("Sloop __VERSION__", "El nombre y el número de versión de su Sloop."),
+  ("Repositorio abierto · Cambiar", "Muestra el repositorio abierto. «Cambiar» abre la lista de sus repositorios para elegir otro, añadir uno o crear uno."),
+  ("Sincronizar con GitHub", "Trae la última versión de **todos** sus repositorios de una vez, y puede copiar a su ordenador los repositorios de GitHub que aún no tiene."),
+  ("Vínculo GitHub", "Vincula el repositorio abierto con uno de GitHub, comprueba que el vínculo funciona o lo crea en GitHub."),
+  ("⚙ (Ajustes)", "Abre los ajustes del repositorio abierto y de su cuenta de GitHub."),
+  ("? (Ayuda)", "Abre esta guía. La tecla F1 la abre directamente en la sección adecuada."),
+  ("Français / English / Español", "Cambia el idioma de Sloop.")]]),
+ ("Elegir, añadir o crear un repositorio", [
+  "Haga clic en **Cambiar**, junto al nombre del repositorio.",
+  ["**Buscar un repositorio**: escriba algunas letras para filtrar la lista. Haga clic en un repositorio para abrirlo.",
+   "**+ Añadir un repositorio** → **Desde mi ordenador**: una carpeta que ya está en su PC, seguida por Git o no.",
+   "**+ Añadir un repositorio** → **Desde GitHub u otro servidor**: copia a su PC un repositorio en línea a partir de su dirección.",
+   "**+ Añadir un repositorio** → **Crear un repositorio nuevo**: un proyecto vacío. Marque **Crear también este repositorio en GitHub** y elija **Privado** (solo usted) o **Público** (todo el mundo).",
+   "**Quitar este proyecto de la lista**: desaparece de Sloop, pero **no se borra ningún archivo**."]]),
+ ("La barra de pestañas", [
+  "El recuadro azul marino agrupa las acciones sobre su repositorio en línea, en GitHub. La fila de abajo agrupa las acciones sobre su ordenador: «Guardar en mi ordenador», «Recuperar archivos desaparecidos» y «Añadir archivos o carpetas» solo aparecen en «Archivos del proyecto».", [
+  ("Archivos del proyecto", "Sus archivos y carpetas, como en el Explorador de Windows."),
+  ("Cambios (3)", "Los archivos cambiados desde el último guardado. El número indica cuántos."),
+  ("Historial", "Todos los guardados, con la fecha y el autor."),
+  ("Ventanas de guía", "Muestra u oculta las ventanas de guía de cada página y los botones «?». A la derecha, en la fila de «Archivos del proyecto». La casilla pequeña se marca cuando se muestran."),
+  ("GitHub (nube)", "Abre la página del repositorio en GitHub, en la rama actual, en su navegador. Los botones que lo siguen actúan sobre su repositorio en línea. Solo se abre si el repositorio está vinculado con GitHub."),
+  ("Ramas", "Abre la ventana de las ramas (vea «Las ramas»)."),
+  ("main (lista)", "La rama actual. Elija otra, **+ Nueva rama…** para crear una, o **Gestionar ramas…**."),
+  ("Recibir", "Recibe lo que cambió en GitHub para este repositorio."),
+  ("Enviar (1)", "Abre una ventana con los guardados aún no enviados y sus archivos. Marque los que se enviarán (los más antiguos van primero) y luego «Enviar». El número indica cuántos esperan."),
+  ("Comprobar el servidor", "Compara su ordenador con GitHub y dice si todo está allí."),
+  ("Actualizar", "Vuelve a leer el repositorio y el estado del servidor."),
+  ("Guardar en mi ordenador", "Copia los archivos y carpetas marcados en «Archivos del proyecto» a una carpeta de su elección. Se abre una ventana para elegir la carpeta, directamente en la última carpeta elegida para este proyecto. Sloop sigue luego la copia: si se modifica, el archivo muestra «Nueva versión» y «Poner al día» la trae de vuelta al proyecto. El proyecto no cambia y no se sobrescribe nada: una copia que ya existe pasa a llamarse «nombre (2)»."),
+  ("Recuperar archivos desaparecidos", "Encuentra archivos borrados de los que Git guarda una copia."),
+  ("Añadir archivos o carpetas", "Copia al proyecto archivos de otro lugar de su ordenador (**Archivo…**, **Carpeta…**, o **Examinar** y luego **Copiar en**). Después aparecen en «Cambios».")]]),
+ ("Pantalla 1: Archivos del proyecto", [
+  "Sus archivos se muestran como en el Explorador. A la izquierda, las carpetas principales; en el centro, el contenido de la carpeta abierta. Haga doble clic en un archivo para ver su contenido; en esa ventana, **Abrir en mi editor** y **Mostrar en el Explorador** lo abren fuera de Sloop.",
   [("← → ↑", "Carpeta anterior, siguiente o carpeta superior."),
-   ("Ruta", "Dónde está. Pulse en el espacio vacío para escribir una ruta."),
-   ("Buscar en…", "Encuentra un archivo por su nombre, en todas las subcarpetas."),
-   ("Marcar todo / Vaciar la selección", "Marca todos los elementos mostrados, o lo desmarca todo."),
-   ("Renombrar", "Cambia el nombre del elemento marcado (uno cada vez)."),
-   ("Eliminar", "**Solo quitar del repositorio** (el archivo se queda en su ordenador, pero ya no se sigue) o **Eliminar del repositorio y del ordenador** (va a la papelera de la aplicación). En ambos casos, la versión anterior queda en el historial."),
-   ("Poner al día (3)", "Aparece cuando un archivo añadido cambió en su lugar de origen (dos flechas azules junto a su nombre). Copia la nueva versión en el proyecto; luego hay que guardarla."),
-   ("Iconos / Detalles", "Iconos grandes, o una lista con el estado, el origen, la fecha, el tipo y el tamaño. Arrastre el borde de un título de columna para ensancharla; un doble clic devuelve el ancho original.")],
-  "**En la misma línea que la ruta del repositorio**, tres botones actúan en su ordenador:",
-  [("Guardar en mi ordenador", "Copia los elementos marcados en una carpeta de su elección (una memoria USB, por ejemplo). Nada se sobrescribe: una copia que ya existe pasa a llamarse «nombre (2)»."),
-   ("Recuperar archivos desaparecidos", "Encuentra los archivos eliminados de los que el historial guarda una copia."),
-   ("Añadir archivos o carpetas", "Copia en el proyecto archivos que vienen de otro lugar de su ordenador. Sloop recuerda de dónde vienen.")],
-  "**Tres gestos prácticos**:",
-  ["**Haga doble clic en un archivo** para leer su contenido, con el número de cada línea. **Abrir en mi editor** y **Mostrar en el Explorador** lo abren fuera de Sloop.",
-   "**Arrastre archivos o carpetas** desde el Explorador a la ventana de Sloop: se copian en la carpeta mostrada. Si un archivo ya existe, Sloop pregunta antes de reemplazarlo y guarda el antiguo en la papelera.",
-   "**La columna «Estado»** dice cómo está cada archivo: Al día, Modificado, Nuevo, Eliminado, Renombrado, Conflicto o Nueva versión."],
-  ("!", "Después de añadir, renombrar o eliminar archivos, vaya a «Cambios» para guardarlos: mientras no lo haga, nada queda en el historial.")]),
- ("changements", "La pantalla «Cambios»", [
-  "Para qué sirve esta pantalla: revisar lo que cambió desde el último guardado, y luego guardarlo y enviarlo. A la izquierda, la lista de archivos; a la derecha, lo que cambió en el archivo elegido.",
-  ("1.", ["**Pulse un archivo**: la banda «✓ Archivo cargado» confirma cuál se muestra. Cada línea muestra su número; en verde lo añadido, en rojo lo quitado.",
-          "**Elija lo que sale**: desmarque un archivo entero, o solo algunas líneas (cada línea cambiada tiene su casilla; **Todas las líneas** marca o desmarca todo el archivo). Lo que no está marcado se queda aquí para más tarde.",
-          "**Escriba el mensaje** (vea la sección siguiente).",
-          "**Guardar y enviar**, o **Solo guardar** si enviará más tarde."]),
-  "**La lista de archivos**:",
-  ["Cada archivo tiene su casilla y su estado: Modificado, Nuevo, Eliminado, Renombrado o Conflicto. El contador dice por ejemplo «2 de 3 marcados».",
+   ("Ruta", "Dónde está. Haga clic en el espacio vacío para escribir una ruta."),
+   ("Buscar en…", "Busca un archivo por su nombre, en todas las subcarpetas."),
+   ("Marcar todo", "Marca todos los archivos mostrados."),
+   ("Poner al día", "Aparece cuando un archivo añadido cambió en su lugar de origen (dos flechas azules junto a su nombre). Copia la nueva versión al proyecto; luego hay que guardarla en «Cambios». Sloop busca también, en la carpeta común de donde vienen sus archivos (por ejemplo Escritorio\\Sloop) y todas sus subcarpetas, un archivo del mismo nombre más reciente."),
+   ("Renombrar", "Cambia el nombre del archivo o carpeta marcado (uno a la vez)."),
+   ("Eliminar", "Quita los elementos marcados (ver abajo)."),
+   ("Iconos / Detalles", "Iconos grandes, o lista con estado, fecha, tipo y tamaño."),
+   ("Origen", "En la vista Detalles: de dónde viene un archivo añadido (negro), si no, dónde está su última copia hecha con «Guardar en mi ordenador» (verde), si no, dónde está en el ordenador (gris). La información del archivo muestra las tres rutas."),
+   ("Ancho de las columnas", "Arrastre el borde derecho del título de una columna para ensancharla o estrecharla. Sloop recuerda los anchos de cada proyecto; un doble clic en el borde vuelve a los anchos originales."),
+   ("Vaciar la selección", "Desmarca todo.")],
+  "**La columna «Estado»**: Al día, Modificado, Nuevo, Eliminado, Renombrado, Conflicto, o Nueva versión (el original cambió: vea «Poner al día»).",
+  ["**Solo quitar del repositorio**: Git deja de seguir el archivo, pero sigue en su ordenador.",
+   "**Eliminar del repositorio y del ordenador**: el archivo va a la **papelera propia de la aplicación**.",
+   "En ambos casos, la versión anterior queda en el historial."]]),
+ ("Pantalla 2: Cambios", [
+  "Aquí guarda y envía su trabajo.",
+  ["Cada archivo tiene una casilla y su estado: Modificado, Nuevo o Eliminado. El contador indica, por ejemplo, «2 de 3 marcados».",
    "**Marcar todo / Desmarcar todo** marca o desmarca toda la lista.",
+   "**Eliminar**: **Solo quitar de la lista** (el archivo se queda en su ordenador) o **Eliminar del ordenador**.",
+   "La **×** al final de una fila quita ese archivo de la lista; se queda en su ordenador.",
    "Las eliminaciones **nunca vienen marcadas**: márquelas usted si quiere que lleguen a GitHub.",
-   "El **↺** al final de una fila deshace sus cambios de ese archivo; la **×** quita el archivo de la lista (se queda en su ordenador).",
-   "Haga doble clic en un nombre para abrir el archivo en su editor."],
-  "**Los botones encima del archivo mostrado**:",
-  [("Abrir / Mostrar en el Explorador", "Abre el archivo en su editor habitual, o muestra la carpeta donde está. Los scripts (.py, .bat…) se abren para editarlos, nunca se ejecutan."),
-   ("Lado a lado / Una columna", "La versión antigua a la izquierda, la nueva a la derecha; **Una columna** vuelve a la vista donde se eligen líneas."),
-   ("Ignorar los espacios", "Oculta los cambios que solo tocan espacios y sangrías, para ver los que importan."),
-   ("Más líneas alrededor / Todo el archivo", "Muestra 10, luego 30 líneas alrededor de cada cambio, y luego todo el archivo. **Vista normal** vuelve a las 3 líneas habituales."),
-   ("Deshacer mis cambios", "Deja el archivo como en el último guardado, tras confirmar. Su versión se copia en la papelera de la aplicación."),
-   ("Resolver este conflicto…", "Aparece para un archivo en conflicto (vea «Resolver un conflicto»).")],
-  "**Para una imagen** (PNG, JPG, GIF, WebP, SVG…), la versión antigua y la nueva se muestran lado a lado, con su tamaño. **Diferencias** las superpone: lo que cambió aparece claro, el resto en negro.",
-  ("!", "Para marcar líneas una a una, hace falta la vista normal: una columna, espacios incluidos, 3 líneas alrededor. Una nota lo recuerda cuando no es así.")]),
- ("message", "Escribir el mensaje y añadir coautores", [
-  "El mensaje es lo que leerá dentro de seis meses para entender qué pasó. Tómese diez segundos para cuidarlo.",
-  [("¿Qué ha cambiado?", "Sloop propone en gris un mensaje detallado: un resumen, luego una línea por archivo (líneas añadidas, modificadas o quitadas, agrupadas como «líneas 1 a 8, 12»), y lo que cambió en el código (funciones, variables, estilos, títulos, ajustes…). Sigue los archivos y las líneas que marque."),
-   ("Analizando los archivos… / ✓ Mensaje listo", "La etiqueta junto al título dice si el mensaje propuesto aún se está preparando o si está completo."),
-   ("Usar este mensaje", "Conserva el mensaje propuesto. Luego puede modificarlo."),
-   ("Coautores", "Añade las personas que trabajaron con usted: márquelas en la lista (las que ya guardaron en este repositorio), o escriba «Nombre <correo>» y luego **Añadir**. Sus nombres aparecen bajo el mensaje, con una ✕ para quitarlos. GitHub las muestra a su lado en el historial."),
-   ("Guardar y enviar", "Guarda lo marcado y luego lo envía a GitHub. Es el botón de cada día. Atajo: **Ctrl + Intro**."),
-   ("Solo guardar", "Guarda en su ordenador sin enviar.")],
-  "**Ejemplos de buenos mensajes**: «Añade la página de contacto», «Corrige la dirección del pie de página», «Reemplaza el logotipo por la versión azul». Evite «cambios» o «prueba»: no le dirán nada más tarde."]),
- ("historique", "La pantalla «Historial»", [
-  "Para qué sirve esta pantalla: encontrar todo lo que se guardó, del más reciente al más antiguo, con el mensaje, el autor, la fecha y un código corto.",
-  ["**El dibujo de la izquierda** muestra las ramas: cada punto es un guardado, cada color una rama; dos trazos que se unen muestran una fusión.",
-   "**Las etiquetas** dan el nombre de las ramas: en azul oscuro en su ordenador, en claro en GitHub (por ejemplo «origin/main»).",
-   "**La descripción completa** aparece bajo el título de cada guardado. Si es larga, pulse «Ver todo el texto» para leerla entera y luego «Ver menos».",
-   "**La casilla de búsqueda** encuentra un guardado por su mensaje, su autor o el nombre de un archivo."],
-  [("Deshacer este cambio", "Crea un guardado nuevo que deshace este, aunque ya esté en GitHub. El historial queda intacto, y puede deshacer la anulación de la misma manera."),
-   ("Volver a esta versión", "Deja **todo el proyecto** como estaba en ese momento, tras confirmar. Los archivos añadidos desde entonces van a la papelera de la aplicación. El cambio aparece luego en «Cambios»: guárdelo para conservarlo.")],
-  ("!", "Antes de «Volver a esta versión», guarde o aparte sus cambios en curso: si no, Sloop se niega, para no sobrescribir nada.")]),
- ("branches", "Las ramas", [
-  "Para qué sirven las ramas: probar una idea aparte, sin tocar la versión principal. Si la idea es buena, se **fusiona**; si no, se elimina la rama.",
-  ("1.", ["Pulse **Ramas** (o **Ctrl + B**), luego **Nueva rama** y póngale un nombre, por ejemplo «nuevo-menu».",
-          "Trabaje y guarde como siempre: todo va a esa rama.",
-          "Cuando esté lista, vuelva a la rama principal (**Ir a esta rama**) y pulse **Fusionar aquí** junto a su rama."]),
-  [("Ir a esta rama", "Muestra los archivos de esta rama."),
-   ("Fusionar aquí", "Añade el trabajo de esta rama a la rama actual, incluidos los últimos cambios hechos en GitHub: no hace falta «Recibir» antes. Luego **Enviar** sube la fusión a GitHub."),
-   ("Solicitud de fusión en GitHub", "Para una rama ya enviada (que no sea la principal): abre la página de GitHub donde otra persona podrá revisar su trabajo antes de aceptarlo."),
-   ("Renombrar", "Cambia el nombre de la rama. El próximo envío la sube a GitHub con ese nombre."),
-   ("Eliminar", "Elimina la rama del ordenador, y de GitHub si lo confirma. Sloop avisa si se perdería trabajo."),
-   ("Eliminar las ramas ya fusionadas (3)", "Abajo de la ventana: elimina de una vez las ramas cuyo trabajo ya está todo en la rama actual. La rama principal nunca se toca. Sloop pregunta si hay que eliminarlas también en GitHub."),
-   ("Traer esta rama / Eliminar en GitHub", "Para una rama que solo existe en GitHub: copiarla en el ordenador, o eliminarla en línea.")],
-  "Las etiquetas dicen cómo está cada rama: actual, Ya fusionada, «2 por enviar», «1 por recibir», Aún no está en GitHub.",
-  ("!", "Antes de cambiar de rama o de fusionar, guarde o aparte sus cambios en curso. Una rama eliminada en el ordenador vuelve con **Ctrl + Z**.")]),
- ("outils", "La pantalla «Herramientas»", [
-  "Para qué sirve esta pantalla: las funciones menos habituales, en dos submenús. **Herramientas útiles** reúne las cinco que más se necesitan; **Herramientas avanzadas**, las demás. Sloop recuerda la última elegida.",
-  ("!", "Antes de cualquier operación que cambie el historial o descarte algo, Sloop guarda una copia. Todo se encuentra en «Recuperar un trabajo perdido»."),
-  "**Herramientas útiles**:",
-  [("Corregir el último guardado", "Cambia su mensaje o le añade archivos olvidados, mientras no esté enviado. **Deshacer este guardado** lo anula: sus cambios vuelven a «Cambios»."),
-   ("Apartar", "Guarda a un lado sus cambios en curso y devuelve la carpeta al último guardado, por ejemplo para cambiar de rama. **Restaurar** los trae de vuelta; **Descartar** los elimina (Sloop guarda una copia)."),
-   ("Comparar dos versiones de un archivo", "**Elegir un archivo…**, luego dos versiones (o «En el disco, ahora») y luego **Comparar**. Los botones **Lado a lado**, **Ignorar los espacios**, **Más líneas alrededor** y **Vista normal** funcionan como en «Cambios»; las imágenes se muestran lado a lado. **Quién escribió cada línea** muestra el autor y la fecha de cada línea."),
-   ("Guardar solo una parte de un archivo", "Marque las líneas que guardará ahora; las demás se quedan en «Cambios»."),
-   ("Recuperar un trabajo perdido", "Muestra las copias hechas por Sloop y las últimas acciones. **Recuperar esta versión** pone un estado perdido en una rama nueva, sin tocar la rama actual.")],
-  "**Herramientas avanzadas**:",
-  [("Etiquetas", "Marcan una versión importante («v1.0»). **Enviar** sube la etiqueta a GitHub, donde sirve para publicar una versión («Release»)."),
-   ("Archivos grandes (Git LFS)", "GitHub rechaza los archivos de más de 100 MB. Añada su tipo («*.mp4») para que se guarden aparte, y luego guarde el archivo «.gitattributes»."),
-   ("Tomar un cambio de otra rama", "Copia un solo guardado de otra rama en la rama actual, sin fusionarlo todo."),
-   ("Reorganizar los guardados aún no enviados", "Cambie sus mensajes, agrúpelos, cambie su orden (↑ ↓) o quite uno."),
-   ("Encontrar cuándo apareció un problema", "Elija una versión donde todo funcionaba y luego **Empezar la búsqueda**. En cada paso, pruebe y responda **Funciona**, **No funciona** o **No puedo probar**. Sloop encuentra el guardado culpable y luego lo deja todo como antes."),
-   ("Subproyectos", "Ponen otro proyecto de GitHub en una carpeta de este."),
-   ("Carpetas de trabajo", "Abren otra rama en otra carpeta, para trabajar en dos ramas a la vez.")]]),
- ("annuler", "Deshacer, proteger y encontrar", [
-  "Sloop está hecho para que un error nunca le cueste su trabajo. Estas son, de la más sencilla a la más completa, las formas de volver atrás.",
-  ("1.", ["**Ctrl + Z** (o **↶ Deshacer** en el mensaje que sigue a una acción) deshace la última acción: un guardado, una corrección, una fusión, una recepción, la eliminación de archivos, ramas o una etiqueta, un cambio de nombre, un cambio de rama, apartar, archivos arrastrados. **Mayús + Ctrl + Z** (o **↷ Rehacer**) la rehace.",
-          "**Deshacer mis cambios** (o **↺**) en «Cambios» deja un archivo como en el último guardado.",
-          "**Deshacer este cambio** en «Historial» deshace un guardado antiguo, aunque ya esté en GitHub.",
-          "**Recuperar archivos desaparecidos** trae los archivos eliminados que se habían guardado.",
-          "**Herramientas › Recuperar un trabajo perdido** encuentra las copias de seguridad que Sloop hace antes de cada operación arriesgada."]),
-  ("!", "Lo que ya está enviado a GitHub no se deshace con Ctrl + Z, porque otras personas pueden haberlo recibido. Sloop lo dice y propone «Historial › Deshacer este cambio»."),
-  "**Lo que Sloop comprueba por usted**:",
-  [("Antes de cada envío", "Sloop busca contraseñas, claves (GitHub, Google, Amazon…), archivos como «.env» y archivos de más de 100 MB. Si encuentra alguno, aparece una banda roja: **Quitar este archivo de los envíos** lo retira (se queda en su ordenador), o marque **Lo he comprobado: enviar de todos modos**."),
-   ("La papelera de la aplicación", "Todo lo que Sloop elimina o reemplaza se copia antes allí. El mensaje que sigue a la acción indica su ubicación."),
-   ("Detener", "El botón de la burbuja azul interrumpe un envío, una recepción o una copia. Una copia detenida no deja una carpeta a medio llenar.")],
-  ("!", "¿Una contraseña ya se fue a GitHub? Cámbiela enseguida: quitarla después no basta, otros pueden haberla copiado.")]),
- ("conflit", "Resolver un conflicto", [
-  "Un conflicto ocurre cuando la misma parte de un archivo cambió en dos lugares, por ejemplo en su ordenador y en GitHub. No es una avería: Sloop solo le pide que elija.",
-  ("1.", ["En «Cambios», pulse el archivo marcado «Conflicto» y luego **Resolver este conflicto…**.",
-          "La ventana muestra las dos versiones, lado a lado. Elija **Conservar mi versión**, **Conservar la versión recibida** o **Conservar las dos** (una tras otra).",
-          "¿Prefiere mezclarlas a mano? Corrija el archivo en su editor y luego **Corregí el archivo yo mismo**.",
-          "Cuando todos los conflictos estén resueltos, guarde: la fusión está terminada."]),
-  ("!", "¿Prefiere dejarlo todo? **Cancelar la fusión en curso**, junto a la ruta del repositorio, lo deja todo como antes de la fusión.")]),
- ("disparus", "Recuperar archivos desaparecidos", [
-  "¿Ha desaparecido un archivo del proyecto? Si se guardó al menos una vez, se puede recuperar.",
-  ("1.", ["En «Archivos del proyecto», pulse **Recuperar archivos desaparecidos**.",
-          "Para cada archivo, Sloop dice cuándo y por qué desapareció.",
-          "Marque los que quiere (o **Marcar todo**) y luego **Recuperar**."]),
-  "Los archivos vuelven al mismo lugar. Guárdelos después en «Cambios».",
-  ("!", "Un archivo que nunca se guardó no se puede recuperar desde el historial. Mire entonces en la papelera de la aplicación… y guarde a menudo.")]),
- ("serveur", "Comprobar el servidor", [
-  "Este botón responde a la pregunta «¿Está todo mi trabajo en GitHub?». El título de la ventana da la respuesta:",
-  [("Todo está en el servidor", "Nada que hacer."),
-   ("3 elementos no están en el servidor", "La lista muestra cada elemento ausente y por qué. Márquelos (o **Marcar todo**) y luego **Enviar**."),
-   ("Sus archivos están en otra rama", "GitHub muestra primero otra rama. **Poner todo en esta rama** reúne sus archivos con la que muestra GitHub.")],
-  "**Ver en GitHub** abre la página del repositorio; **Cerrar** cierra la ventana."]),
- ("lien", "Vínculo GitHub y cuentas", [
+   "Pulse un archivo: a la derecha, la franja «✓ Archivo cargado: nombre del archivo» confirma que se muestra. Debajo, lo que cambió, con el número de cada línea: en verde lo añadido, en rojo lo quitado.",
+   "Cada línea añadida o quitada tiene su casilla: desmarque las que quiera dejar para más tarde. **Todas las líneas** marca o desmarca todo el archivo. Las líneas sin marcar se quedan en «Cambios».",
+   "Encima del archivo mostrado: **Abrir** lo abre en su editor habitual (o haga doble clic en su nombre en la lista); **Mostrar en el Explorador** muestra dónde está; **Lado a lado** muestra la versión antigua a la izquierda y la nueva a la derecha (**Una columna** vuelve a la vista normal, donde se pueden elegir líneas).",
+   "**Deshacer mis cambios** (o el **↺** al final de una fila) deja este archivo como en el último guardado. Sloop pide confirmar y guarda una copia de su versión en la papelera de la aplicación.",
+   "Un archivo en conflicto muestra el botón **Resolver este conflicto…** (vea «Proteger, deshacer y encontrar»)."],
+  [("¿Qué ha cambiado?", "Se propone en gris un mensaje detallado (archivos, líneas y lo que cambió en el código). Pulse **Usar este mensaje** para conservarlo, o escriba el suyo, por ejemplo «Añade la página de contacto». Aparecerá en el historial."),
+   ("Guardar y enviar", "Guarda los archivos y las líneas marcados y los envía a GitHub. Es el botón que más usará. Atajo: Ctrl + Intro."),
+   ("Solo guardar", "Guarda en su ordenador sin enviar, por ejemplo sin Internet. Envíe más tarde con «Enviar».")]]),
+ ("Pantalla 3: Historial", [
+  "La lista de todos sus guardados, del más reciente al más antiguo: el mensaje, el autor, la fecha y un código corto.",
+  ["**Volver a esta versión** (a la derecha de cada guardado pasado): vuelve a poner todo el proyecto como estaba entonces. Sloop pide confirmación.", "Los archivos añadidos desde entonces van a la papelera de la aplicación. No se borra nada del historial.", "La vuelta atrás aparece en «Cambios»: guarde y envíe para conservarla.", "Guarde o quite primero sus cambios en curso, para que no se reemplacen.",
+   "**Deshacer este cambio** (junto a cada guardado): crea un guardado nuevo que deshace ese cambio, aunque ya esté en GitHub.",
+   "A la izquierda, un dibujo muestra las ramas: cada punto es un guardado, y dos trazos que se unen muestran una fusión. Las etiquetas azul oscuro dan el nombre de las ramas en su ordenador; las claras (por ejemplo «origin/main») son las de GitHub.",
+   "La casilla de búsqueda de arriba encuentra los guardados por su mensaje, su autor o el nombre de un archivo."]]),
+ ("Recuperar archivos desaparecidos", [
+  ("1.", ["En «Archivos del proyecto», haga clic en **Recuperar archivos desaparecidos**.",
+          "Para cada archivo, Sloop indica cuándo y por qué se borró.",
+          "Marque los que quiera y luego **Recuperar**."]),
+  "Los archivos vuelven al proyecto, en el mismo lugar. **Un archivo nunca guardado no se puede recuperar**: guarde a menudo."]),
+ ("Comprobar el servidor", [
+  "El botón **Comprobar el servidor** compara su ordenador con GitHub. El título de la ventana da el resultado:",
+  ["**Todo está en el servidor**: no hay nada que hacer.",
+   "**3 elementos no están en el servidor**: la lista muestra cada archivo que falta y por qué. Márquelos (o **Marcar todo**) y luego **Enviar** para ponerlos en GitHub.",
+   "**Sus archivos están en otra rama**: GitHub muestra primero otra rama. **Poner todo en esta rama** une sus archivos con la que muestra GitHub.",
+   "**Ver en GitHub** abre la página del repositorio en su navegador; **Cerrar** cierra la ventana."]]),
+ ("Vínculo GitHub", [
   "El botón **Vínculo GitHub** abre la ventana «Vínculo con GitHub», en dos partes.",
-  [("Su cuenta", "**Iniciar sesión en GitHub**: se abre una ventana de GitHub; Sloop nunca ve ni guarda su contraseña. **Cambiar de cuenta** o **Cerrar sesión** si hace falta."),
-   ("Este repositorio › Repositorio en GitHub", "Escriba cuenta/nombre (por ejemplo `nordily/mi-sitio`) o pegue la dirección completa."),
-   ("Guardar el vínculo", "Vincula el repositorio con esa dirección."),
-   ("Probar el vínculo", "Comprueba que la dirección responde y que tiene permiso para enviar."),
-   ("Crear en GitHub", "Crea el repositorio en línea por usted, privado o público."),
-   ("Desvincular", "Corta el vínculo. No se borra nada, ni en su ordenador ni en GitHub.")],
-  "**¿Varias cuentas de GitHub?** (por ejemplo una personal y otra de empresa) Indique la cuenta que se usará en **Ajustes del proyecto › Cuenta de GitHub para este proyecto**. Así cada proyecto puede tener la suya."]),
- ("reglages", "Ajustes del proyecto", [
-  "El botón ⚙ abre «Ajustes del proyecto», para el repositorio abierto.",
-  [("Nombre mostrado en la aplicación", "El nombre que se ve en Sloop. La carpeta no se renombra."),
-   ("Dirección del repositorio en GitHub u otro servidor", "La misma dirección que en «Vínculo GitHub»."),
-   ("Su nombre / Su correo", "Aparecen en el historial como autor de sus guardados."),
-   ("Carpeta de copia de seguridad", "La carpeta donde «Guardar en mi ordenador» se abre siempre para este proyecto (**Examinar** para elegirla). Vacío: la última carpeta usada."),
-   ("Cuenta de GitHub para este proyecto", "La cuenta que se usará solo para este proyecto, si tiene varias; Sloop propone las que ya están conectadas en el ordenador. Vacío: su cuenta habitual. En el próximo envío, puede abrirse una ventana para conectarle a esa cuenta."),
-   ("Crear este repositorio en GitHub", "Aparece si el repositorio aún no está vinculado: la dirección se rellena por usted."),
-   ("Quitar este proyecto de la lista", "El proyecto desaparece de Sloop, sin borrar ningún archivo.")],
-  "**Guardar** conserva los ajustes; **Cancelar** cierra sin cambiar nada.",
-  "**Abajo de la ventana**, el marco «Preferencias de Sloop» reúne los ajustes válidos para todos sus proyectos: ventanas de guía, guía «Para empezar», novedades en GitHub cada 20 minutos, nuevas versiones de Sloop. Vea «Sus preferencias»."]),
- ("preferences", "Sus preferencias", [
-  "Estos ajustes valen para todos sus proyectos. Están abajo de la ventana **Ajustes del proyecto** (botón ⚙ arriba), en el marco «Preferencias de Sloop». Desde esta ayuda, el botón **Preferencias…** los abre. Marcar o desmarcar una casilla se aplica enseguida.",
-  [("Ventanas de guía", "La primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Arrastre su título para moverla; un doble clic la devuelve al centro. Para volver a verla: el botón **?** de cada ventana, o **Guía de esta página**. Para mostrarlas u ocultarlas: el botón **Ventanas de guía**, a la derecha de las pestañas."),
-   ("Tema ◐", "Automático (como Windows), claro u oscuro."),
-   ("Idioma", "Français, English o Español, arriba a la derecha."),
-   ("Avisar cuando exista una nueva versión de Sloop", "En las preferencias. **Comprobar ahora** mira enseguida."),
-   ("Mirar en GitHub cada 20 minutos si hay novedades", "En las preferencias. Desmárquelo para que Sloop solo mire cuando pulse «Recibir» o «Actualizar»."),
-   ("Mostrar la guía «Para empezar»", "En las preferencias: el recuadro de los primeros pasos en la pantalla de inicio.")]]),
- ("probleme", "Si algo va mal", [
-  "Los mensajes de Sloop siempre dicen qué hacer. Estos son los casos más frecuentes.",
-  [("«No está conectado a GitHub» / «Conexión rechazada»", "**Vínculo GitHub › Iniciar sesión en GitHub**. Si tiene varias cuentas, compruebe **Cuenta de GitHub para este proyecto** en los ajustes."),
-   ("«El servidor tiene cambios que usted no tiene»", "Pulse **Recibir** y luego otra vez **Enviar**."),
-   ("«Aún no hay dirección remota»", "Pulse **Vínculo GitHub** para vincular el repositorio."),
-   ("Un archivo está marcado «Conflicto»", "Vea «Resolver un conflicto»."),
-   ("«Se sobrescribirían archivos no guardados»", "Guarde sus cambios, o apártelos (Herramientas), y vuelva a intentarlo."),
-   ("Una acción tarda demasiado", "Pulse **Detener** en la burbuja azul. Nada se daña; vuelva a intentarlo cuando la conexión sea mejor."),
-   ("Windows dice que hay una amenaza", "Es una falsa alarma, frecuente con los programas pequeños sin firma. Tome mejor «Sloop-Windows-dossier.zip» en la página de la versión, descomprímalo y abra Sloop.exe."),
-   ("«La aplicación está detenida»", "Vuelva a abrir Sloop; puede cerrar la página."),
-   ("«Sesión caducada»", "Recargue la página (tecla **F5**).")],
-  ("!", "¿Un error inesperado? El mensaje contiene un «Detalle de Git»: cópielo si pide ayuda.")]),
- ("raccourcis", "Atajos de teclado", [
-  "Funcionan cuando no hay ninguna ventana abierta encima. En Mac, use Cmd en lugar de Ctrl. **Ctrl + /** abre esta lista.",
-  [("Ctrl + Z", "Deshacer la última acción (salvo cuando escribe en un campo: entonces deshace su texto)."),
-   ("Mayús + Ctrl + Z o Ctrl + Y", "Rehacer la acción deshecha."),
-   ("Ctrl + 1, 2, 3, 4", "Archivos del proyecto, Cambios, Historial, Herramientas."),
-   ("Ctrl + G", "Ir al campo «¿Qué ha cambiado?»."),
-   ("Ctrl + Intro", "En ese campo: guardar y enviar."),
-   ("Ctrl + P / Mayús + Ctrl + P", "Enviar a GitHub / Recibir desde GitHub."),
-   ("Ctrl + B", "Ventana de las ramas."),
-   ("Mayús + Ctrl + F", "Carpeta del proyecto en el Explorador."),
-   ("↑ ↓, Intro, Retroceso", "En los archivos: pasar de un archivo a otro, abrir, volver a la carpeta superior."),
-   ("Ctrl + clic / Mayús + clic", "Marcar varios archivos / una serie de archivos."),
-   ("F1", "Ayuda en la sección de la pantalla donde está."),
-   ("Esc", "Cerrar la ventana abierta.")]]),
-]
-
-
-GUIDE = {"fr": _guide("Guide de Sloop __VERSION__", _avec_images(GFR, "fr"), "fr"),
-         "en": _guide("Sloop __VERSION__ guide", _avec_images(GEN, "en"), "en"),
-         "es": _guide("Guía de Sloop __VERSION__", _avec_images(GES, "es"), "es")}
+  ["**Su cuenta**: **Iniciar sesión en GitHub** (se abre una ventana de GitHub; Sloop nunca guarda su contraseña), **Cambiar de cuenta** o **Cerrar sesión**.",
+   "**Este repositorio › Repositorio en GitHub**: escriba cuenta/nombre (por ejemplo `su-nombre/mi-proyecto`) o pegue la dirección completa.",
+   "**Guardar el vínculo**: vincula el repositorio con esa dirección.",
+   "**Probar el vínculo**: comprueba que la dirección funciona y que tiene permiso para enviar.",
+   "**Crear en GitHub**: crea el repositorio en línea por usted, privado o público.",
+   "**Desvincular**: corta el vínculo. No se borra nada, ni en su ordenador ni en GitHub."]]),
+ ("Ajustes (⚙)", [
+  "El botón ⚙ abre «Ajustes del proyecto».",
+  ["**Nombre mostrado en la aplicación**: el nombre que se ve en Sloop. La carpeta no cambia de nombre.",
+   "**Dirección del repositorio en GitHub u otro servidor**: la misma dirección que en «Vínculo GitHub».",
+   "**Su nombre** y **Su correo**: aparecen en el historial como autor.",
+   "**Carpeta de copia de seguridad**: la carpeta donde «Guardar en mi ordenador» se abre siempre para este proyecto (botón **Examinar**). Déjela vacía para usar la última carpeta elegida.",
+   "**Crear este repositorio en GitHub**: aparece si el repositorio aún no está vinculado; la dirección se rellena por usted.",
+   "**Quitar este proyecto de la lista**: desaparece de Sloop, sin borrar ningún archivo.",
+   "**Guardar** conserva los ajustes; **Cancelar** cierra sin cambiar nada. La cuenta de GitHub se configura en «Vínculo GitHub»."]]),
+ ("Si algo va mal", [[
+  ("Conflicto", "El mismo archivo cambió en su ordenador y en GitHub. En «Cambios», pulse el archivo y luego «Resolver este conflicto…», elija la versión que conserva y guarde. Para deshacerlo todo: «Cancelar la fusión en curso»."),
+  ("No ha iniciado sesión en GitHub", "Vínculo GitHub → Iniciar sesión en GitHub."),
+  ("Windows dice que hay una amenaza", "Es una falsa alarma, frecuente con los programas pequeños sin firma. Descargue en su lugar «Sloop-Windows-dossier.zip» en la página de la versión (Release), descomprímalo e inicie Sloop.exe en la carpeta."),
+  ("Aún no hay dirección remota", "Haga clic en «Vínculo GitHub» para vincular el repositorio."),
+  ("La aplicación se ha detenido", "Vuelva a abrir Sloop; puede cerrar la página."),
+  ("Sesión caducada", "Recargue la página (tecla F5).")]]),
+ ("Atajos de teclado", [[
+  ("↑ ↓", "Pasar de un archivo a otro."),
+  ("Intro", "Abrir la carpeta o el archivo."),
+  ("Retroceso", "Volver a la carpeta superior."),
+  ("Ctrl + clic / Mayús + clic", "Marcar varios archivos / una serie de archivos."),
+  ("Ctrl + Intro", "En «¿Qué ha cambiado?»: guardar y enviar (o solo guardar, sin dirección remota)."),
+  ("Esc", "Cerrar una ventana."),
+  ("F1", "Abrir esta guía en la sección de la pantalla donde está.")]]),
+ ("Las ramas", [
+  "El botón **Ramas**, en el recuadro de GitHub junto a la lista de ramas, abre la lista de todas sus ramas. «Gestionar ramas…» en la lista abre la misma ventana.",
+  [("Ir a esta rama", "Muestra los archivos de esta rama."),
+   ("Solicitud de fusión en GitHub", "Para una rama ya enviada a GitHub (que no sea la principal): abre GitHub en su navegador para pedir que esta rama se añada a la rama principal. Otra persona puede revisarla antes de aceptar."),
+   ("Fusionar aquí", "Añade los guardados de esta rama a la rama actual, incluidos los últimos cambios hechos en GitHub por otras personas: no hace falta «Recibir» antes. Luego «Enviar» sube la fusión a GitHub."),
+   ("Renombrar", "Cambia el nombre de la rama. El próximo envío la sube a GitHub con este nombre."),
+   ("Eliminar", "Elimina la rama del ordenador, y en GitHub si lo confirma. Sloop avisa si se perderían guardados."),
+   ("Nueva rama", "Crea una rama a partir de la rama actual."),
+   ("Traer esta rama", "Para una rama que solo está en GitHub: la copia al ordenador y va a ella."),
+   ("Eliminar en GitHub", "Elimina una rama que solo está en GitHub.")],
+  "Las etiquetas dicen cómo está cada rama: actual, Ya fusionada, «2 por enviar», «1 por recibir», Aún no está en GitHub.",
+  "**Si hay un conflicto** durante una fusión: Sloop abre «Cambios». Corrija los archivos marcados «Conflicto» y luego guarde. Para deshacerlo todo: «Cancelar la fusión en curso».",
+  "Antes de fusionar, guarde o quite sus cambios en curso."]),
+ ("Las herramientas", [
+  "La pestaña **Herramientas** reúne las funciones avanzadas de Git. Dos submenús arriba: **Herramientas útiles** (las 5 más útiles: Corregir, Apartar, Comparar, Guardar una parte, Encontrar) y **Herramientas avanzadas** (las otras 7). Sloop recuerda el último elegido. Antes de cada operación que cambia el historial o descarta algo, Sloop guarda una copia: no se pierde nada, todo se encuentra en «Recuperar un trabajo perdido».",
+  [("Corregir el último guardado", "Cambia su mensaje, o le añade archivos: márquelos en la lista del recuadro. Solo si aún no se ha enviado a GitHub."),
+   ("Apartar", "Guarda sus cambios en curso; desmarque en la lista los archivos que quiera conservar. Devuelve la carpeta al último guardado. «Volver a poner» los recupera; «Descartar» los elimina, pero Sloop guarda una copia."),
+   ("Deshacer este guardado", "En el recuadro «Corregir el último guardado»: deshace el último guardado aún no enviado. Sus cambios vuelven a «Cambios»."),
+   ("Guardar solo una parte de un archivo", "Elija un archivo modificado: sus cambios se muestran en partes, línea por línea. Marque las líneas que guardar ahora (la casilla «Parte» marca toda la parte); las demás se quedan en «Cambios»."),
+   ("Comparar dos versiones de un archivo", "Pulse «Elegir un archivo…»: los archivos del proyecto se abren como en el Explorador. Luego elija dos versiones (o «En el disco, ahora») y luego «Comparar». Las líneas añadidas están en verde, las quitadas en rojo. El botón **Lado a lado** muestra las dos versiones una junto a la otra."),
+   ("Quién escribió cada línea", "Muestra, para cada línea del archivo, quién la escribió y cuándo. Pase el ratón sobre el nombre para ver el mensaje del guardado."),
+   ("Etiquetas", "Marcan una versión importante (p. ej.: «v1.0»). «Enviar» pone la etiqueta en GitHub, donde sirve para crear una «Release»."),
+   ("Recuperar un trabajo perdido", "Lista las copias hechas por Sloop y las últimas acciones de Git. «Recuperar esta versión» pone un estado perdido en una rama nueva, sin tocar la rama actual."),
+   ("Archivos grandes (Git LFS)", "GitHub rechaza los archivos de más de 100 MB. Añada su tipo (p. ej.: «*.mp4») para que Git LFS los guarde aparte, y luego guarde el archivo «.gitattributes»."),
+   ("Tomar un cambio de otra rama", "Elija una rama y luego «Tomar» junto a un guardado: se copia en la rama actual, sin fusionarlo todo."),
+   ("Reorganizar los guardados aún no enviados", "Cambie sus mensajes, marque «Agrupar con el de arriba» para hacer uno solo, cambie el orden con ↑ y ↓, o marque «Quitar este guardado». Cambiar el orden o quitar también cambia los archivos de la carpeta."),
+   ("Encontrar cuándo apareció un problema", "Elija una versión en la que todo funcionaba y luego «Empezar la búsqueda». En cada paso, pruebe su proyecto y responda en la banda azul: «Funciona», «No funciona» o «No puedo probar». Sloop encuentra el guardado que causó el problema y luego lo deja todo como antes. Durante la búsqueda, guardar y enviar están bloqueados."),
+   ("Subproyectos", "Ponen otro proyecto de GitHub en una carpeta de este. «Actualizar los subproyectos» los descarga; «Quitar» los saca (siguen en GitHub). Después guarde el cambio."),
+   ("Carpetas de trabajo", "Abren otra rama en otra carpeta, para trabajar en dos ramas a la vez. La carpeta nueva se añade a la lista de repositorios. «Quitar» pone sus archivos en la papelera de la aplicación.")],
+  "Con cualquier corrección o reorganización, las etiquetas siguen a sus guardados.",
+  "Las copias de Sloop se quedan mientras no las elimine: casi no ocupan espacio."]),
+ ("Proteger, deshacer y encontrar", [
+  "Sloop le protege de los errores más comunes con Git.",
+  [("Comprobación antes de enviar", "Al pulsar «Enviar», Sloop busca en lo que va a salir contraseñas, claves (GitHub, Google, Amazon…), archivos como «.env» y archivos de más de 100 MB. Si encuentra alguno, aparece una banda roja: «Quitar este archivo de los envíos» lo saca de los guardados aún no enviados (se queda en su ordenador y se ignora), o marque «Lo he comprobado: enviar de todos modos»."),
+   ("Deshacer este cambio", "En «Historial», junto a cada guardado: crea un nuevo guardado que deshace este cambio, aunque ya esté en GitHub. El historial queda intacto."),
+   ("Buscar en el historial", "La casilla de arriba de «Historial» encuentra los guardados por su mensaje, su autor o el nombre de un archivo."),
+   ("Resolver este conflicto", "En «Cambios», un archivo en conflicto muestra el botón «Resolver este conflicto…». La ventana muestra su versión y la versión recibida: «Conservar mi versión», «Conservar la versión recibida», «Conservar las dos», o «Corregí el archivo yo mismo»."),
+   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas y sus números, agrupados como «líneas 1 a 8, 12»), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Junto al título, «Analizando los archivos…» se muestra mientras Sloop prepara este mensaje, y luego «✓ Mensaje listo» cuando está completo. Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
+   ("Elegir las líneas", "En «Cambios», pulse un archivo modificado: arriba a la derecha, «Archivo cargado: nombre del archivo» confirma que se muestra. Cada línea muestra su número, y cada línea añadida o quitada tiene una casilla. El número también aparece al abrir un archivo en «Archivos del proyecto» y en «Comparar dos versiones». Desmarque las que quiera dejar para más tarde; «Todas las líneas» marca o desmarca todo. El mensaje propuesto cuenta solo las líneas marcadas, y las demás se quedan en «Cambios» después de guardar.")],
+  "Si una contraseña ya se fue a GitHub, cámbiela enseguida: quitarla después no basta, porque otros pueden haberla copiado."]),
+]),
+}
 
 
 # ---------- Info-bulles : (libellé français du bouton, français, anglais, espagnol) ----------
 # Le libellé sert à retrouver le bouton dans chaque langue. Un libellé qui finit par une espace est un début de texte.
 BULLES = [
- ("Utiliser ce message", "Mettre dans la case le message proposé en gris. Vous pouvez ensuite le modifier.", "Put the suggested grey message in the box. You can then edit it.", "Poner en la casilla el mensaje propuesto en gris. Luego puede modificarlo."),
- ("Annuler ce changement", "Créer un nouvel enregistrement qui défait celui-ci, même s'il est déjà sur GitHub. L'historique reste intact.", "Create a new save that undoes this one, even if it is already on GitHub. The history stays intact.", "Crear un guardado nuevo que deshace este, aunque ya esté en GitHub. El historial queda intacto."),
- ("Régler ce conflit", "Voir les deux versions côte à côte et choisir celle que vous gardez.", "See both versions side by side and choose the one you keep.", "Ver las dos versiones lado a lado y elegir la que conserva."),
- ("Garder ma version", "Garder votre version du fichier. La version reçue est mise de côté.", "Keep your version of the file. The incoming version is set aside.", "Conservar su versión del archivo. La versión recibida se aparta."),
- ("Garder la version reçue", "Garder la version reçue. La vôtre est mise de côté.", "Keep the incoming version. Yours is set aside.", "Conservar la versión recibida. La suya se aparta."),
- ("Garder les deux", "Mettre les deux versions l'une après l'autre dans le fichier. Vous les arrangerez ensuite.", "Put both versions one after the other in the file. You will tidy them up afterwards.", "Poner las dos versiones una tras otra en el archivo. Luego las ordenará."),
- ("J'ai corrigé le fichier moi-même", "Vous avez déjà corrigé le fichier dans votre éditeur : Sloop le marque comme réglé.", "You already fixed the file in your editor: Sloop marks it as resolved.", "Ya corrigió el archivo en su editor: Sloop lo marca como resuelto."),
+ ("Utiliser ce message", "Mettre dans la case le message proposé en gris, écrit à partir des fichiers cochés. Vous pouvez ensuite le changer.", "Put the message suggested in grey, written from the ticked files, into the box. You can then change it.", "Poner en la casilla el mensaje propuesto en gris, escrito a partir de los archivos marcados. Luego puede cambiarlo."),
+ ("Annuler ce changement", "Créer un nouvel enregistrement qui défait celui-ci. Marche aussi s'il est déjà sur GitHub.", "Create a new save that reverses this one. Works even if it is already on GitHub.", "Crear un nuevo guardado que deshace este. Funciona aunque ya esté en GitHub."),
+ ("Régler ce conflit", "Voir les deux versions et choisir ce que vous gardez.", "See both versions and choose what you keep.", "Ver las dos versiones y elegir qué conserva."),
+ ("Garder ma version", "Garder votre version du fichier et jeter la version reçue.", "Keep your version of the file and drop the incoming one.", "Conservar su versión del archivo y descartar la recibida."),
+ ("Garder la version reçue", "Garder la version reçue et jeter la vôtre.", "Keep the incoming version and drop yours.", "Conservar la versión recibida y descartar la suya."),
+ ("Garder les deux", "Mettre les deux versions l'une après l'autre dans le fichier.", "Put both versions one after the other in the file.", "Poner las dos versiones una tras otra en el archivo."),
+ ("J'ai corrigé le fichier moi-même", "Vous avez déjà modifié le fichier à la main : Sloop le marque comme réglé.", "You already edited the file by hand: Sloop marks it as resolved.", "Ya editó el archivo a mano: Sloop lo marca como resuelto."),
  ("Retirer ce fichier des envois", "Enlever ce fichier des enregistrements pas encore envoyés. Il reste sur votre ordinateur.", "Take this file out of the saves not pushed yet. It stays on your computer.", "Quitar este archivo de los guardados aún no enviados. Se queda en su ordenador."),
  ("Enregistrer les lignes cochées", "Enregistrer seulement les lignes cochées de ce fichier.", "Save only the ticked lines of this file.", "Guardar solo las líneas marcadas de este archivo."),
- ("Outils", "Les fonctions moins courantes, en deux sous-menus : Outils utiles et Outils avancés (Ctrl + 4).", "The less common functions, in two sub-menus: Useful tools and Advanced tools (Ctrl + 4).", "Las funciones menos habituales, en dos submenús: Herramientas útiles y Herramientas avanzadas (Ctrl + 4)."),
- ("Corriger", "Remplacer le dernier enregistrement par sa version corrigée, s'il n'est pas encore envoyé. L'ancienne est gardée.", "Replace the last save with its fixed version, if it is not pushed yet. The old one is kept.", "Reemplazar el último guardado por su versión corregida, si aún no se envió. Se guarda la antigua."),
+ ("Outils", "Fonctions avancées de Git : corriger, mettre de côté, comparer, étiquettes, retrouver un travail perdu, et plus.", "Advanced Git features: fix, set aside, compare, tags, recover lost work, and more.", "Funciones avanzadas de Git: corregir, apartar, comparar, etiquetas, recuperar un trabajo perdido y más."),
+ ("Corriger", "Remplacer le dernier enregistrement par sa version corrigée. L'ancienne est gardée.", "Replace the last save with its fixed version. The old one is kept.", "Sustituir el último guardado por su versión corregida. La anterior se conserva."),
  ("Mettre de côté mes changements", "Ranger les changements en cours et remettre le dossier au dernier enregistrement.", "Put the current changes away and bring the folder back to the last save.", "Guardar los cambios en curso y devolver la carpeta al último guardado."),
- ("Comparer", "Montrer ce qui change entre les deux versions : en vert ce qui est ajouté, en rouge ce qui est enlevé.", "Show what changes between the two versions: green is added, red is removed.", "Mostrar lo que cambia entre las dos versiones: en verde lo añadido, en rojo lo quitado."),
+ ("Comparer", "Montrer les lignes ajoutées (en vert) et enlevées (en rouge) entre les deux versions.", "Show the lines added (green) and removed (red) between the two versions.", "Mostrar las líneas añadidas (en verde) y quitadas (en rojo) entre las dos versiones."),
  ("Qui a écrit chaque ligne", "Montrer l'auteur et la date de chaque ligne, dans la version de droite.", "Show the author and date of each line, in the right-hand version.", "Mostrar el autor y la fecha de cada línea, en la versión de la derecha."),
  ("Nouvelle étiquette", "Marquer une version, par exemple « v1.0 ».", "Mark a version, for example “v1.0”.", "Marcar una versión, por ejemplo «v1.0»."),
  ("Récupérer cette version", "Remettre cet état dans une nouvelle branche. Votre branche actuelle ne change pas.", "Put this state into a new branch. Your current branch does not change.", "Poner este estado en una rama nueva. Su rama actual no cambia."),
  ("Remettre ces changements", "Remettre ces changements mis de côté dans votre dossier.", "Put these set-aside changes back in your folder.", "Volver a poner estos cambios apartados en su carpeta."),
  ("Télécharger Git LFS", "Ouvrir le site de Git LFS dans le navigateur.", "Open the Git LFS website in the browser.", "Abrir el sitio de Git LFS en el navegador."),
  ("Réorganiser", "Changer les messages ou regrouper les enregistrements pas encore envoyés.", "Change the messages or combine the saves not pushed yet.", "Cambiar los mensajes o agrupar los guardados aún no enviados."),
- ("Commencer la recherche", "Essayer d'anciennes versions une à une, avec vous, pour trouver celle qui a causé le problème.", "Try old versions one by one, with you, to find the one that caused the problem.", "Probar versiones antiguas una a una, con usted, para encontrar la que causó el problema."),
+ ("Commencer la recherche", "Remettre d'anciennes versions une à une pour trouver celle qui a causé le problème.", "Bring back older versions one by one to find the one that caused the problem.", "Volver a poner versiones anteriores una a una para encontrar la que causó el problema."),
  ("Ça marche", "Le problème n'est pas dans cette version.", "The problem is not in this version.", "El problema no está en esta versión."),
  ("Ça ne marche pas", "Le problème est déjà dans cette version.", "The problem is already in this version.", "El problema ya está en esta versión."),
  ("Je ne peux pas tester", "Passer cette version : Sloop en essaie une autre.", "Skip this version: Sloop tries another one.", "Saltar esta versión: Sloop prueba otra."),
@@ -9114,27 +7357,27 @@ BULLES = [
  ("Regrouper avec celui du dessus", "Fondre cet enregistrement dans celui du dessus : il n'en restera qu'un, avec le message du dessus.", "Fold this save into the one above: only one will remain, with the message above.", "Fundir este guardado con el de arriba: solo quedará uno, con el mensaje de arriba."),
  ("Appliquer", "Réécrire ces enregistrements comme indiqué. Sloop garde une copie de l'ancienne version.", "Rewrite these saves as shown. Sloop keeps a copy of the old version.", "Reescribir estos guardados como se indica. Sloop guarda una copia de la versión anterior."),
  ("Créer l'étiquette", "Créer l'étiquette sur l'ordinateur. Envoyez-la ensuite sur GitHub.", "Create the tag on the computer. Then push it to GitHub.", "Crear la etiqueta en el ordenador. Después envíela a GitHub."),
- ("Changer de dépôt", "Ouvrir la liste de vos dépôts pour en ouvrir, en ajouter ou en créer un.", "Open the list of your repositories to open, add or create one.", "Abrir la lista de sus repositorios para abrir, añadir o crear uno."),
- ("Synchroniser avec GitHub", "Récupérer en une fois les dernières versions de tous vos dépôts, et copier ceux que vous n'avez pas encore.", "Pull the latest versions of all your repositories at once, and copy the ones you don't have yet.", "Recibir de una vez las últimas versiones de todos sus repositorios, y copiar los que aún no tiene."),
- ("Lien GitHub", "Votre compte GitHub, et le lien de ce dépôt avec GitHub : relier, tester, créer en ligne ou délier.", "Your GitHub account, and this repository's link with GitHub: link, test, create online or unlink.", "Su cuenta de GitHub y el vínculo de este repositorio con GitHub: vincular, probar, crear en línea o desvincular."),
- ("Aide", "Ouvrir le guide de Sloop. F1 l'ouvre à la section de l'écran où vous êtes ; Ctrl + / montre les raccourcis.", "Open the Sloop guide. F1 opens it at the section of the screen you are on; Ctrl + / shows the shortcuts.", "Abrir la guía de Sloop. F1 la abre en la sección de la pantalla donde está; Ctrl + / muestra los atajos."),
- ("Réglages", "Les réglages du projet : nom affiché, adresse sur GitHub, votre nom et courriel, dossier de sauvegarde et compte GitHub.", "The project settings: display name, GitHub address, your name and email, backup folder and GitHub account.", "Los ajustes del proyecto: nombre mostrado, dirección en GitHub, su nombre y correo, carpeta de copia y cuenta de GitHub."),
+ ("Changer de dépôt", "Ouvrir la liste de vos dépôts pour en choisir, ajouter ou créer un.", "Open your list of repositories to pick, add or create one.", "Abrir la lista de sus repositorios para elegir, añadir o crear uno."),
+ ("Synchroniser avec GitHub", "Recevoir les dernières versions de tous vos dépôts en une fois.", "Get the latest version of all your repositories at once.", "Recibir la última versión de todos sus repositorios de una vez."),
+ ("Lien GitHub", "Relier ce dépôt à GitHub, tester le lien ou créer le dépôt en ligne.", "Link this repository to GitHub, test the link or create it online.", "Vincular este repositorio con GitHub, probar el vínculo o crearlo en línea."),
+ ("Aide", "Ouvrir le guide de Sloop (touche F1).", "Open the Sloop guide (F1 key).", "Abrir la guía de Sloop (tecla F1)."),
+ ("Réglages", "Nom affiché, auteur des enregistrements, adresse du serveur et compte GitHub.", "Display name, author of saves, server address and GitHub account.", "Nombre mostrado, autor de los guardados, dirección del servidor y cuenta de GitHub."),
  ("Langue / Language / Idioma", "Changer la langue de Sloop.", "Change Sloop's language.", "Cambiar el idioma de Sloop."),
- ("Masquer ce guide", "Cacher le cadre « Pour commencer ». Pour le revoir : la case dans ⚙ Réglages du projet.", "Hide the “Getting started” box. To see it again: the box in ⚙ Project settings.", "Ocultar el recuadro «Para empezar». Para volver a verlo: la casilla en ⚙ Ajustes del proyecto."),
- ("Actualiser", "Relire les fichiers du projet et l'état de GitHub.", "Read the project files and GitHub's state again.", "Volver a leer los archivos del proyecto y el estado de GitHub."),
+ ("Masquer ce guide", "Cacher le cadre « Pour commencer ». Il ne revient plus.", "Hide the “Getting started” box. It won't come back.", "Ocultar el recuadro «Para empezar». No volverá a aparecer."),
+ ("Actualiser", "Relire les fichiers et l'état du dépôt.", "Read the files and the repository status again.", "Volver a leer los archivos y el estado del repositorio."),
  ("+ Ajouter un dépôt", "Ajouter un dossier de votre ordinateur, copier un dépôt en ligne ou en créer un nouveau.", "Add a folder from your computer, copy an online repository or create a new one.", "Añadir una carpeta de su ordenador, copiar un repositorio en línea o crear uno nuevo."),
  ("Chercher un dépôt", "Tapez quelques lettres pour filtrer la liste.", "Type a few letters to filter the list.", "Escriba algunas letras para filtrar la lista."),
- ("Fichiers du projet", "Vos fichiers et dossiers, comme dans l'Explorateur. Vous pouvez y glisser des fichiers (Ctrl + 1).", "Your files and folders, as in Explorer. You can drag files into it (Ctrl + 1).", "Sus archivos y carpetas, como en el Explorador. Puede arrastrar archivos aquí (Ctrl + 1)."),
- ("Changements", "Relire ce qui a changé, choisir les fichiers et les lignes, puis enregistrer et envoyer (Ctrl + 2).", "Review what changed, choose files and lines, then save and push (Ctrl + 2).", "Revisar lo que cambió, elegir archivos y líneas, y luego guardar y enviar (Ctrl + 2)."),
- ("Historique", "Tous les enregistrements, avec le dessin des branches, la date et l'auteur (Ctrl + 3).", "Every save, with the branch drawing, the date and the author (Ctrl + 3).", "Todos los guardados, con el dibujo de las ramas, la fecha y el autor (Ctrl + 3)."),
- ("Branche", "La branche en cours. Choisissez-en une autre, ou créez-en une nouvelle.", "The current branch. Choose another one, or create a new one.", "La rama actual. Elija otra o cree una nueva."),
- ("Récupérer", "Recevoir ce qui a changé sur GitHub. Le chiffre dit combien d'enregistrements vous attendent (Maj + Ctrl + P).", "Get what changed on GitHub. The number says how many saves are waiting for you (Shift + Ctrl + P).", "Recibir lo que cambió en GitHub. El número dice cuántos guardados le esperan (Mayús + Ctrl + P)."),
- ("Envoyer", "Choisir parmi les enregistrements pas encore envoyés, puis les mettre sur GitHub (Ctrl + P).", "Choose among the saves not pushed yet, then put them on GitHub (Ctrl + P).", "Elegir entre los guardados aún no enviados y subirlos a GitHub (Ctrl + P)."),
- ("Vérifier le serveur", "Comparer votre ordinateur avec GitHub et dire si tout votre travail y est.", "Compare your computer with GitHub and say whether all your work is there.", "Comparar su ordenador con GitHub y decir si todo su trabajo está ahí."),
- ("Annuler la fusion en cours", "Tout remettre comme avant la fusion. Les corrections de conflit déjà faites sont perdues.", "Put everything back as before the merge. Conflict fixes already made are lost.", "Dejarlo todo como antes de la fusión. Se pierden las correcciones de conflicto ya hechas."),
- ("Enregistrer sur mon ordinateur", "Copier les éléments cochés dans un dossier de votre choix. Le projet ne change pas, et rien n'est écrasé.", "Copy the ticked items to a folder of your choice. The project doesn't change, and nothing is overwritten.", "Copiar los elementos marcados en una carpeta de su elección. El proyecto no cambia y nada se sobrescribe."),
- ("Récupérer des fichiers disparus", "Retrouver les fichiers supprimés dont l'historique garde une copie.", "Find deleted files that the history still has a copy of.", "Encontrar los archivos eliminados de los que el historial guarda una copia."),
- ("Ajouter des fichiers ou des dossiers", "Copier dans le projet des fichiers venant d'ailleurs sur votre ordinateur. Vous pouvez aussi les glisser dans la fenêtre.", "Copy into the project files from elsewhere on your computer. You can also drag them into the window.", "Copiar al proyecto archivos de otro lugar de su ordenador. También puede arrastrarlos a la ventana."),
+ ("Fichiers du projet", "Voir vos fichiers et dossiers, comme dans l'Explorateur.", "See your files and folders, as in Explorer.", "Ver sus archivos y carpetas, como en el Explorador."),
+ ("Changements", "Voir les fichiers modifiés, puis les enregistrer et les envoyer.", "See the changed files, then save and push them.", "Ver los archivos cambiados y luego guardarlos y enviarlos."),
+ ("Historique", "Voir tous les enregistrements, avec la date et l'auteur.", "See every save, with the date and the author.", "Ver todos los guardados, con la fecha y el autor."),
+ ("Branche", "Changer de branche ou en créer une nouvelle.", "Switch branch or create a new one.", "Cambiar de rama o crear una nueva."),
+ ("Récupérer", "Recevoir ce qui a changé sur GitHub pour ce dépôt.", "Get what changed on GitHub for this repository.", "Recibir lo que cambió en GitHub para este repositorio."),
+ ("Envoyer", "Voir les enregistrements pas encore envoyés, choisir lesquels envoyer, puis les mettre sur GitHub.", "See the saves not pushed yet, choose which to push, then put them on GitHub.", "Ver los guardados aún no enviados, elegir cuáles enviar y subirlos a GitHub."),
+ ("Vérifier le serveur", "Comparer votre ordinateur avec GitHub et dire si tout y est.", "Compare your computer with GitHub and tell whether everything is there.", "Comparar su ordenador con GitHub y decir si todo está allí."),
+ ("Annuler la fusion en cours", "Annuler la fusion et revenir à l'état d'avant le conflit.", "Cancel the merge and go back to before the conflict.", "Cancelar la fusión y volver al estado anterior al conflicto."),
+ ("Enregistrer sur mon ordinateur", "Copier les fichiers et dossiers cochés dans un dossier de votre choix. Le projet ne change pas. Sloop retient le dernier dossier choisi.", "Copy the ticked files and folders to a folder of your choice. The project does not change. Sloop remembers the last folder chosen.", "Copiar los archivos y carpetas marcados en una carpeta de su elección. El proyecto no cambia. Sloop recuerda la última carpeta elegida."),
+ ("Récupérer des fichiers disparus", "Retrouver les fichiers supprimés dont Git garde une copie.", "Find deleted files that Git still keeps a copy of.", "Encontrar archivos borrados de los que Git guarda una copia."),
+ ("Ajouter des fichiers ou des dossiers", "Copier dans le projet des fichiers venant d'ailleurs sur votre ordinateur.", "Copy files from elsewhere on your computer into the project.", "Copiar al proyecto archivos de otro lugar de su ordenador."),
  ("Fermer le message", "Fermer ce message.", "Close this message.", "Cerrar este mensaje."),
  ("Précédent", "Dossier précédent.", "Previous folder.", "Carpeta anterior."),
  ("Suivant", "Dossier suivant.", "Next folder.", "Carpeta siguiente."),
@@ -9145,48 +7388,46 @@ BULLES = [
  ("Tout décocher", "Décocher tous les éléments.", "Untick every item.", "Desmarcar todos los elementos."),
  ("Mettre à jour", "Copier dans le projet la nouvelle version des fichiers marqués de deux flèches bleues. Cochez-en pour ne mettre à jour que ceux-là.", "Copy into the project the new version of the files marked with two blue arrows. Tick some to update only those.", "Copiar al proyecto la nueva versión de los archivos marcados con dos flechas azules. Marque algunos para poner al día solo esos."),
  ("Renommer", "Renommer l'élément coché (un seul à la fois).", "Rename the ticked item (one at a time).", "Renombrar el elemento marcado (uno a la vez)."),
- ("Supprimer", "Retirer ou supprimer les éléments cochés. Sloop demande toujours de confirmer, et Ctrl + Z les remet.", "Remove or delete the ticked items. Sloop always asks to confirm, and Ctrl + Z brings them back.", "Quitar o eliminar los elementos marcados. Sloop siempre pide confirmar, y Ctrl + Z los devuelve."),
+ ("Supprimer", "Retirer ou supprimer les éléments cochés. Sloop demande toujours de confirmer.", "Remove or delete the ticked items. Sloop always asks you to confirm.", "Quitar o eliminar los elementos marcados. Sloop siempre pide confirmación."),
  ("Icônes", "Afficher de grandes icônes.", "Show large icons.", "Mostrar iconos grandes."),
- ("Détails", "Afficher une liste avec l'état, l'origine, la date, le type et la taille.", "Show a list with status, origin, date, type and size.", "Mostrar una lista con estado, origen, fecha, tipo y tamaño."),
+ ("Détails", "Afficher une liste avec l'état, la date, le type et la taille.", "Show a list with status, date, type and size.", "Mostrar una lista con estado, fecha, tipo y tamaño."),
  ("Vider la sélection", "Décocher tout.", "Untick everything.", "Desmarcar todo."),
  ("Remettre", "Remettre dans la liste les fichiers que vous en aviez retirés.", "Put back in the list the files you removed from it.", "Volver a poner en la lista los archivos que quitó."),
  ("Retirer de la liste (le fichier reste sur votre ordinateur)", "Retirer ce fichier de la liste. Il reste sur votre ordinateur.", "Take this file off the list. It stays on your computer.", "Quitar este archivo de la lista. Sigue en su ordenador."),
- ("Ex. : Corrige le formulaire de contact", "Une phrase courte qui commence par un verbe et dit ce que vous avez changé. Elle apparaîtra dans l'historique (Ctrl + G).", "A short sentence that starts with a verb and says what you changed. It will appear in the history (Ctrl + G).", "Una frase corta que empieza con un verbo y dice lo que cambió. Aparecerá en el historial (Ctrl + G)."),
- ("Enregistrer et envoyer", "Enregistrer les fichiers et lignes cochés, puis les envoyer sur GitHub (Ctrl + Entrée).", "Save the ticked files and lines, then push them to GitHub (Ctrl + Enter).", "Guardar los archivos y líneas marcados y luego enviarlos a GitHub (Ctrl + Intro)."),
- ("Enregistrer seulement", "Enregistrer sur votre ordinateur sans envoyer. « Envoyer » les mettra sur GitHub plus tard.", "Save on your computer without pushing. “Push” will put them on GitHub later.", "Guardar en su ordenador sin enviar. «Enviar» los subirá a GitHub más tarde."),
+ ("Ex. : Corrige le formulaire de contact", "Écrivez une phrase courte qui dit ce que vous avez changé. Elle apparaîtra dans l'historique.", "Write a short sentence saying what you changed. It will show in the history.", "Escriba una frase corta que diga qué cambió. Aparecerá en el historial."),
+ ("Enregistrer et envoyer", "Enregistrer les fichiers cochés, puis les envoyer sur GitHub.", "Save the ticked files, then push them to GitHub.", "Guardar los archivos marcados y luego enviarlos a GitHub."),
+ ("Enregistrer seulement", "Enregistrer sur votre ordinateur sans envoyer. Vous enverrez plus tard.", "Save on your computer without pushing. You can push later.", "Guardar en su ordenador sin enviar. Podrá enviar más tarde."),
  ("Récupérer ces fichiers", "Remettre les fichiers cochés dans le projet, au même endroit.", "Put the ticked files back in the project, in the same place.", "Volver a poner los archivos marcados en el proyecto, en el mismo lugar."),
  ("Tout mettre sur cette branche", "Réunir vos fichiers avec la branche que GitHub affiche, puis les envoyer.", "Join your files with the branch GitHub shows, then push them.", "Unir sus archivos con la rama que muestra GitHub y luego enviarlos."),
- ("GitHub", "Ouvrir la page du dépôt sur GitHub, à la branche en cours.", "Open the repository page on GitHub, at the current branch.", "Abrir la página del repositorio en GitHub, en la rama actual."),
+ ("GitHub", "Ouvrir la page du dépôt sur GitHub. Les boutons à droite agissent sur votre dépôt en ligne.", "Open the repository page on GitHub. The buttons to the right act on your online repository.", "Abrir la página del repositorio en GitHub. Los botones de la derecha actúan sobre su repositorio en línea."),
  ("Voir sur GitHub", "Ouvrir la page du dépôt dans votre navigateur.", "Open the repository's page in your browser.", "Abrir la página del repositorio en su navegador."),
  ("Créer un nouveau dépôt", "Créer un projet vide, sur votre ordinateur et, si vous voulez, sur GitHub.", "Create an empty project, on your computer and, if you want, on GitHub.", "Crear un proyecto vacío, en su ordenador y, si quiere, en GitHub."),
  ("Depuis mon ordinateur", "Ajouter un dossier qui est déjà sur votre ordinateur.", "Add a folder that is already on your computer.", "Añadir una carpeta que ya está en su ordenador."),
  ("Depuis GitHub ou un autre serveur", "Copier sur votre ordinateur un dépôt en ligne.", "Copy an online repository onto your computer.", "Copiar a su ordenador un repositorio en línea."),
  ("Retirer ce projet de la liste", "Retirer ce projet de Sloop. Aucun fichier n'est effacé.", "Remove this project from Sloop. No file is erased.", "Quitar este proyecto de Sloop. No se borra ningún archivo."),
- ("Retirer du dépôt seulement", "Les fichiers restent sur votre ordinateur, mais Sloop ne les suit et ne les envoie plus.", "The files stay on your computer, but Sloop no longer follows or pushes them.", "Los archivos se quedan en su ordenador, pero Sloop ya no los sigue ni los envía."),
- ("Supprimer du dépôt et de l'ordinateur", "Les fichiers vont dans la corbeille de l'application. Ctrl + Z les remet.", "The files go to the app's own trash. Ctrl + Z brings them back.", "Los archivos van a la papelera de la aplicación. Ctrl + Z los devuelve."),
+ ("Retirer du dépôt seulement", "Git ne suit plus ces fichiers, mais ils restent sur votre ordinateur.", "Git stops tracking these files, but they stay on your computer.", "Git deja de seguir estos archivos, pero siguen en su ordenador."),
+ ("Supprimer du dépôt et de l'ordinateur", "Les fichiers vont dans la corbeille de l'application.", "The files go to the app's own trash.", "Los archivos van a la papelera de la aplicación."),
  ("Retirer de la liste seulement", "Les fichiers restent sur votre ordinateur.", "The files stay on your computer.", "Los archivos siguen en su ordenador."),
- ("Supprimer de l'ordinateur", "Les fichiers vont dans la corbeille de l'application. Ctrl + Z les remet.", "The files go to the app's own trash. Ctrl + Z brings them back.", "Los archivos van a la papelera de la aplicación. Ctrl + Z los devuelve."),
- ("Nouvelle branche", "Créer une branche à partir de la branche actuelle, pour essayer une idée à part.", "Create a branch from the current branch, to try an idea on the side.", "Crear una rama a partir de la actual, para probar una idea aparte."),
+ ("Supprimer de l'ordinateur", "Les fichiers vont dans la corbeille de l'application.", "The files go to the app's own trash.", "Los archivos van a la papelera de la aplicación."),
+ ("Nouvelle branche", "Créer une nouvelle branche à partir de celle-ci.", "Create a new branch from this one.", "Crear una rama nueva a partir de esta."),
  ("Parcourir", "Choisir un dossier sur votre ordinateur.", "Choose a folder on your computer.", "Elegir una carpeta en su ordenador."),
  ("Fichier…", "Choisir un ou plusieurs fichiers.", "Choose one or more files.", "Elegir uno o varios archivos."),
  ("Dossier…", "Choisir un dossier entier.", "Choose a whole folder.", "Elegir una carpeta entera."),
- ("Se connecter à GitHub", "Une fenêtre GitHub s'ouvre. Sloop ne voit et ne garde jamais votre mot de passe.", "A GitHub window opens. Sloop never sees nor keeps your password.", "Se abre una ventana de GitHub. Sloop nunca ve ni guarda su contraseña."),
+ ("Se connecter à GitHub", "Une fenêtre GitHub s'ouvre. Sloop ne garde jamais votre mot de passe.", "A GitHub window opens. Sloop never keeps your password.", "Se abre una ventana de GitHub. Sloop nunca guarda su contraseña."),
  ("Changer de compte", "Vous connecter avec un autre compte GitHub.", "Sign in with another GitHub account.", "Iniciar sesión con otra cuenta de GitHub."),
  ("Se déconnecter", "Vous déconnecter de GitHub sur cet ordinateur.", "Sign out of GitHub on this computer.", "Cerrar sesión de GitHub en este ordenador."),
  ("Enregistrer le lien", "Relier ce dépôt à l'adresse choisie.", "Link this repository to the chosen address.", "Vincular este repositorio con la dirección elegida."),
  ("Tester le lien", "Vérifier que l'adresse fonctionne et que vous pouvez envoyer.", "Check that the address works and that you can push.", "Comprobar que la dirección funciona y que puede enviar."),
  ("Créer sur GitHub", "Créer ce dépôt en ligne, privé ou public.", "Create this repository online, private or public.", "Crear este repositorio en línea, privado o público."),
  ("Délier", "Couper le lien avec GitHub. Rien n'est effacé.", "Cut the link with GitHub. Nothing is erased.", "Cortar el vínculo con GitHub. No se borra nada."),
- ("Plus tard", "Fermer pour le moment.", "Close for now.", "Cerrar por ahora."),
+ ("Plus tard", "Fermer sans vous connecter.", "Close without signing in.", "Cerrar sin iniciar sesión."),
  ("Créer ce dépôt sur GitHub", "Créer ce dépôt en ligne. L'adresse sera remplie pour vous.", "Create this repository online. The address will be filled in for you.", "Crear este repositorio en línea. La dirección se rellenará por usted."),
  ("Enregistrer", "Enregistrer ces réglages.", "Save these settings.", "Guardar estos ajustes."),
- ("Ajouter", "Ajouter les éléments choisis.", "Add the chosen items.", "Añadir los elementos elegidos."),
+ ("Ajouter", "Copier les éléments choisis dans le projet.", "Copy the chosen items into the project.", "Copiar los elementos elegidos al proyecto."),
  ("Créer", "Créer avec ce nom.", "Create with this name.", "Crear con este nombre."),
  ("Nom affiché dans l'application", "Le nom montré dans Sloop. Le dossier n'est pas renommé.", "The name shown in Sloop. The folder is not renamed.", "El nombre que muestra Sloop. La carpeta no cambia de nombre."),
  ("Adresse du dépôt sur GitHub ou un autre serveur", "L'adresse où envoyer vos fichiers, par exemple https://github.com/nom/projet.git", "The address to push your files to, for example https://github.com/name/project.git", "La dirección a la que enviar sus archivos, por ejemplo https://github.com/nombre/proyecto.git"),
  ("Votre nom", "Apparaît dans l'historique comme auteur des enregistrements.", "Shown in the history as the author of saves.", "Aparece en el historial como autor de los guardados."),
- ("Compte GitHub pour ce projet (vide : votre compte habituel)", "Le compte GitHub à utiliser pour ce projet seulement, si vous en avez plusieurs. Vide : votre compte habituel.", "The GitHub account to use for this project only, if you have several. Empty: your usual account.", "La cuenta de GitHub que se usará solo para este proyecto, si tiene varias. Vacío: su cuenta habitual."),
- ("Supprimer les branches déjà fusionnées", "Supprimer d'un coup les branches dont tout le travail est déjà dans la branche actuelle.", "Delete at once the branches whose work is already all in the current branch.", "Eliminar de una vez las ramas cuyo trabajo ya está todo en la rama actual."),
  ("Votre courriel", "Apparaît dans l'historique avec votre nom.", "Shown in the history with your name.", "Aparece en el historial con su nombre."),
  ("Dépôt sur GitHub", "Choisissez un de vos dépôts ou collez son adresse.", "Pick one of your repositories or paste its address.", "Elija uno de sus repositorios o pegue su dirección."),
  ("compte/nom, ou adresse complète", "Choisissez un de vos dépôts ou collez son adresse.", "Pick one of your repositories or paste its address.", "Elija uno de sus repositorios o pegue su dirección."),
@@ -9194,35 +7435,19 @@ BULLES = [
  ("Placer dans", "Le dossier de votre ordinateur où créer le dépôt.", "The folder on your computer where the repository goes.", "La carpeta de su ordenador donde se crea el repositorio."),
  ("Copier dans", "Le dossier du projet où copier les fichiers.", "The project folder to copy the files into.", "La carpeta del proyecto donde copiar los archivos."),
  ("Revenir à cette version", "Remettre tout le projet comme il était à cet enregistrement. Le retour en arrière apparaît dans « Changements » ; l'historique garde tout.", "Put the whole project back as it was at this save. The rollback shows up in “Changes”; the history keeps everything.", "Volver a poner todo el proyecto como estaba en este guardado. La vuelta atrás aparece en «Cambios»; el historial lo guarda todo."),
- ("Branches", "Toutes vos branches : aller sur une branche, fusionner, renommer, supprimer, nettoyer celles déjà fusionnées (Ctrl + B).", "All your branches: switch, merge, rename, delete, clean up the ones already merged (Ctrl + B).", "Todas sus ramas: cambiar, fusionar, renombrar, eliminar, limpiar las ya fusionadas (Ctrl + B)."),
+ ("Branches", "Voir toutes les branches : aller sur une branche, fusionner, renommer, supprimer, et récupérer celles qui sont sur GitHub.", "See all branches: switch, merge, rename, delete, and get the ones on GitHub.", "Ver todas las ramas: cambiar, fusionar, renombrar, eliminar y traer las que están en GitHub."),
  ("Aller sur cette branche", "Afficher les fichiers de cette branche. Vos changements non enregistrés vous suivent.", "Show this branch's files. Your unsaved changes come along.", "Mostrar los archivos de esta rama. Sus cambios sin guardar le acompañan."),
- ("Co-auteurs", "Ajouter les personnes qui ont travaillé avec vous à cet enregistrement.", "Add the people who worked with you to this save.", "Añadir a este guardado las personas que trabajaron con usted."),
- ("Aucun co-auteur", "Retirer tous les co-auteurs de cet enregistrement.", "Remove all co-authors from this save.", "Quitar todos los coautores de este guardado."),
- ("Demandes de fusion", "Voir les demandes de fusion ouvertes sur GitHub pour ce dépôt, avec leurs vérifications et leur relecture.", "See the pull requests open on GitHub for this repository, with their checks and review.", "Ver las solicitudes de fusión abiertas en GitHub para este repositorio, con sus comprobaciones y su revisión."),
- ("Ignorer les espaces", "Cacher les changements qui ne touchent que les espaces et les retraits.", "Hide changes that only touch spaces and indentation.", "Ocultar los cambios que solo tocan espacios y sangrías."),
- ("Plus de lignes autour", "Montrer plus de lignes avant et après chaque changement.", "Show more lines before and after each change.", "Mostrar más líneas antes y después de cada cambio."),
- ("Tout le fichier", "Montrer tout le fichier, avec les changements en couleur.", "Show the whole file, with the changes in colour.", "Mostrar todo el archivo, con los cambios en color."),
- ("Affichage normal", "Revenir à 3 lignes autour de chaque changement, espaces compris, avec les cases pour choisir les lignes.", "Go back to 3 lines around each change, spaces included, with the boxes to choose lines.", "Volver a 3 líneas alrededor de cada cambio, espacios incluidos, con las casillas para elegir líneas."),
- ("Voir la nouvelle version", "Ouvrir la page de la nouvelle version de Sloop sur GitHub, pour la télécharger.", "Open the page of the new version of Sloop on GitHub, to download it.", "Abrir la página de la nueva versión de Sloop en GitHub, para descargarla."),
- ("Ne plus me prévenir pour cette version", "Ne plus afficher ce message pour cette version. Vous serez prévenu de la suivante.", "Stop showing this message for this version. You will be told about the next one.", "No volver a mostrar este mensaje para esta versión. Se le avisará de la siguiente."),
- ("Vérifier maintenant", "Regarder tout de suite sur GitHub s'il existe une nouvelle version de Sloop.", "Look on GitHub right now for a new version of Sloop.", "Mirar ahora mismo en GitHub si existe una nueva versión de Sloop."),
- ("Voir toutes sur GitHub", "Ouvrir la liste complète des demandes de fusion sur GitHub.", "Open the full list of pull requests on GitHub.", "Abrir la lista completa de solicitudes de fusión en GitHub."),
- ("Ouvrir sur GitHub", "Ouvrir cette demande de fusion sur GitHub, pour la lire, la commenter ou l'accepter.", "Open this pull request on GitHub, to read, comment on or accept it.", "Abrir esta solicitud de fusión en GitHub, para leerla, comentarla o aceptarla."),
  ("Demande de fusion sur GitHub", "Ouvrir GitHub pour demander que cette branche soit ajoutée à la branche principale, après relecture.", "Open GitHub to ask for this branch to be added to the main branch, after review.", "Abrir GitHub para pedir que esta rama se añada a la rama principal, tras revisarla."),
  ("Ouvrir dans mon éditeur", "Ouvrir ce fichier dans le programme que vous utilisez d'habitude pour le modifier.", "Open this file in the program you usually use to edit it.", "Abrir este archivo en el programa que usa habitualmente para editarlo."),
  ("Afficher dans l'Explorateur", "Ouvrir le dossier qui contient ce fichier, avec le fichier sélectionné.", "Open the folder that holds this file, with the file selected.", "Abrir la carpeta que contiene este archivo, con el archivo seleccionado."),
- ("Fusionner ici", "Ajouter le travail de cette branche à la branche actuelle. Ensuite, « Envoyer » met la fusion sur GitHub.", "Add this branch's work to the current branch. Then “Push” puts the merge on GitHub.", "Añadir el trabajo de esta rama a la actual. Luego «Enviar» sube la fusión a GitHub."),
+ ("Fusionner ici", "Ajouter les enregistrements de cette branche à la branche actuelle.", "Add this branch's saves to the current branch.", "Añadir los guardados de esta rama a la rama actual."),
  ("Récupérer cette branche", "Copier cette branche de GitHub sur votre ordinateur et aller dessus.", "Copy this branch from GitHub onto your computer and switch to it.", "Copiar esta rama de GitHub a su ordenador e ir a ella."),
  ("Supprimer sur GitHub", "Supprimer cette branche sur GitHub. Sloop demande de confirmer.", "Delete this branch on GitHub. Sloop asks you to confirm.", "Eliminar esta rama en GitHub. Sloop pide confirmación."),
  ("Répertoire de sauvegarde", "Le dossier où « Enregistrer sur mon ordinateur » s'ouvre toujours pour ce projet. Laissez vide pour reprendre le dernier dossier choisi.", "The folder where “Save to my computer” always opens for this project. Leave empty to use the last folder chosen.", "La carpeta donde «Guardar en mi ordenador» se abre siempre para este proyecto. Déjela vacía para usar la última carpeta elegida."),
  ("Annuler", "Fermer sans rien changer.", "Close without changing anything.", "Cerrar sin cambiar nada."),
- ("Fermer", "Fermer cette fenêtre (Échap).", "Close this window (Esc).", "Cerrar esta ventana (Esc)."),
- ("Arrêter", "Arrêter l'opération en cours. Rien n'est abîmé.", "Stop the operation in progress. Nothing is damaged.", "Detener la operación en curso. Nada se daña."),
+ ("Fermer", "Fermer cette fenêtre (touche Échap).", "Close this window (Esc key).", "Cerrar esta ventana (tecla Esc)."),
+ ("Arrêter", "Arrêter après la copie en cours.", "Stop after the current copy.", "Detener después de la copia en curso."),
  ("Réessayer", "Essayer de nouveau.", "Try again.", "Intentarlo de nuevo."),
- ("Différences", "Superposer les deux images : ce qui a changé apparaît en clair, le reste en noir.", "Lay one image over the other: what changed shows up light, the rest black.", "Superponer las dos imágenes: lo que cambió aparece claro, el resto en negro."),
- ("Côte à côte", "L'ancienne version à gauche, la nouvelle à droite.", "The old version on the left, the new one on the right.", "La versión antigua a la izquierda, la nueva a la derecha."),
- ("Fenêtres guide", "Afficher ou masquer les fenêtres qui expliquent chaque page, et les boutons « ? ».", "Show or hide the windows that explain each page, and the “?” buttons.", "Mostrar u ocultar las ventanas que explican cada página, y los botones «?»."),
- ("Guide de cette page", "Ouvrir la fenêtre guide qui explique la page affichée.", "Open the guide window that explains the page shown.", "Abrir la ventana de guía que explica la página mostrada."),
 ]
 BULLES_CTX = {"sort": ("Trier par cette colonne. Cliquez de nouveau pour inverser l'ordre.", "Sort by this column. Click again to reverse the order.", "Ordenar por esta columna. Haga clic de nuevo para invertir el orden."),
               "crumb": ("Aller à ce dossier.", "Go to this folder.", "Ir a esta carpeta."),
@@ -9305,12 +7530,7 @@ def page():
             p = p.replace(fr, tr)
         for fr, tr in table:
             p = p.replace('"' + fr + '"', '"' + tr + '"').replace(">" + fr + "<", ">" + tr + "<")
-    return p.replace("__GUIDE__", guide_json()).replace("__BULLES__", bulles_json()).replace("__LANG__", langue()).replace("__TOKEN__", TOKEN).replace("__VERSION__", VERSION).replace("__THEME__", theme())
-
-
-def theme():
-    t = charger().get("theme")
-    return t if t in ("light", "dark") else "auto"
+    return p.replace("__GUIDE__", guide_json()).replace("__BULLES__", bulles_json()).replace("__LANG__", langue()).replace("__TOKEN__", TOKEN).replace("__VERSION__", VERSION)
 
 
 # ---------- Serveur (accessible uniquement depuis cet ordinateur) ----------
@@ -9362,34 +7582,15 @@ class Presence:
 PRESENCE = Presence()
 
 
-def code_message():
-    """Le code de la page qui écrit le message proposé (« Ajoute 2 fichiers… »), dans la langue choisie.
-    L'extension Visual Studio Code s'en sert pour proposer exactement le même message que la page."""
-    js = max(re.findall(r"<script>(.*?)</script>", page(), re.S), key=len)
-    blocs, cur = [], []
-    for ligne in js.split("\n"):
-        if ligne and not ligne[0].isspace() and cur:
-            blocs.append("\n".join(cur))
-            cur = []
-        cur.append(ligne)
-    blocs.append("\n".join(cur))
-    voulus = (r"^const pl=", r"^function sugBuild\(", r"^const QW=", r"^function quoiTxt\(", r"^const type=",
-              r"^const ext=", r"\bKIND=\{", r"^for\(const k in KIND\)")
-    pris = [b for b in blocs if any(re.search(v, b) for v in voulus)]
-    return "\n".join(pris) + "\n;globalThis.sloopMessage=sugBuild;\n"
-
-
 class Serveur(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def repondre(self, code, corps, genre, cadre=False):
+    def repondre(self, code, corps, genre):
         corps = corps.encode("utf-8")
         self.send_response(code)
-        # La page ne peut être affichée dans une autre page que par Visual Studio Code (onglet de l'extension Sloop).
-        garde = (("Content-Security-Policy", "frame-ancestors 'self' vscode-webview: vscode-file:"),) if cadre else (("X-Frame-Options", "DENY"),)
         for k, v in (("Content-Type", genre + "; charset=utf-8"), ("Content-Length", str(len(corps))),
-                     ("Cache-Control", "no-store"), *garde,
+                     ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
                      ("X-Content-Type-Options", "nosniff"), ("X-Depot-Git", "1")):
             self.send_header(k, v)
         self.end_headers()
@@ -9400,12 +7601,9 @@ class Serveur(BaseHTTPRequestHandler):
         return self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
 
     def do_GET(self):
-        chemin, _, requete = self.path.partition("?")
-        if chemin == "/message.js" and self.hote_ok():
-            return self.repondre(200, code_message(), "text/javascript")
-        if chemin != "/" or not self.hote_ok():
+        if self.path != "/" or not self.hote_ok():
             return self.repondre(404, "Introuvable", "text/plain")
-        self.repondre(200, page(), "text/html", cadre="vscode=1" in requete.split("&"))
+        self.repondre(200, page(), "text/html")
 
     def vie(self):
         """Connexion gardée ouverte tant que la page est affichée."""
@@ -9443,13 +7641,8 @@ class Serveur(BaseHTTPRequestHandler):
             return self.vie()
         try:
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            if self.path == "/api/cancel":     # doit passer pendant qu'une autre action attend internet
-                res = arreter()
-            elif self.path in ("/api/pulls", "/api/newver"):     # lecture sur GitHub seulement : n'attend pas les autres
+            with LOCK:
                 res = api(self.path[len("/api/"):], d)
-            else:
-                with LOCK:
-                    res = api(self.path[len("/api/"):], d)
         except Erreur as e:
             res = {"error": str(e)}
         except Exception as e:

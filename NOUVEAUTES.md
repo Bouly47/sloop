@@ -1,5 +1,14 @@
 # Nouveautés de Sloop
 
+## 1.10.15 — Le voilier de Sloop dans VS Code
+- Extension VS Code : le bouton « Ouvrir Sloop » en haut de « Contrôle de code source » montre le voilier de Sloop
+  au lieu du nuage (clair ou foncé selon le thème de VS Code).
+
+## 1.10.14 — Surligneur rouge aussi dans les longs fichiers
+- Extension VS Code : le surlignage des lignes changées ne marchait pas dans les fichiers de plus de quelques milliers
+  de lignes (comme sloop.py). Il marche maintenant pour tous les fichiers, en direct pendant que vous tapez et après
+  l'enregistrement du fichier.
+
 ## 1.10.13 — Surligneur rouge dans l'éditeur de VS Code
 - Les lignes ajoutées ou changées depuis le dernier enregistrement sont **surlignées en rouge sur toute la ligne**,
   comme avec un marqueur, au lieu des petites barres vertes dans la marge. Un trait rouge montre où des lignes ont

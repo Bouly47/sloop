@@ -1,5 +1,12 @@
 # Nouveautés
 
+## 1.10.15
+- Le bouton « Ouvrir Sloop » en haut de « Contrôle de code source » montre le voilier de Sloop au lieu du nuage.
+
+## 1.10.14
+- Correction : le surligneur rouge ne s'affichait pas dans les longs fichiers (par exemple sloop.py, plus de 9 000 lignes).
+  Le calcul ignore maintenant les lignes pareilles au début et à la fin : il est instantané, même pour un grand fichier.
+
 ## 1.10.13
 - Dans l'éditeur, les lignes changées depuis le dernier enregistrement sont surlignées **en rouge sur toute la ligne**,
   comme avec un marqueur ; un trait rouge montre où des lignes ont été enlevées. Les repères rouges apparaissent aussi

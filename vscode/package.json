@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.13",
+  "version": "1.10.15",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -42,7 +42,10 @@
         "command": "sloop.ouvrir",
         "title": "%cmd.ouvrir%",
         "category": "Sloop",
-        "icon": "$(cloud-upload)"
+        "icon": {
+          "light": "media/sloop-clair.svg",
+          "dark": "media/sloop-sombre.svg"
+        }
       },
       {
         "command": "sloop.ouvrirDossier",
