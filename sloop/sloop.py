@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.14"
+VERSION = "1.6.15"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -2123,22 +2123,7 @@ def regler_conflit(repo, chemin, choix):
 # --- Enregistrer seulement une partie d'un fichier ---
 
 def _morceaux(repo, chemin):
-    texte = git(repo, "diff", "-U3", "--no-color", "--no-ext-diff", "HEAD", "--", chemin, check=False)[1]
-    lignes = texte.split("\n")
-    i = next((k for k, x in enumerate(lignes) if x.startswith("@@")), None)
-    if i is None or "Binary files" in texte:
-        return "", []
-    tete = "\n".join(lignes[:i]) + "\n"
-    morceaux, cur = [], []
-    for x in lignes[i:]:
-        if x.startswith("@@") and cur:
-            morceaux.append("\n".join(cur) + "\n")
-            cur = []
-        if x or cur:
-            cur.append(x)
-    if cur:
-        morceaux.append("\n".join(cur).rstrip("\n") + "\n")
-    return tete, morceaux
+    return _decouper(git(repo, "diff", "-U3", "--no-color", "--no-ext-diff", "HEAD", "--", chemin, check=False)[1])
 
 
 def parties_fichier(repo, chemin):
@@ -2184,7 +2169,7 @@ def _patch_lignes(tete, m, lignes):
     return tete + corps if corps else ""
 
 
-def enregistrer_parties(repo, chemin, choisis, message, pousser, lignes=None):
+def enregistrer_parties(repo, chemin, message, pousser, lignes):
     _sans_recherche(repo)
     chemin = _chemin(repo, chemin)
     message = (message or "").strip()
@@ -2196,15 +2181,9 @@ def enregistrer_parties(repo, chemin, choisis, message, pousser, lignes=None):
     if not b:
         raise Erreur("Vous n'êtes sur aucune branche. Choisissez-en une d'abord.")
     tete, m = _morceaux(repo, chemin)
-    if lignes is not None:
-        patch = _patch_lignes(tete, m, lignes)
-        if not patch:
-            raise Erreur("Cochez au moins une ligne.")
-    else:
-        choisis = sorted({int(x) for x in (choisis or []) if str(x).isdigit() and int(x) < len(m)})
-        if not choisis:
-            raise Erreur("Cochez au moins une partie.")
-        patch = tete + "".join(m[i] for i in choisis)
+    patch = _patch_lignes(tete, m, lignes)
+    if not patch:
+        raise Erreur("Cochez au moins une ligne.")
     ancien = git(repo, "rev-parse", "HEAD").strip()
     tmp = str(_gitdir(repo) / "sloop-index-tmp")
     try:
@@ -3457,7 +3436,7 @@ def api(action, d):
     if action == "hunks":
         return parties_fichier(repo, d.get("path"))
     if action == "commitparts":
-        return enregistrer_parties(repo, d.get("path"), d.get("parts"), d.get("message"), bool(d.get("push")), d.get("lines"))
+        return enregistrer_parties(repo, d.get("path"), d.get("message"), bool(d.get("push")), d.get("lines"))
     if action == "search":
         return chercher(repo, d.get("q"))
     if action == "tools":
@@ -3745,7 +3724,7 @@ option{background:var(--panel);color:var(--ink)}
 #diff .dhead span,#diff .dhead b{padding:0;min-height:0;display:inline}#diff .dhead .dhok{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#1f8a4c;color:#fff;font-size:11px;font-weight:700}
 #diff .dhead .tag{margin-left:4px}@keyframes dfl{from{background:#ffe7a3}to{background:var(--sel)}}#diff .dhead.flash{animation:dfl 1.2s ease-out}@media(prefers-reduced-motion:reduce){#diff .dhead.flash{animation:none}}
 #diff .lnbar{position:sticky;left:0;top:27px;z-index:1;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:0 0 8px;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line);font:14px/1.4 system-ui,sans-serif;white-space:normal}
-#diff .lnbar span{padding:0;min-height:0;white-space:normal}#diff .lnbar label{font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px}#diff .lncount{color:var(--mute)}#diff .lnhint{color:var(--mute);font-size:13px}
+#diff .lnbar span{padding:0;min-height:0;white-space:normal}#diff .lnbar label{font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px}#diff .lncount{color:var(--mute)}
 .lnum{display:inline-block;min-width:4ch;margin-right:12px;text-align:right;color:var(--mute);font-style:normal;opacity:.8;user-select:none;-webkit-user-select:none}
 #diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
 pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
@@ -3811,7 +3790,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 .gopt{display:flex;align-items:center;gap:8px;cursor:pointer}
 .tintro{margin:0 0 12px;color:var(--mute)}.tgrid[hidden]{display:none}
 .tsub{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line)}.tsub button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:8px 14px;font-weight:600;color:var(--mute)}
-.tsub button[aria-selected=true]{color:var(--ink);border-bottom-color:#0a2a5c}.tsub button:hover{color:var(--ink);background:var(--sel)}.tadvbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:22px 0 14px;padding:12px 16px;border:1px dashed var(--line);border-radius:8px}.tadvh{color:var(--mute);flex:1 1 320px}.tadv[hidden]{display:none}
+.tsub button[aria-selected=true]{color:var(--ink);border-bottom-color:#0a2a5c}.tsub button:hover{color:var(--ink);background:var(--sel)}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:16px;align-items:start}.tcard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px 14px;min-width:0}.tcard h3{margin:0 0 4px;font-size:16px}.tcard h4{margin:14px 0 4px;font-size:13px;font-weight:600;color:var(--mute)}.tdesc{margin:0 0 12px;color:var(--mute);font-size:13.5px;line-height:1.45}.tnote{margin:6px 0;font-size:13.5px;line-height:1.45}.tnone{margin:6px 0;color:var(--mute);font-size:13.5px}.tcard .tin,.rorow .tin{width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:5px;margin:4px 0;resize:vertical}.tcard select{max-width:100%;margin:4px 0}.tcard label{display:block;font-size:13.5px;margin:6px 0}.tcard label select{display:block;width:100%}.tchk[hidden]{display:none!important}.tchk{display:flex!important;align-items:center;gap:6px;font-size:13.5px}.tbtns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}.tpair{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.tpair{grid-template-columns:1fr}}.tlist{max-height:260px;overflow:auto;border-top:1px solid var(--line)}.trow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}.ttxt{flex:1;min-width:0;overflow-wrap:anywhere}.ttxt b{display:block;font-weight:500;font-size:14px}.ttxt small{display:block;color:var(--mute);font-size:12.5px;margin-top:1px}.trow button{flex:none;height:30px;padding:0 10px}#bisbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:10px 20px 0;padding:12px 16px;border-radius:8px;background:#0a2a5c;color:#fff}#bisbar[hidden]{display:none}#bisbar p{margin:0;flex:1;min-width:260px;line-height:1.45}#bisbar div{display:flex;flex-wrap:wrap;gap:8px}#bisbar button{background:#fff;color:#0a2a5c;border-color:#fff}#bisbar #bisskip,#bisbar #bisstop{background:transparent;color:#fff;border-color:#9fb2d6}#tvd,#rod{max-width:980px;width:calc(100vw - 32px)}#tvb{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:6px}.tdiff{margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace}.tdiff span{display:block;padding:0 12px;white-space:pre;min-height:1.5em}.tdiff .add{background:var(--addbg);color:var(--add)}.tdiff .del{background:var(--delbg);color:var(--del)}.tdiff .hunk{color:var(--mute)}.tblame{font-size:12.5px}.tbl{display:grid;grid-template-columns:44px 190px minmax(0,1fr);border-top:1px solid transparent}.tbl.first{border-top-color:var(--line)}.tbl .n{color:var(--mute);text-align:right;padding-right:10px}.tbl .who{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}.tbl code{white-space:pre;font:12.5px/1.5 ui-monospace,Consolas,monospace}#rolist{max-height:58vh;overflow:auto;border-top:1px solid var(--line)}.rorow{padding:10px 2px;border-bottom:1px solid var(--line)}.rorow small{display:block;color:var(--mute);font-size:12.5px}.rorow.joined{padding-left:22px;opacity:.75}.htag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;background:#e3ebf8;color:#0a2a5c;font-size:12px;font-weight:600;vertical-align:1px}
 .tfiles{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:5px;margin:4px 0}.tfile{display:flex!important;align-items:center;gap:8px;margin:0!important;padding:6px 9px;border-bottom:1px solid var(--line);cursor:pointer}.tfile:last-child{border-bottom:0}.tfp{flex:1;min-width:0;overflow-wrap:anywhere}.tfall{display:flex;gap:14px;margin:2px 0}.tfall .lnk{background:none;border:0;padding:0;height:auto;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:13px}
 .hundo{margin-left:auto}#hsearch{margin:12px 20px 0}#hsearch[hidden]{display:none}#hsearch input{width:100%;box-sizing:border-box;font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:inherit}#pushwarn{margin:10px 0;padding:12px 14px;border-radius:8px;background:var(--delbg);border:1px solid var(--del);color:inherit}#pushwarn[hidden]{display:none}#pushwarn>b{color:var(--del);display:block}#pushwarn p{margin:6px 0;font-size:13.5px}.pwl{max-height:180px;overflow:auto;margin:6px 0}.pwl .trow{border-bottom:1px solid rgba(0,0,0,.08)}.cfbar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 12px;margin:0 0 8px;border-radius:6px;background:var(--delbg);font:14px/1.4 Inter,system-ui,sans-serif;white-space:normal}#cfd{max-width:1100px;width:calc(100vw - 32px)}#cfb{display:grid;grid-template-columns:1fr 1fr;gap:12px}#cfb h4{margin:0 0 6px}.cfcol pre{margin:0;max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre}.cfend{flex-wrap:wrap}@media(max-width:700px){#cfb{grid-template-columns:1fr}}.rotop{display:flex;gap:6px;align-items:center}.rotop .tin{flex:1}.rotop button{flex:none;width:34px;height:32px;padding:0}.ropts{display:flex;flex-wrap:wrap;gap:4px 18px}.rorow.dropped{opacity:.55}.rorow.dropped .tin{text-decoration:line-through}.tparts{max-height:340px;overflow:auto}.tpart{display:block!important;border:1px solid var(--line);border-radius:6px;margin:8px 0!important;overflow:hidden}.tph{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--sel);font-weight:600}.tpart .tdiff{max-height:200px;overflow:auto}
@@ -4454,7 +4433,7 @@ async function pushCheck(){const n=++PCK,c=PC[PC.length-PN],w=$("pushwarn");if(!
     const r2=el("div","trow");r2.append(t,b);l.append(r2)}
   for(const x of r.big){const t=el("div","ttxt");t.append(el("b","",x.path),el("small","",(x.size/1048576).toFixed(0)+" Mo · "+"GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »)."));const r2=el("div","trow");r2.append(t);l.append(r2)}
   w.append(l);const lab=el("label","tchk");lab.append(PSURE," ","J'ai vérifié : envoyer quand même");w.append(lab)}
-const DESC=new Map(),DREQ=new Set();let DSEQ=0,DOLD=new Set(),DKEY="";
+const DESC=new Map(),DREQ=new Set();let DOLD=new Set(),DKEY="";
 const pl=(n,one,many)=>n+(n===1?one:many);
 function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"Supprime ",renomme:"Renomme ",conflit:"Règle le conflit dans "},cnt={};
   for(const f of list)cnt[f.state]=(cnt[f.state]||0)+1;
@@ -4544,8 +4523,6 @@ Historique⇒History
 Récupérer des fichiers disparus⇒Recover missing files
 Ajouter des fichiers ou des dossiers⇒Add files or folders
 Annuler la fusion en cours⇒Cancel the current merge
-Tout sélectionner⇒Select all
-Tout désélectionner⇒Deselect all
 Supprimer⇒Delete
 Remettre⇒Put back
 Qu'avez-vous changé ?⇒What did you change?
@@ -4662,8 +4639,6 @@ Ce dossier est vide.⇒This folder is empty.
  éléments⇒ items
  élément⇒ item
  (2000 affichés, utilisez la recherche)⇒ (2000 shown, use search)
- sélectionnés⇒ selected
- sélectionné⇒ selected
 Vider la sélection⇒Clear selection
 Détails⇒Details
 Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».⇒No files in this repository yet. Add files, then save them in the “Changes” tab.
@@ -4707,8 +4682,6 @@ Ce choix contient ⇒This selection contains
  fichiers à copier dans le projet. Continuer ?⇒ files to copy into the project. Continue?
 Ces fichiers existent déjà dans le projet :\n⇒These files already exist in the project:\n
 \n\nLes remplacer ?⇒\n\nReplace them?
- fichiers sélectionnés⇒ files selected
-1 fichier sélectionné⇒1 file selected
  dans le projet.⇒ into the project.
 Ajout en cours…⇒Adding…
 Ajout en cours⇒Adding
@@ -4807,7 +4780,6 @@ Dossier de destination⇒Destination folder
 Ce nom ne peut pas être utilisé sur GitHub. Utilisez des lettres, des chiffres et des tirets.⇒This name cannot be used on GitHub. Use letters, digits and hyphens.
 Le dépôt est créé sur votre ordinateur, mais pas sur GitHub.\n⇒The repository was created on your computer, but not on GitHub.\n
 \nPour réessayer : « Réglages », puis « Créer ce dépôt sur GitHub ».⇒\nTo try again: “Settings”, then “Create this repository on GitHub”.
-Un dossier portant ce nom sera créé sur votre ordinateur.⇒A folder with this name will be created on your computer.
 Ajouter un dépôt depuis mon ordinateur⇒Add a repository from my computer
 Chemin du dossier ou du fichier⇒Path of the folder or file
 Ce dossier n'est pas encore suivi par Git :\n⇒This folder is not tracked by Git yet:\n
@@ -4933,7 +4905,6 @@ Cet emplacement est déjà à l'intérieur d'un autre dépôt Git : ⇒This loca
 Deux éléments choisis portent le même nom : ⇒Two chosen items have the same name: 
 Impossible de copier ce fichier, un dossier porte déjà ce nom : ⇒Could not copy this file, a folder already has this name: 
 Windows ou votre système refuse l'accès à ce dossier : ⇒Windows or your system denies access to this folder: 
-Sloop s'est arrêté à cause d'une erreur. Copiez ce message (Ctrl+C) :\n\n⇒Sloop stopped because of an error. Copy this message (Ctrl+C):\n\n
 Le conflit n'est pas encore corrigé dans : ⇒The conflict is not fixed yet in: 
 Impossible de supprimer « %s ». Il est peut-être ouvert dans un autre programme.\n%d fichier(s) déjà déplacé(s) dans : %s\n%s⇒Could not delete “%s”. It may be open in another program.\n%d file(s) already moved to: %s\n%s
 Ce dossier contient le projet lui-même : ⇒This folder contains the project itself: 
@@ -5005,7 +4976,6 @@ Aucune mise à jour pour ce choix.⇒No update for this selection.
 Origine⇒Origin
 \nVient de : ⇒\nComes from: 
 Nouvelle version⇒New version
-Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒These buttons act on your online repository, on GitHub.
 Revenir à cette version⇒Go back to this version
 Remettre tout le projet comme il était le ⇒Put the whole project back as it was on 
  ?\n\n« ⇒?\n\n“
@@ -5089,14 +5059,12 @@ Corriger le dernier enregistrement⇒Fix the last save
 Changez le message du dernier enregistrement ou ajoutez-y un fichier oublié, tant qu'il n'est pas encore envoyé sur GitHub.⇒Change the message of the last save or add a forgotten file to it, as long as it has not been pushed to GitHub.
 Cet enregistrement est déjà sur GitHub : il ne peut plus être corrigé. Faites plutôt un nouvel enregistrement.⇒This save is already on GitHub: it can no longer be fixed. Make a new save instead.
 Nouveau message⇒New message
-Ajouter aussi les fichiers cochés dans « Changements »⇒Also add the files ticked in “Changes”
 Corriger⇒Fix
 Le dernier enregistrement est corrigé. L'ancienne version est gardée dans « Retrouver un travail perdu ».⇒The last save is fixed. The old version is kept in “Recover lost work”.
 Mettre de côté⇒Set aside
 Rangez vos changements en cours pour retrouver un dossier propre, puis remettez-les plus tard.⇒Put your current changes away to get a clean folder back, then bring them back later.
 Nom (facultatif), ex. : essai du menu⇒Name (optional), e.g. menu test
 Nom de la mise de côté⇒Name of what you set aside
-Seulement les fichiers cochés dans « Changements »⇒Only the files ticked in “Changes”
 Mettre de côté mes changements⇒Set my changes aside
 Vos changements sont mis de côté. Le dossier est revenu au dernier enregistrement.⇒Your changes are set aside. The folder is back to the last save.
 Les changements sont remis dans votre dossier.⇒The changes are back in your folder.
@@ -5109,8 +5077,6 @@ Rien n'est mis de côté.⇒Nothing is set aside.
 Mis de côté⇒Set aside
 Comparer deux versions d'un fichier⇒Compare two versions of a file
 Voyez ligne par ligne ce qui a changé entre deux versions, ou qui a écrit chaque ligne.⇒See line by line what changed between two versions, or who wrote each line.
-Nom du fichier, ex. : index.html⇒File name, e.g. index.html
-Fichier à comparer⇒File to compare
 Ancienne version⇒Older version
 Sur le disque, maintenant⇒On disk, now
 Comparer⇒Compare
@@ -5329,7 +5295,6 @@ Retirer ce fichier des envois⇒Take this file out of the push
  Mo · ⇒ MB · 
 GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »).⇒GitHub refuses files over 100 MB. Give this file type to Git LFS (“Tools” tab).
 J'ai vérifié : envoyer quand même⇒I have checked: push anyway
-Cochez d'abord les fichiers à enregistrer.⇒First tick the files to save.
 Ajoute ⇒Add 
 Modifie ⇒Update 
 Supprime ⇒Remove 
@@ -5360,14 +5325,10 @@ Annuler le dernier enregistrement « ⇒Undo the last save “
 Le dernier enregistrement est annulé. Ses changements sont de retour dans « Changements ».⇒The last save is undone. Its changes are back in “Changes”.
 Défaire le dernier enregistrement. Les fichiers restent comme ils sont.⇒Undo the last save. The files stay as they are.
 Enregistrer seulement une partie d'un fichier⇒Save only part of a file
-Un fichier contient plusieurs changements ? Choisissez ceux à enregistrer maintenant. Les autres restent dans « Changements ».⇒A file has several changes? Choose the ones to save now. The others stay in “Changes”.
 Aucun fichier modifié pour l'instant.⇒No modified file for now.
 Choisir un fichier modifié…⇒Choose a modified file…
 Fichier modifié⇒Modified file
 Partie⇒Part
-Les parties cochées sont enregistrées et envoyées. Les autres restent dans « Changements ».⇒The ticked parts are saved and pushed. The others stay in “Changes”.
-Les parties cochées sont enregistrées. Les autres restent dans « Changements ».⇒The ticked parts are saved. The others stay in “Changes”.
-Enregistrer les parties cochées⇒Save the ticked parts
 Ce fichier est le seul de tous vos enregistrements : il ne peut pas être retiré.⇒This file is the only one in all your saves: it cannot be taken out.
 Cet enregistrement est déjà sur GitHub : utilisez plutôt « Annuler ce changement » dans l'Historique.⇒This save is already on GitHub: use “Undo this change” in the History instead.
 C'est le tout premier enregistrement : il ne peut pas être annulé.⇒This is the very first save: it cannot be undone.
@@ -5381,7 +5342,6 @@ Le fichier contient encore des marques de conflit (<<<<<<< ou >>>>>>>). Retirez-
 Choisissez un fichier déjà enregistré et modifié.⇒Choose a file that is already saved and modified.
 Ce fichier n'a pas de changement qui puisse être coupé en parties (fichier binaire, ou aucun changement).⇒This file has no change that can be split into parts (binary file, or no change).
 Écrivez en quelques mots ce que vous avez changé.⇒Write in a few words what you changed.
-Cochez au moins une partie.⇒Tick at least one part.
 Ces parties ne peuvent pas être enregistrées seules. Enregistrez le fichier entier.⇒These parts cannot be saved on their own. Save the whole file.
 Enregistrez ou mettez de côté vos changements d'abord : changer l'ordre ou retirer un enregistrement modifie les fichiers.⇒Save or set aside your changes first: changing the order or removing a save changes the files.
 Gardez au moins un enregistrement. Pour tout défaire, utilisez « Revenir à cette version ».⇒Keep at least one save. To undo everything, use “Go back to this version”.
@@ -5395,14 +5355,12 @@ Garder ma version⇒Keep my version
 Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.⇒Changing the order or removing a save also changes the files in your folder. Sloop keeps a copy of the old version.
 Chercher un message, un auteur ou un nom de fichier⇒Search a message, an author or a file name
 Chercher dans l'historique⇒Search the history
-Proposer un message⇒Suggest a message
 Ce fichier est en conflit.⇒This file is in conflict.
 Régler ce conflit…⇒Resolve this conflict…
 Aucun enregistrement ne correspond à cette recherche.⇒No save matches this search.
 ligne⇒line
 Choisir⇒Choose
 Aucun fichier dans ce dépôt pour l'instant.⇒No files in this repository yet.
-Choisir dans les fichiers du projet…⇒Choose from the project files…
 Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.⇒Open the project files, as in Explorer, and choose the one to compare.
 Aucun fichier choisi⇒No file chosen
 Choisir un fichier…⇒Choose a file…
@@ -5440,10 +5398,6 @@ Les lignes cochées de « %s » ne peuvent pas être enregistrées seules. Coche
  fichiers cochés⇒ files ticked
 1 fichier coché⇒1 file ticked
 Plus⇒More
-Masquer les outils avancés⇒Hide advanced tools
-Afficher les outils avancés⇒Show advanced tools
-Outils avancés : étiquettes, gros fichiers, prendre d'une autre branche, réorganiser, chercher le problème, sous-projets, dossiers de travail.⇒Advanced tools: tags, large files, take from another branch, reorder, find the problem, sub-projects, work folders.
-Les outils les plus utiles. Les autres sont plus bas, dans « Outils avancés ».⇒The most useful tools. The others are further down, in “Advanced tools”.
 Pour commencer⇒Getting started
 Ajouter votre dossier⇒Add your folder
 Choisissez le dossier de votre projet avec « + Ajouter un dépôt ». Sloop le surveille pour vous.⇒Choose your project folder with “+ Add a repository”. Sloop watches it for you.
@@ -5547,13 +5501,10 @@ tables %s ajoutées⇒tables %s added
 tables %s modifiées⇒tables %s changed
 tables %s enlevées⇒tables %s removed
 Afficher le guide « Pour commencer »⇒Show the “Getting started” guide
-Masquer le guide « Pour commencer »⇒Hide the “Getting started” guide
-Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒The “Getting started” guide is shown. You can hide it with “Hide this guide”.
 %d à %d⇒%d to %d
 ligne %s⇒line %s
 lignes %s⇒lines %s
 Afficher les fenêtres guide⇒Show the guide windows
-Masquer les fenêtres guide⇒Hide the guide windows
 Voir tout le guide⇒See the whole guide
 J'ai compris⇒Got it
 Guide de cette page⇒Guide for this page
@@ -5561,11 +5512,9 @@ Guide de cette fenêtre⇒Guide for this window
 Guide : ⇒Guide: 
 Ouvre la fenêtre guide qui explique les fonctions de cette page.⇒Opens the guide window that explains this page's functions.
 Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).⇒The guide windows are shown: a “?” button at the top of each window and “Guide for this page”, just before “Save to my computer” (on the repositories screen: bottom left).
-Les fenêtres guide sont masquées. Pour les revoir : menu Plus › « Afficher les fenêtres guide », ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: More menu › “Show the guide windows”, or the box at the bottom of the help.
 Fichier chargé :⇒File loaded:
 Chargement de « ⇒Loading “
 Fenêtres guide⇒Guide windows
-Affiche ou masque le cadre « Pour commencer » (les 3 étapes).⇒Shows or hides the “Getting started” box (the 3 steps).
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Shows or hides the guide windows of each page and the “?” buttons.
 Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box at the bottom of the help.
 Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box at the bottom of the help.
@@ -5599,8 +5548,6 @@ Historique⇒Historial
 Récupérer des fichiers disparus⇒Recuperar archivos desaparecidos
 Ajouter des fichiers ou des dossiers⇒Añadir archivos o carpetas
 Annuler la fusion en cours⇒Cancelar la fusión en curso
-Tout sélectionner⇒Seleccionar todo
-Tout désélectionner⇒Deseleccionar todo
 Supprimer⇒Eliminar
 Remettre⇒Restaurar
 Qu'avez-vous changé ?⇒¿Qué ha cambiado?
@@ -5717,8 +5664,6 @@ Ce dossier est vide.⇒Esta carpeta está vacía.
  éléments⇒ elementos
  élément⇒ elemento
  (2000 affichés, utilisez la recherche)⇒ (2000 mostrados, use la búsqueda)
- sélectionnés⇒ seleccionados
- sélectionné⇒ seleccionado
 Vider la sélection⇒Vaciar la selección
 Détails⇒Detalles
 Aucun fichier dans ce dépôt pour l'instant. Ajoutez des fichiers, puis enregistrez-les dans l'onglet « Changements ».⇒Aún no hay archivos en este repositorio. Añada archivos y luego guárdelos en la pestaña «Cambios».
@@ -5762,8 +5707,6 @@ Ce choix contient ⇒Esta selección contiene
  fichiers à copier dans le projet. Continuer ?⇒ archivos para copiar al proyecto. ¿Continuar?
 Ces fichiers existent déjà dans le projet :\n⇒Estos archivos ya existen en el proyecto:\n
 \n\nLes remplacer ?⇒\n\n¿Reemplazarlos?
- fichiers sélectionnés⇒ archivos seleccionados
-1 fichier sélectionné⇒1 archivo seleccionado
  dans le projet.⇒ en el proyecto.
 Ajout en cours…⇒Añadiendo…
 Ajout en cours⇒Añadiendo
@@ -5862,7 +5805,6 @@ Dossier de destination⇒Carpeta de destino
 Ce nom ne peut pas être utilisé sur GitHub. Utilisez des lettres, des chiffres et des tirets.⇒Este nombre no se puede usar en GitHub. Use letras, números y guiones.
 Le dépôt est créé sur votre ordinateur, mais pas sur GitHub.\n⇒El repositorio se ha creado en su ordenador, pero no en GitHub.\n
 \nPour réessayer : « Réglages », puis « Créer ce dépôt sur GitHub ».⇒\nPara reintentarlo: «Ajustes» y luego «Crear este repositorio en GitHub».
-Un dossier portant ce nom sera créé sur votre ordinateur.⇒Se creará en su ordenador una carpeta con este nombre.
 Ajouter un dépôt depuis mon ordinateur⇒Añadir un repositorio desde mi ordenador
 Chemin du dossier ou du fichier⇒Ruta de la carpeta o del archivo
 Ce dossier n'est pas encore suivi par Git :\n⇒Esta carpeta aún no está seguida por Git:\n
@@ -5988,7 +5930,6 @@ Cet emplacement est déjà à l'intérieur d'un autre dépôt Git : ⇒Esta ubic
 Deux éléments choisis portent le même nom : ⇒Dos elementos elegidos tienen el mismo nombre: 
 Impossible de copier ce fichier, un dossier porte déjà ce nom : ⇒No se puede copiar este archivo, una carpeta ya tiene este nombre: 
 Windows ou votre système refuse l'accès à ce dossier : ⇒Windows o su sistema niega el acceso a esta carpeta: 
-Sloop s'est arrêté à cause d'une erreur. Copiez ce message (Ctrl+C) :\n\n⇒Sloop se ha detenido por un error. Copie este mensaje (Ctrl+C):\n\n
 Le conflit n'est pas encore corrigé dans : ⇒El conflicto aún no está corregido en: 
 Impossible de supprimer « %s ». Il est peut-être ouvert dans un autre programme.\n%d fichier(s) déjà déplacé(s) dans : %s\n%s⇒No se puede eliminar «%s». Quizás esté abierto en otro programa.\n%d archivo(s) ya movido(s) a: %s\n%s
 Ce dossier contient le projet lui-même : ⇒Esta carpeta contiene el propio proyecto: 
@@ -6064,7 +6005,6 @@ Aucune mise à jour pour ce choix.⇒No hay novedades para esta selección.
 Origine⇒Origen
 \nVient de : ⇒\nViene de: 
 Nouvelle version⇒Nueva versión
-Ces boutons agissent sur votre dépôt en ligne, sur GitHub.⇒Estos botones actúan sobre su repositorio en línea, en GitHub.
 Revenir à cette version⇒Volver a esta versión
 Remettre tout le projet comme il était le ⇒¿Volver a poner todo el proyecto como estaba el 
  ?\n\n« ⇒?\n\n«
@@ -6148,14 +6088,12 @@ Corriger le dernier enregistrement⇒Corregir el último guardado
 Changez le message du dernier enregistrement ou ajoutez-y un fichier oublié, tant qu'il n'est pas encore envoyé sur GitHub.⇒Cambie el mensaje del último guardado o añádale un archivo olvidado, mientras no se haya enviado a GitHub.
 Cet enregistrement est déjà sur GitHub : il ne peut plus être corrigé. Faites plutôt un nouvel enregistrement.⇒Este guardado ya está en GitHub: ya no se puede corregir. Haga mejor un nuevo guardado.
 Nouveau message⇒Nuevo mensaje
-Ajouter aussi les fichiers cochés dans « Changements »⇒Añadir también los archivos marcados en «Cambios»
 Corriger⇒Corregir
 Le dernier enregistrement est corrigé. L'ancienne version est gardée dans « Retrouver un travail perdu ».⇒El último guardado está corregido. La versión anterior se guarda en «Recuperar un trabajo perdido».
 Mettre de côté⇒Apartar
 Rangez vos changements en cours pour retrouver un dossier propre, puis remettez-les plus tard.⇒Guarde sus cambios en curso para recuperar una carpeta limpia, y vuelva a ponerlos más tarde.
 Nom (facultatif), ex. : essai du menu⇒Nombre (opcional), p. ej.: prueba del menú
 Nom de la mise de côté⇒Nombre de lo apartado
-Seulement les fichiers cochés dans « Changements »⇒Solo los archivos marcados en «Cambios»
 Mettre de côté mes changements⇒Apartar mis cambios
 Vos changements sont mis de côté. Le dossier est revenu au dernier enregistrement.⇒Sus cambios están apartados. La carpeta ha vuelto al último guardado.
 Les changements sont remis dans votre dossier.⇒Los cambios han vuelto a su carpeta.
@@ -6168,8 +6106,6 @@ Rien n'est mis de côté.⇒No hay nada apartado.
 Mis de côté⇒Apartado
 Comparer deux versions d'un fichier⇒Comparar dos versiones de un archivo
 Voyez ligne par ligne ce qui a changé entre deux versions, ou qui a écrit chaque ligne.⇒Vea línea por línea qué cambió entre dos versiones, o quién escribió cada línea.
-Nom du fichier, ex. : index.html⇒Nombre del archivo, p. ej.: index.html
-Fichier à comparer⇒Archivo que comparar
 Ancienne version⇒Versión anterior
 Sur le disque, maintenant⇒En el disco, ahora
 Comparer⇒Comparar
@@ -6388,7 +6324,6 @@ Retirer ce fichier des envois⇒Quitar este archivo de los envíos
  Mo · ⇒ MB · 
 GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »).⇒GitHub rechaza los archivos de más de 100 MB. Confíe este tipo de archivo a Git LFS (pestaña «Herramientas»).
 J'ai vérifié : envoyer quand même⇒Lo he comprobado: enviar de todos modos
-Cochez d'abord les fichiers à enregistrer.⇒Marque primero los archivos que guardar.
 Ajoute ⇒Añade 
 Modifie ⇒Modifica 
 Supprime ⇒Elimina 
@@ -6419,14 +6354,10 @@ Annuler le dernier enregistrement « ⇒¿Deshacer el último guardado «
 Le dernier enregistrement est annulé. Ses changements sont de retour dans « Changements ».⇒El último guardado está deshecho. Sus cambios han vuelto a «Cambios».
 Défaire le dernier enregistrement. Les fichiers restent comme ils sont.⇒Deshacer el último guardado. Los archivos se quedan como están.
 Enregistrer seulement une partie d'un fichier⇒Guardar solo una parte de un archivo
-Un fichier contient plusieurs changements ? Choisissez ceux à enregistrer maintenant. Les autres restent dans « Changements ».⇒¿Un archivo tiene varios cambios? Elija los que guardar ahora. Los demás se quedan en «Cambios».
 Aucun fichier modifié pour l'instant.⇒Ningún archivo modificado por ahora.
 Choisir un fichier modifié…⇒Elegir un archivo modificado…
 Fichier modifié⇒Archivo modificado
 Partie⇒Parte
-Les parties cochées sont enregistrées et envoyées. Les autres restent dans « Changements ».⇒Las partes marcadas se han guardado y enviado. Las demás se quedan en «Cambios».
-Les parties cochées sont enregistrées. Les autres restent dans « Changements ».⇒Las partes marcadas se han guardado. Las demás se quedan en «Cambios».
-Enregistrer les parties cochées⇒Guardar las partes marcadas
 Ce fichier est le seul de tous vos enregistrements : il ne peut pas être retiré.⇒Este archivo es el único de todos sus guardados: no se puede quitar.
 Cet enregistrement est déjà sur GitHub : utilisez plutôt « Annuler ce changement » dans l'Historique.⇒Este guardado ya está en GitHub: use mejor «Deshacer este cambio» en el Historial.
 C'est le tout premier enregistrement : il ne peut pas être annulé.⇒Es el primer guardado: no se puede deshacer.
@@ -6440,7 +6371,6 @@ Le fichier contient encore des marques de conflit (<<<<<<< ou >>>>>>>). Retirez-
 Choisissez un fichier déjà enregistré et modifié.⇒Elija un archivo ya guardado y modificado.
 Ce fichier n'a pas de changement qui puisse être coupé en parties (fichier binaire, ou aucun changement).⇒Este archivo no tiene cambios que se puedan dividir en partes (archivo binario, o sin cambios).
 Écrivez en quelques mots ce que vous avez changé.⇒Escriba en pocas palabras qué cambió.
-Cochez au moins une partie.⇒Marque al menos una parte.
 Ces parties ne peuvent pas être enregistrées seules. Enregistrez le fichier entier.⇒Estas partes no se pueden guardar solas. Guarde el archivo entero.
 Enregistrez ou mettez de côté vos changements d'abord : changer l'ordre ou retirer un enregistrement modifie les fichiers.⇒Guarde o aparte sus cambios primero: cambiar el orden o quitar un guardado modifica los archivos.
 Gardez au moins un enregistrement. Pour tout défaire, utilisez « Revenir à cette version ».⇒Conserve al menos un guardado. Para deshacerlo todo, use «Volver a esta versión».
@@ -6454,14 +6384,12 @@ Garder ma version⇒Conservar mi versión
 Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.⇒Cambiar el orden o quitar un guardado también cambia los archivos de su carpeta. Sloop guarda una copia de la versión anterior.
 Chercher un message, un auteur ou un nom de fichier⇒Buscar un mensaje, un autor o un nombre de archivo
 Chercher dans l'historique⇒Buscar en el historial
-Proposer un message⇒Proponer un mensaje
 Ce fichier est en conflit.⇒Este archivo está en conflicto.
 Régler ce conflit…⇒Resolver este conflicto…
 Aucun enregistrement ne correspond à cette recherche.⇒Ningún guardado coincide con esta búsqueda.
 ligne⇒línea
 Choisir⇒Elegir
 Aucun fichier dans ce dépôt pour l'instant.⇒Aún no hay archivos en este repositorio.
-Choisir dans les fichiers du projet…⇒Elegir en los archivos del proyecto…
 Ouvrir les fichiers du projet, comme dans l'Explorateur, et choisir celui à comparer.⇒Abrir los archivos del proyecto, como en el Explorador, y elegir el que comparar.
 Aucun fichier choisi⇒Ningún archivo elegido
 Choisir un fichier…⇒Elegir un archivo…
@@ -6499,10 +6427,6 @@ Les lignes cochées de « %s » ne peuvent pas être enregistrées seules. Coche
  fichiers cochés⇒ archivos marcados
 1 fichier coché⇒1 archivo marcado
 Plus⇒Más
-Masquer les outils avancés⇒Ocultar las herramientas avanzadas
-Afficher les outils avancés⇒Mostrar las herramientas avanzadas
-Outils avancés : étiquettes, gros fichiers, prendre d'une autre branche, réorganiser, chercher le problème, sous-projets, dossiers de travail.⇒Herramientas avanzadas: etiquetas, archivos grandes, tomar de otra rama, reorganizar, buscar el problema, subproyectos, carpetas de trabajo.
-Les outils les plus utiles. Les autres sont plus bas, dans « Outils avancés ».⇒Las herramientas más útiles. Las demás están más abajo, en «Herramientas avanzadas».
 Pour commencer⇒Para empezar
 Ajouter votre dossier⇒Añadir su carpeta
 Choisissez le dossier de votre projet avec « + Ajouter un dépôt ». Sloop le surveille pour vous.⇒Elija la carpeta de su proyecto con «+ Añadir un repositorio». Sloop la vigila por usted.
@@ -6606,13 +6530,10 @@ tables %s ajoutées⇒tablas %s añadidas
 tables %s modifiées⇒tablas %s modificadas
 tables %s enlevées⇒tablas %s eliminadas
 Afficher le guide « Pour commencer »⇒Mostrar la guía «Para empezar»
-Masquer le guide « Pour commencer »⇒Ocultar la guía «Para empezar»
-Le guide « Pour commencer » est affiché. Vous pouvez le masquer avec « Masquer ce guide ».⇒La guía «Para empezar» se muestra. Puede ocultarla con «Ocultar esta guía».
 %d à %d⇒%d a %d
 ligne %s⇒línea %s
 lignes %s⇒líneas %s
 Afficher les fenêtres guide⇒Mostrar las ventanas de guía
-Masquer les fenêtres guide⇒Ocultar las ventanas de guía
 Voir tout le guide⇒Ver toda la guía
 J'ai compris⇒Entendido
 Guide de cette page⇒Guía de esta página
@@ -6620,11 +6541,9 @@ Guide de cette fenêtre⇒Guía de esta ventana
 Guide : ⇒Guía: 
 Ouvre la fenêtre guide qui explique les fonctions de cette page.⇒Abre la ventana de guía que explica las funciones de esta página.
 Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).⇒Las ventanas de guía se muestran: un botón «?» arriba de cada ventana y «Guía de esta página», justo antes de «Guardar en mi ordenador» (en la pantalla de repositorios: abajo a la izquierda).
-Les fenêtres guide sont masquées. Pour les revoir : menu Plus › « Afficher les fenêtres guide », ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: menú Más › «Mostrar las ventanas de guía», o la casilla al pie de la ayuda.
 Fichier chargé :⇒Archivo cargado:
 Chargement de « ⇒Cargando «
 Fenêtres guide⇒Ventanas de guía
-Affiche ou masque le cadre « Pour commencer » (les 3 étapes).⇒Muestra u oculta el recuadro «Para empezar» (los 3 pasos).
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Muestra u oculta las ventanas de guía de cada página y los botones «?».
 Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla al pie de la ayuda.
 Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla al pie de la ayuda.
@@ -7232,8 +7151,6 @@ BULLES = [
  ("Aide", "Ouvrir le guide de Sloop (touche F1).", "Open the Sloop guide (F1 key).", "Abrir la guía de Sloop (tecla F1)."),
  ("Réglages", "Nom affiché, auteur des enregistrements, adresse du serveur et compte GitHub.", "Display name, author of saves, server address and GitHub account.", "Nombre mostrado, autor de los guardados, dirección del servidor y cuenta de GitHub."),
  ("Langue / Language / Idioma", "Changer la langue de Sloop.", "Change Sloop's language.", "Cambiar el idioma de Sloop."),
- ("Plus", "Ouvrir le menu avec « Vérifier le serveur » et « Actualiser ».", "Open the menu with “Check server” and “Refresh”.", "Abrir el menú con «Comprobar el servidor» y «Actualizar»."),
- ("Afficher les outils avancés", "Montrer les outils moins courants : étiquettes, gros fichiers, réorganiser, sous-projets…", "Show the less common tools: tags, large files, reorder, sub-projects…", "Mostrar las herramientas menos comunes: etiquetas, archivos grandes, reorganizar, subproyectos…"),
  ("Masquer ce guide", "Cacher le cadre « Pour commencer ». Il ne revient plus.", "Hide the “Getting started” box. It won't come back.", "Ocultar el recuadro «Para empezar». No volverá a aparecer."),
  ("Actualiser", "Relire les fichiers et l'état du dépôt.", "Read the files and the repository status again.", "Volver a leer los archivos y el estado del repositorio."),
  ("+ Ajouter un dépôt", "Ajouter un dossier de votre ordinateur, copier un dépôt en ligne ou en créer un nouveau.", "Add a folder from your computer, copy an online repository or create a new one.", "Añadir una carpeta de su ordenador, copiar un repositorio en línea o crear uno nuevo."),

@@ -607,7 +607,8 @@ class Depot(unittest.TestCase):
         self.ecrire("p.txt", "".join(lignes))
         m = self.a("hunks", path="p.txt")["hunks"]
         self.assertEqual(len(m), 2)
-        self.a("commitparts", path="p.txt", parts=[0], message="Seulement le début")
+        tout0 = [[0, i] for i, l in enumerate(m[0].rstrip("\n").split("\n")[1:]) if l[:1] in "+-"]
+        self.a("commitparts", path="p.txt", lines=tout0, message="Seulement le début")
         self.assertIn("DEUX", git(self.d, "show", "HEAD:p.txt"))
         self.assertNotIn("VINGT-HUIT", git(self.d, "show", "HEAD:p.txt"))
         self.assertIn("VINGT-HUIT", (self.d / "p.txt").read_text())
