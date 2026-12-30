@@ -445,6 +445,8 @@ function activate(context) {
     c("sloop.scm.actualiser", () => SCM.actualiser());
     c("sloop.scm.annuler", (...r) => SCM.annuler(...r));
     c("sloop.scm.ouvrirFichier", (...r) => SCM.ouvrirFichier(...r));
+    c("sloop.scm.allerLigne", (u, n) => SCM.allerLigne(u, n));
+    c("sloop.scm.toutCocher", () => { SCM.off.clear(); SCM.evArbre.fire(); for (const d of SCM.depots.values()) SCM.proposer(d).catch(() => {}); });
     SCM.depart().catch(() => {});
   }
   setTimeout(() => { proposerCacherGit().catch(() => {}); }, 3000);

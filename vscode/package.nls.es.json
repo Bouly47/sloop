@@ -23,5 +23,8 @@
  "cfg.surl.rouge": "Un resaltado rojo en toda la línea (líneas quitadas: una raya roja).",
  "cfg.surl.vert": "Un resaltado verde en toda la línea.",
  "cfg.surl.barres": "Pequeñas barras de color en el margen (como VS Code).",
- "cfg.surl.aucun": "Nada."
+ "cfg.surl.aucun": "Nada.",
+ "vue.changements": "Sloop: cambios",
+ "cmd.allerLigne": "Mostrar la línea",
+ "cmd.toutCocher": "Marcar todo"
 }

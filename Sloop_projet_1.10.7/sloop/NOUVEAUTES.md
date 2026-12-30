@@ -1,5 +1,13 @@
 # Nouveautés de Sloop
 
+## 1.10.20 — Cases à cocher par fichier et par ligne dans VS Code
+- Dans « Contrôle de code source », la liste devient une **arborescence avec cases à cocher** (« Sloop : changements ») :
+  chaque fichier changé, et sous lui chaque ligne changée avec son **numéro** et son texte (+ ajoutée, − enlevée).
+- **Un clic sur une ligne** ouvre le fichier et la montre au milieu de l'écran, sélectionnée.
+- **Décocher** un fichier ou une ligne la garde en dehors de l'enregistrement, comme dans l'onglet Changements de Sloop
+  (enregistrement ligne par ligne). Le message proposé suit les cases cochées. Bouton « Tout cocher ».
+- Les erreurs de l'extension s'écrivent dans le panneau **Sortie › Sloop**, pour trouver vite un problème.
+
 ## 1.10.19 — Message proposé réparé sous Windows (VS Code)
 - Sous Windows, la case « Qu'avez-vous changé ? » de VS Code rend les retours à la ligne en « \r\n ». Sloop croyait
   alors que vous aviez écrit votre propre message et ne le mettait plus à jour. Il compare maintenant le texte sans

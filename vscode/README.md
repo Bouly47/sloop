@@ -26,6 +26,10 @@ Dans la vue **Contrôle de code source** (Ctrl + Maj + G), Sloop a sa propre lis
   jamais remplacé) ;
 - en haut : **Enregistrer et envoyer** (ou Ctrl + Entrée dans la case), **Actualiser**, **Ouvrir Sloop** ; dans « … » :
   Enregistrer seulement, Récupérer, Envoyer ;
+- l'arborescence **« Sloop : changements »** avec des **cases à cocher** : chaque fichier, et sous lui chaque ligne
+  changée avec son **numéro** et son texte (+ ajoutée, − enlevée). Un clic sur une ligne **montre la ligne** dans
+  l'éditeur. Décochez ce qui ne doit pas partir : « Enregistrer » n'enregistre que ce qui est coché, et le message
+  proposé suit vos cases ;
 - un clic sur un fichier montre ses changements **côte à côte** ; à côté de chaque fichier : Ouvrir le fichier et
   **Annuler mes changements** (une copie va dans la corbeille de Sloop).
 

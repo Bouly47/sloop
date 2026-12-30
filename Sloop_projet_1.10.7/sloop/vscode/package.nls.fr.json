@@ -23,5 +23,8 @@
  "cfg.surl.rouge": "Un surligneur rouge sur toute la ligne (lignes enlevées : un trait rouge).",
  "cfg.surl.vert": "Un surligneur vert sur toute la ligne.",
  "cfg.surl.barres": "De petites barres de couleur dans la marge (comme VS Code).",
- "cfg.surl.aucun": "Rien."
+ "cfg.surl.aucun": "Rien.",
+ "vue.changements": "Sloop : changements",
+ "cmd.allerLigne": "Montrer la ligne",
+ "cmd.toutCocher": "Tout cocher"
 }

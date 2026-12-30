@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 1.10.20
+- **Arborescence avec cases à cocher** dans « Contrôle de code source » (« Sloop : changements ») : chaque fichier
+  changé, et sous lui chaque ligne changée avec son numéro et son texte (+ ajoutée, − enlevée).
+- Un clic sur une ligne ouvre le fichier et montre cette ligne au milieu de l'écran, sélectionnée.
+- Décochez un fichier ou une ligne : il ne part pas avec « Enregistrer », et le message proposé se met à jour
+  (nombres de lignes et numéros). Bouton « Tout cocher » en haut de l'arborescence.
+- Les erreurs éventuelles sont écrites dans le panneau Sortie, choix « Sloop ».
+
 ## 1.10.19
 - Correction (Windows) : le message proposé ne se mettait plus à jour. Sous Windows, la case du message rend les
   retours à la ligne autrement, et Sloop croyait que vous aviez écrit votre propre message. Il compare maintenant

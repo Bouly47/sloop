@@ -23,5 +23,8 @@
  "cfg.surl.rouge": "A red highlight across the whole line (removed lines: a red line).",
  "cfg.surl.vert": "A green highlight across the whole line.",
  "cfg.surl.barres": "Small coloured bars in the margin (like VS Code).",
- "cfg.surl.aucun": "Nothing."
+ "cfg.surl.aucun": "Nothing.",
+ "vue.changements": "Sloop: changes",
+ "cmd.allerLigne": "Show the line",
+ "cmd.toutCocher": "Tick everything"
 }
