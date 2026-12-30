@@ -1,0 +1,131 @@
+name: Fabriquer les applications
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["sloop.py", "sloop.spec", "icones/**", "tests/**", ".github/workflows/fabriquer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fabriquer:
+    name: ${{ matrix.nom }}
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: Windows, systeme: windows-latest, fichier: Sloop-Windows.exe }
+          - { nom: Mac-Apple-Silicon, systeme: macos-latest, fichier: Sloop-Mac-Apple-Silicon.zip }
+          - { nom: Mac-Intel, systeme: macos-15-intel, fichier: Sloop-Mac-Intel.zip }
+          - { nom: Linux, systeme: ubuntu-22.04, fichier: Sloop-Linux.tar.gz }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Tester le code
+        timeout-minutes: 15
+        run: |
+          set +e
+          python -m unittest discover -s tests -v > resultat-tests.txt 2>&1
+          code=$?
+          cat resultat-tests.txt
+          if [ $code -ne 0 ]; then
+          # Chaque test échoué devient une « annotation », lisible sur la page de la fabrication.
+          python - <<'PY'
+          import re
+          t = open("resultat-tests.txt", encoding="utf-8", errors="replace").read()
+          for b in re.split(r"\n={20,}\n", t)[1:11]:
+              m = b.strip()[:3000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print("::error title=Test en echec::" + m)
+          PY
+          fi
+          exit $code
+
+      - name: Fabriquer
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # Un lanceur compilé ici, propre à Sloop : l'antivirus de Windows ne le confond pas
+            # avec d'autres programmes faits avec PyInstaller.
+            PYINSTALLER_COMPILE_BOOTLOADER=1 python -m pip install --no-binary pyinstaller pyinstaller \
+              || python -m pip install pyinstaller
+          else
+            python -m pip install pyinstaller
+          fi
+          python -m PyInstaller --noconfirm --clean sloop.spec
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # Version « dossier » : rien ne se décompresse au lancement, encore moins d'alertes.
+            SLOOP_DOSSIER=1 python -m PyInstaller --noconfirm --clean --distpath dist-dossier --workpath build-dossier sloop.spec
+          fi
+
+      - name: Essayer l'application fabriquée (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Sloop.exe -ArgumentList '--autotest' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "L'essai a échoué (code $($p.ExitCode))" }
+          $p = Start-Process dist-dossier/Sloop/Sloop.exe -ArgumentList '--autotest' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "L'essai de la version dossier a échoué (code $($p.ExitCode))" }
+
+      - name: Essayer l'application fabriquée (Mac)
+        if: runner.os == 'macOS'
+        run: dist/Sloop.app/Contents/MacOS/Sloop --autotest
+
+      - name: Essayer l'application fabriquée (Linux)
+        if: runner.os == 'Linux'
+        run: dist/Sloop --autotest
+
+      - name: Emballer
+        run: |
+          mkdir sortie
+          case "$RUNNER_OS" in
+            Windows) cp dist/Sloop.exe "sortie/${{ matrix.fichier }}"
+                     (cd dist-dossier && 7z a -tzip -bso0 ../sortie/Sloop-Windows-dossier.zip Sloop) ;;
+            macOS) ditto -c -k --keepParent dist/Sloop.app "sortie/${{ matrix.fichier }}" ;;
+            Linux) tar -czf "sortie/${{ matrix.fichier }}" -C dist Sloop ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.nom }}
+          path: sortie/*
+          if-no-files-found: error
+
+  publier:
+    name: Publier
+    needs: fabriquer
+    # Publie ce qui a réussi, même si un des systèmes a échoué.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Mettre les applications dans la page Releases
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir recu
+          version="v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' sloop.py)"
+          # Extension pour Visual Studio Code (Sloop-x.y.z.vsix), si son dossier est dans le dépôt
+          if [ -d vscode ] && [ -f outils/faire_vsix.py ]; then
+            mkdir -p recu/vscode && python3 outils/faire_vsix.py vscode recu/vscode sloop.py
+          fi
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh release upload "$version" recu/*/* --clobber
+          else
+            gh release create "$version" recu/*/* --target "$GITHUB_SHA" --title "Sloop $version" \
+              --notes "Choisissez le fichier de votre système. Git doit être installé sur l'ordinateur. Windows : Sloop-Windows.exe, ou Sloop-Windows-dossier.zip (à décompresser, puis ouvrir Sloop.exe) si l'antivirus bloque le premier. Visual Studio Code : Sloop-x.y.z.vsix (Extensions, menu ..., Installer à partir d'un VSIX)."
+          fi

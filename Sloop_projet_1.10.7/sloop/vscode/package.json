@@ -1,0 +1,117 @@
+{
+  "name": "sloop",
+  "displayName": "Sloop",
+  "description": "%description%",
+  "version": "1.10.7",
+  "publisher": "nordily",
+  "author": {
+    "name": "Nordily",
+    "email": "nordily.logiciels@gmail.com"
+  },
+  "license": "SEE LICENSE IN LICENCE.txt",
+  "icon": "media/icon.png",
+  "homepage": "https://github.com/Bouly47/sloop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bouly47/sloop.git"
+  },
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "github",
+    "débutant",
+    "beginner",
+    "français"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "sloop.ouvrir",
+        "title": "%cmd.ouvrir%",
+        "category": "Sloop",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "sloop.ouvrirDossier",
+        "title": "%cmd.ouvrirDossier%",
+        "category": "Sloop"
+      },
+      {
+        "command": "sloop.navigateur",
+        "title": "%cmd.navigateur%",
+        "category": "Sloop"
+      },
+      {
+        "command": "sloop.arreter",
+        "title": "%cmd.arreter%",
+        "category": "Sloop"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "sloop.ouvrirDossier",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@90"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "sloop.ouvrir",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "sloop.ouvrirDossier",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "sloop.ouvrir",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s"
+      }
+    ],
+    "configuration": {
+      "title": "Sloop",
+      "properties": {
+        "sloop.cheminPython": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%cfg.python%"
+        },
+        "sloop.programme": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%cfg.programme%"
+        },
+        "sloop.dansVSCode": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.dansVSCode%"
+        },
+        "sloop.barreDuBas": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.barre%"
+        }
+      }
+    }
+  }
+}

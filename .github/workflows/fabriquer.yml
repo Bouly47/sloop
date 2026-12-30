@@ -119,9 +119,13 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --dir recu
           version="v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' sloop.py)"
+          # Extension pour Visual Studio Code (Sloop-x.y.z.vsix), si son dossier est dans le dépôt
+          if [ -d vscode ] && [ -f outils/faire_vsix.py ]; then
+            mkdir -p recu/vscode && python3 outils/faire_vsix.py vscode recu/vscode sloop.py
+          fi
           if gh release view "$version" >/dev/null 2>&1; then
             gh release upload "$version" recu/*/* --clobber
           else
             gh release create "$version" recu/*/* --target "$GITHUB_SHA" --title "Sloop $version" \
-              --notes "Choisissez le fichier de votre système. Git doit être installé sur l'ordinateur. Windows : Sloop-Windows.exe, ou Sloop-Windows-dossier.zip (à décompresser, puis ouvrir Sloop.exe) si l'antivirus bloque le premier."
+              --notes "Choisissez le fichier de votre système. Git doit être installé sur l'ordinateur. Windows : Sloop-Windows.exe, ou Sloop-Windows-dossier.zip (à décompresser, puis ouvrir Sloop.exe) si l'antivirus bloque le premier. Visual Studio Code : Sloop-x.y.z.vsix (Extensions, menu ..., Installer à partir d'un VSIX)."
           fi

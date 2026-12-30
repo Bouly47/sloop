@@ -1,0 +1,11 @@
+{
+ "description": "Ponga sus archivos a salvo en GitHub sin escribir ni un comando. Sloop se abre en una pestaña de VS Code, en la carpeta donde trabaja.",
+ "cmd.ouvrir": "Abrir Sloop",
+ "cmd.ouvrirDossier": "Abrir con Sloop",
+ "cmd.navigateur": "Abrir Sloop en el navegador",
+ "cmd.arreter": "Detener Sloop",
+ "cfg.python": "Ruta de Python 3 (vacío: Sloop busca `py`, `python3` o `python`).",
+ "cfg.programme": "Ruta del programa Sloop (por ejemplo `Sloop-Windows.exe`). Se usa en lugar de Python si está lleno, o si no se encuentra Python.",
+ "cfg.dansVSCode": "Mostrar Sloop en una pestaña de VS Code. Desmarque para abrirlo en su navegador.",
+ "cfg.barre": "Mostrar el botón **Sloop** en la barra inferior."
+}

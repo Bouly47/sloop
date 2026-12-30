@@ -1,0 +1,49 @@
+# Sloop pour Visual Studio Code
+
+**Mettez vos fichiers en sécurité sur GitHub sans taper une seule commande.**
+Sloop s'ouvre dans un onglet de VS Code, directement sur le dossier où vous travaillez :
+vous voyez ce qui a changé, vous écrivez un message (Sloop vous en propose un), et vous envoyez.
+
+![Sloop dans un onglet : la liste des fichiers changés, les lignes changées et le message proposé](media/apercu.png)
+
+## Ouvrir Sloop
+
+- Cliquez sur **Sloop** dans la barre du bas, ou appuyez sur **Ctrl + Alt + S** (Mac : Cmd + Alt + S).
+- Clic droit sur un dossier dans l'Explorateur : **Ouvrir avec Sloop**.
+- Dans la vue **Contrôle de code source**, le bouton Sloop en haut.
+- Palette de commandes (Ctrl + Maj + P) : **Sloop : Ouvrir Sloop**, **Ouvrir Sloop dans le navigateur**, **Arrêter Sloop**.
+
+La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous demande s'il doit commencer à le suivre.
+
+## Ce qu'il faut sur l'ordinateur
+
+- **Git** (gratuit, sur git-scm.com).
+- **Python 3** (gratuit, sur python.org ; sous Windows, cochez « Add python.exe to PATH »).
+  Sans Python, indiquez le programme **Sloop-Windows.exe** : l'extension vous le propose.
+
+## Réglages (Fichier › Préférences › Paramètres, puis « Sloop »)
+
+| Réglage | À quoi il sert |
+|---|---|
+| Chemin Python | Si Python est installé à un endroit particulier. |
+| Programme | Le chemin de Sloop-Windows.exe, pour se passer de Python. |
+| Dans VS Code | Décochez pour ouvrir Sloop dans votre navigateur plutôt que dans un onglet. |
+| Barre du bas | Afficher ou masquer le bouton Sloop. |
+
+## Bon à savoir
+
+- Sloop tourne seulement sur votre ordinateur : personne d'autre n'y a accès.
+- Fermer l'onglet Sloop arrête Sloop au bout de quelques secondes.
+- Quand le curseur est dans Sloop, certains raccourcis de VS Code (Ctrl + P, par exemple) peuvent passer avant ceux de Sloop.
+  Les boutons de Sloop font la même chose.
+- L'aide complète est dans Sloop : touche **F1**.
+
+---
+
+**English** — Sloop puts your files safely on GitHub without typing commands. It opens in a VS Code tab on your
+folder: click **Sloop** in the status bar or press **Ctrl + Alt + S**. Needs Git and Python 3 (or Sloop-Windows.exe).
+
+**Español** — Sloop pone sus archivos a salvo en GitHub sin escribir comandos. Se abre en una pestaña de VS Code
+en su carpeta: pulse **Sloop** en la barra inferior o **Ctrl + Alt + S**. Necesita Git y Python 3 (o Sloop-Windows.exe).
+
+Nordily · nordily.logiciels@gmail.com

@@ -1,0 +1,11 @@
+{
+ "description": "Put your files safely on GitHub without typing a single command. Sloop opens in a VS Code tab, on the folder you are working in.",
+ "cmd.ouvrir": "Open Sloop",
+ "cmd.ouvrirDossier": "Open with Sloop",
+ "cmd.navigateur": "Open Sloop in the browser",
+ "cmd.arreter": "Stop Sloop",
+ "cfg.python": "Path to Python 3 (leave empty: Sloop looks for `py`, `python3` or `python`).",
+ "cfg.programme": "Path to the Sloop program (for example `Sloop-Windows.exe`). Used instead of Python when filled in, or when Python is not found.",
+ "cfg.dansVSCode": "Show Sloop in a VS Code tab. Untick to open it in your web browser instead.",
+ "cfg.barre": "Show the **Sloop** button in the status bar at the bottom."
+}

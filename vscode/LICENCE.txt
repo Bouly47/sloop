@@ -1,0 +1,4 @@
+Sloop pour Visual Studio Code
+Copyright (c) 2026 Nordily. Tous droits réservés.
+
+Contact : nordily.logiciels@gmail.com

@@ -1,0 +1,307 @@
+// Sloop pour Visual Studio Code — Nordily
+// Lance Sloop (sloop.py, fourni avec l'extension) et l'affiche dans un onglet de VS Code, sur le dossier ouvert.
+"use strict";
+const vscode = require("vscode");
+const cp = require("child_process");
+const net = require("net");
+const http = require("http");
+const path = require("path");
+const fs = require("fs");
+
+const TXT = {
+  fr: {
+    ouvrir: "Ouvrir Sloop",
+    tip: "Sloop : enregistrer et envoyer vos fichiers sur GitHub (Ctrl + Alt + S)",
+    demarre: "Sloop démarre…",
+    choisir: "Quel dossier ouvrir dans Sloop ?",
+    pasPython: "Sloop a besoin de Python 3, introuvable sur cet ordinateur. Installez Python (cochez « Add python.exe to PATH »), ou indiquez le programme Sloop-Windows.exe.",
+    installer: "Télécharger Python",
+    choisirProg: "Choisir le programme Sloop…",
+    reglages: "Réglages",
+    progFiltre: "Programme Sloop",
+    pasDemarre: "Sloop n'a pas démarré.",
+    arrete: "Sloop est arrêté.",
+    ferme: "Sloop s'est fermé. Cliquez sur « Sloop » dans la barre du bas pour le rouvrir.",
+    rouvrir: "Rouvrir",
+    details: "Détails",
+  },
+  en: {
+    ouvrir: "Open Sloop",
+    tip: "Sloop: save and push your files to GitHub (Ctrl + Alt + S)",
+    demarre: "Sloop is starting…",
+    choisir: "Which folder do you want to open in Sloop?",
+    pasPython: "Sloop needs Python 3, which was not found on this computer. Install Python (tick “Add python.exe to PATH”), or choose the Sloop-Windows.exe program.",
+    installer: "Download Python",
+    choisirProg: "Choose the Sloop program…",
+    reglages: "Settings",
+    progFiltre: "Sloop program",
+    pasDemarre: "Sloop did not start.",
+    arrete: "Sloop is stopped.",
+    ferme: "Sloop has closed. Click “Sloop” in the status bar to open it again.",
+    rouvrir: "Reopen",
+    details: "Details",
+  },
+  es: {
+    ouvrir: "Abrir Sloop",
+    tip: "Sloop: guardar y enviar sus archivos a GitHub (Ctrl + Alt + S)",
+    demarre: "Sloop se está iniciando…",
+    choisir: "¿Qué carpeta quiere abrir en Sloop?",
+    pasPython: "Sloop necesita Python 3, que no se encuentra en este ordenador. Instale Python (marque «Add python.exe to PATH») o elija el programa Sloop-Windows.exe.",
+    installer: "Descargar Python",
+    choisirProg: "Elegir el programa Sloop…",
+    reglages: "Ajustes",
+    progFiltre: "Programa Sloop",
+    pasDemarre: "Sloop no se inició.",
+    arrete: "Sloop está detenido.",
+    ferme: "Sloop se cerró. Pulse «Sloop» en la barra inferior para abrirlo de nuevo.",
+    rouvrir: "Volver a abrir",
+    details: "Detalles",
+  },
+};
+const LANGUE = (() => {
+  const l = (vscode.env.language || "fr").toLowerCase();
+  return l.startsWith("es") ? "es" : l.startsWith("en") ? "en" : "fr";
+})();
+const t = (k) => TXT[LANGUE][k] || TXT.fr[k];
+
+let CTX = null;        // contexte de l'extension
+let SRV = null;        // { proc, port, sortie }
+let PANEL = null;      // onglet Sloop
+let DOSSIER = "";      // dossier affiché dans l'onglet
+let BARRE = null;      // bouton de la barre du bas
+let ARRET_VOULU = false;
+
+function reglage(nom) {
+  return vscode.workspace.getConfiguration("sloop").get(nom);
+}
+
+// ---------- Trouver de quoi lancer Sloop ----------
+
+function essayer(cmd, args) {
+  return new Promise((ok) => {
+    cp.execFile(cmd, [...args, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)"],
+      { timeout: 10000, windowsHide: true }, (err) => ok(!err));
+  });
+}
+
+async function trouverPython() {
+  const choisi = (reglage("cheminPython") || "").trim();
+  if (choisi) return (await essayer(choisi, [])) ? { cmd: choisi, args: [] } : null;
+  const liste = process.platform === "win32"
+    ? [["py", ["-3"]], ["python", []], ["python3", []]]
+    : [["python3", []], ["python", []]];
+  for (const [cmd, args] of liste) {
+    if (await essayer(cmd, args)) return { cmd, args };
+  }
+  return null;
+}
+
+async function commandeSloop() {
+  const prog = (reglage("programme") || "").trim();
+  if (prog && fs.existsSync(prog)) return { cmd: prog, args: ["--sans-navigateur"] };
+  const py = await trouverPython();
+  if (py) return { cmd: py.cmd, args: [...py.args, "-u", path.join(CTX.extensionPath, "sloop.py"), "--sans-navigateur"] };
+  return null;
+}
+
+function portLibre() {
+  return new Promise((ok, ko) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", ko);
+    s.listen(0, "127.0.0.1", () => {
+      const p = s.address().port;
+      s.close(() => ok(p));
+    });
+  });
+}
+
+function pret(port, delai) {
+  const fin = Date.now() + delai;
+  return new Promise((ok) => {
+    const essai = () => {
+      const req = http.get({ host: "127.0.0.1", port, path: "/", timeout: 2000 }, (res) => {
+        res.resume();
+        ok(res.statusCode === 200);
+      });
+      req.on("error", () => (Date.now() > fin ? ok(false) : setTimeout(essai, 300)));
+      req.on("timeout", () => req.destroy());
+    };
+    essai();
+  });
+}
+
+// ---------- Démarrer et arrêter ----------
+
+async function demarrer() {
+  if (SRV && SRV.proc.exitCode === null) return SRV;
+  const c = await commandeSloop();
+  if (!c) {
+    const r = await vscode.window.showErrorMessage(t("pasPython"), t("installer"), t("choisirProg"), t("reglages"));
+    if (r === t("installer")) vscode.env.openExternal(vscode.Uri.parse("https://www.python.org/downloads/"));
+    if (r === t("choisirProg")) {
+      const f = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: t("choisirProg"),
+        filters: process.platform === "win32" ? { [t("progFiltre")]: ["exe"] } : undefined });
+      if (f && f[0]) {
+        await vscode.workspace.getConfiguration("sloop").update("programme", f[0].fsPath, vscode.ConfigurationTarget.Global);
+        return demarrer();
+      }
+    }
+    if (r === t("reglages")) vscode.commands.executeCommand("workbench.action.openSettings", "sloop");
+    return null;
+  }
+  const port = await portLibre();
+  const env = { ...process.env, DEPOT_GIT_PORT: String(port), PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
+  const proc = cp.spawn(c.cmd, c.args, { env, windowsHide: true, cwd: CTX.extensionPath });
+  const srv = { proc, port, sortie: "" };
+  const garder = (d) => { srv.sortie = (srv.sortie + d.toString()).slice(-4000); };
+  proc.stdout.on("data", garder);
+  proc.stderr.on("data", garder);
+  proc.on("error", (e) => garder(String(e)));
+  proc.on("exit", () => {
+    if (SRV === srv) SRV = null;
+    if (!ARRET_VOULU && PANEL) {
+      vscode.window.showInformationMessage(t("ferme"), t("rouvrir")).then((r) => { if (r) ouvrir(DOSSIER); });
+    }
+  });
+  ARRET_VOULU = false;
+  SRV = srv;
+  const ok = await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: t("demarre") },
+    () => pret(port, 30000));
+  if (!ok || proc.exitCode !== null) {
+    arreter(true);
+    const r = await vscode.window.showErrorMessage(t("pasDemarre"), t("details"));
+    if (r) {
+      const doc = await vscode.workspace.openTextDocument({ content: srv.sortie || t("pasDemarre"), language: "log" });
+      vscode.window.showTextDocument(doc);
+    }
+    return null;
+  }
+  return srv;
+}
+
+function arreter(silencieux) {
+  ARRET_VOULU = true;
+  const s = SRV;
+  SRV = null;
+  if (s && s.proc.exitCode === null) {
+    try {
+      if (process.platform === "win32") cp.execFile("taskkill", ["/PID", String(s.proc.pid), "/T", "/F"], { windowsHide: true }, () => {});
+      else s.proc.kill();
+    } catch (e) { /* déjà arrêté */ }
+  }
+  if (PANEL) PANEL.dispose();
+  if (!silencieux && s) vscode.window.setStatusBarMessage(t("arrete"), 4000);
+}
+
+// ---------- Choisir le dossier ----------
+
+async function dossierActuel(uri) {
+  if (uri && uri.fsPath) return uri.fsPath;
+  const dossiers = vscode.workspace.workspaceFolders || [];
+  const ed = vscode.window.activeTextEditor;
+  if (ed) {
+    const w = vscode.workspace.getWorkspaceFolder(ed.document.uri);
+    if (w) return w.uri.fsPath;
+  }
+  if (dossiers.length === 1) return dossiers[0].uri.fsPath;
+  if (dossiers.length > 1) {
+    const c = await vscode.window.showWorkspaceFolderPick({ placeHolder: t("choisir") });
+    return c ? c.uri.fsPath : null;
+  }
+  return "";      // aucun dossier : l'accueil de Sloop
+}
+
+async function adresse(srv, dossier) {
+  const base = await vscode.env.asExternalUri(vscode.Uri.parse("http://127.0.0.1:" + srv.port + "/"));
+  const k = vscode.window.activeColorTheme.kind;
+  const theme = k === vscode.ColorThemeKind.Dark || k === vscode.ColorThemeKind.HighContrast ? "dark" : "light";
+  const q = ["vscode=1", "theme=" + theme];
+  if (dossier) q.push("ouvrir=" + encodeURIComponent(dossier));
+  return base.toString(true).replace(/\/?$/, "/") + "?" + q.join("&");
+}
+
+// ---------- L'onglet Sloop ----------
+
+function page(url, origine) {
+  const n = Math.random().toString(36).slice(2);
+  return `<!DOCTYPE html><html lang="${LANGUE}"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origine} http://127.0.0.1:* http://localhost:*; style-src 'unsafe-inline'; script-src 'nonce-${n}';">
+<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--vscode-editor-background)}iframe{display:block;border:0;width:100%;height:100vh}</style>
+</head><body><iframe id="s" src="${url.replace(/"/g, "&quot;")}" title="Sloop" allow="clipboard-read; clipboard-write"></iframe>
+<script nonce="${n}">const v=acquireVsCodeApi();const f=document.getElementById("s");
+window.addEventListener("message",e=>{if(e.source===f.contentWindow&&e.data&&e.data.sloop)v.postMessage(e.data)});
+window.addEventListener("focus",()=>{try{f.focus()}catch(x){}});</script></body></html>`;
+}
+
+async function ouvrir(dossier) {
+  const srv = await demarrer();
+  if (!srv) return;
+  DOSSIER = dossier || "";
+  const url = await adresse(srv, DOSSIER);
+  if (!reglage("dansVSCode")) {
+    vscode.env.openExternal(vscode.Uri.parse(url, true));
+    return;
+  }
+  const origine = new URL(url).origin;
+  const titre = DOSSIER ? "Sloop · " + path.basename(DOSSIER) : "Sloop";
+  if (!PANEL) {
+    PANEL = vscode.window.createWebviewPanel("sloop", titre, vscode.ViewColumn.Active,
+      { enableScripts: true, retainContextWhenHidden: true });
+    PANEL.iconPath = vscode.Uri.file(path.join(CTX.extensionPath, "media", "icon.png"));
+    PANEL.onDidDispose(() => { PANEL = null; });
+    PANEL.webview.onDidReceiveMessage((m) => {
+      if (m && m.sloop === "open" && /^https?:\/\//i.test(m.url || "")) vscode.env.openExternal(vscode.Uri.parse(m.url, true));
+    });
+  } else {
+    PANEL.reveal(vscode.ViewColumn.Active);
+  }
+  PANEL.title = titre;
+  PANEL.webview.html = page(url, origine);
+}
+
+// ---------- Activation ----------
+
+function barre() {
+  const montrer = reglage("barreDuBas");
+  if (!montrer) { if (BARRE) BARRE.hide(); return; }
+  if (!BARRE) {
+    BARRE = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+    BARRE.text = "$(cloud-upload) Sloop";
+    BARRE.tooltip = t("tip");
+    BARRE.command = "sloop.ouvrir";
+    CTX.subscriptions.push(BARRE);
+  }
+  BARRE.show();
+}
+
+function activate(context) {
+  CTX = context;
+  context.subscriptions.push(
+    vscode.commands.registerCommand("sloop.ouvrir", async () => {
+      const d = await dossierActuel();
+      if (d !== null) await ouvrir(d);
+    }),
+    vscode.commands.registerCommand("sloop.ouvrirDossier", async (uri) => {
+      const d = await dossierActuel(uri);
+      if (d !== null) await ouvrir(d);
+    }),
+    vscode.commands.registerCommand("sloop.navigateur", async () => {
+      const d = await dossierActuel();
+      if (d === null) return;
+      const srv = await demarrer();
+      if (srv) vscode.env.openExternal(vscode.Uri.parse(await adresse(srv, d), true));
+    }),
+    vscode.commands.registerCommand("sloop.arreter", () => arreter(false)),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("sloop.barreDuBas")) barre(); }),
+    { dispose: () => arreter(true) }
+  );
+  barre();
+}
+
+function deactivate() {
+  arreter(true);
+}
+
+module.exports = { activate, deactivate };

@@ -1,0 +1,11 @@
+{
+ "description": "Mettez vos fichiers en sécurité sur GitHub sans taper une seule commande. Sloop s'ouvre dans un onglet de VS Code, sur le dossier où vous travaillez.",
+ "cmd.ouvrir": "Ouvrir Sloop",
+ "cmd.ouvrirDossier": "Ouvrir avec Sloop",
+ "cmd.navigateur": "Ouvrir Sloop dans le navigateur",
+ "cmd.arreter": "Arrêter Sloop",
+ "cfg.python": "Chemin de Python 3 (vide : Sloop cherche `py`, `python3` ou `python`).",
+ "cfg.programme": "Chemin du programme Sloop (par exemple `Sloop-Windows.exe`). Utilisé à la place de Python s'il est rempli, ou si Python est introuvable.",
+ "cfg.dansVSCode": "Afficher Sloop dans un onglet de VS Code. Décochez pour l'ouvrir dans votre navigateur.",
+ "cfg.barre": "Afficher le bouton **Sloop** dans la barre du bas."
+}
