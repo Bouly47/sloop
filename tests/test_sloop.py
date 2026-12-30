@@ -684,17 +684,10 @@ class Depot(unittest.TestCase):
         self.a("commit", paths=["p.txt"], message="Le reste", lines={})
         self.assertIn("NEUF", git(self.d, "show", "HEAD:p.txt"))
 
-    def test_v16_guide_pour_commencer(self):
+    def test_v16_fenetres_guide(self):
         self.assertEqual(g.api("repos", {}).get("guide"), {})
-        r = g.api("guide", {"step": "save"})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": False, "pages": True, "seen": []})
-        g.api("guide", {"step": "save"})
-        g.api("guide", {"step": "pirate"})
-        r = g.api("guide", {"hide": True})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": True, "force": False, "pages": True, "seen": []})
-        r = g.api("guide", {"hide": False, "force": True})
-        self.assertEqual(r["guide"], {"done": ["save"], "hide": False, "force": True, "pages": True, "seen": []})
-        self.assertEqual(g.api("repos", {})["guide"]["done"], ["save"])
+        r = g.api("guide", {"step": "save", "hide": True})["guide"]
+        self.assertEqual(r, {"pages": True, "seen": []})          # l'ancien guide « Pour commencer » n'existe plus
         g.api("guide", {"seen": "s7"})
         r = g.api("guide", {"pages": False, "seen": "s7"})["guide"]
         self.assertEqual((r["pages"], r["seen"]), (False, ["s7"]))

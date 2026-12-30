@@ -1,5 +1,10 @@
 # Nouveautés de Sloop
 
+## 1.10.16 — Fin du guide « Pour commencer »
+- Le cadre **« Pour commencer »** (les 3 étapes Ajouter, Enregistrer, Envoyer) est retiré partout : écran d'accueil,
+  onglet Changements, case des préférences, bulle « Masquer ce guide », aide (F1), Guide de Sloop et traductions.
+  Les fenêtres guide de chaque page restent.
+
 ## 1.10.15 — Le voilier de Sloop dans VS Code
 - Extension VS Code : le bouton « Ouvrir Sloop » en haut de « Contrôle de code source » montre le voilier de Sloop
   au lieu du nuage (clair ou foncé selon le thème de VS Code).
