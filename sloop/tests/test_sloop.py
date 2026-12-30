@@ -851,5 +851,78 @@ class Depot(unittest.TestCase):
         with self.assertRaises(Exception):
             g.api("web", {"url": "https://exemple.com/pull/1"})
 
+    def test_v19_annuler_et_refaire(self):
+        self.ecrire("a.txt", "1\n")
+        self.a("commit", paths=["a.txt"], message="un")
+        self.ecrire("a.txt", "2\n")
+        self.assertIn("deux", self.a("commit", paths=["a.txt"], message="deux")["undo"])
+        self.a("undoaction")
+        self.assertEqual(self.noms(), {"a.txt": "modifie"})
+        self.assertEqual((self.d / "a.txt").read_text("utf-8"), "2\n")
+        self.a("redoaction")
+        self.assertEqual(self.noms(), {})
+        self.assertEqual(git(self.d, "log", "-1", "--format=%s").strip(), "deux")
+        self.a("branch", branch="essai")
+        self.a("switch", branch="main")
+        self.a("brdelete", branch="essai", force=True)
+        self.a("undoaction")
+        self.assertIn("essai", git(self.d, "branch", "--format=%(refname:short)").split())
+        self.ecrire("a.txt", "3\n")
+        self.ecrire("n.txt", "neuf")
+        self.a("discard", paths=["a.txt", "n.txt"])
+        self.assertEqual(self.noms(), {})
+        self.a("undoaction")
+        self.assertEqual(self.noms(), {"a.txt": "modifie", "n.txt": "nouveau"})
+        self.a("discard", paths=["a.txt", "n.txt"])
+        self.a("trash", paths=["a.txt"])
+        self.assertEqual(self.noms(), {"a.txt": "supprime"})
+        self.a("undoaction")
+        self.assertEqual(self.noms(), {})
+        self.a("commit", paths=["a.txt"], message="vide", push=True) if self.noms() else None
+        self.ecrire("a.txt", "4\n")
+        self.a("commit", paths=["a.txt"], message="quatre", push=True)
+        with self.assertRaises(Exception):
+            self.a("undoaction")
+
+    def test_v19_coauteurs_et_images(self):
+        git(self.d, "-c", "user.name=Marie", "-c", "user.email=marie@ex.com", "commit", "-q", "--allow-empty", "-m", "Marie")
+        self.ecrire("b.txt")
+        self.a("commit", paths=["b.txt"], message="ensemble", coauthors=[{"name": "Paul Roy", "email": "paul@ex.com"}])
+        self.assertIn("Co-authored-by: Paul Roy <paul@ex.com>", git(self.d, "log", "-1", "--format=%B"))
+        gens = {p["email"] for p in self.a("people")["people"]}
+        self.assertEqual(gens, {"marie@ex.com", "paul@ex.com"})
+        with self.assertRaises(Exception):
+            self.a("commit", paths=["b.txt"], message="x", coauthors=[{"name": "A", "email": "pas-un-courriel"}])
+        (self.d / "i.png").write_bytes(b"\x89PNG\r\n\x1a\nxx")
+        self.a("commit", paths=["i.png"], message="img")
+        (self.d / "i.png").write_bytes(b"\x89PNG\r\n\x1a\nyy")
+        self.assertTrue(self.a("image", path="i.png", ref="HEAD")["data"].startswith("data:image/png;base64,"))
+        self.assertNotEqual(self.a("image", path="i.png", ref="HEAD")["data"], self.a("image", path="i.png", ref="")["data"])
+        with self.assertRaises(Exception):
+            self.a("image", path="b.txt", ref="")
+
+    def test_v19_arreter(self):
+        import socket, threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(5)
+        self.addCleanup(srv.close)
+        attente = []
+        threading.Thread(target=lambda: [attente.append(srv.accept()) for _ in range(3)], daemon=True).start()
+        self.a("settings", remote="http://127.0.0.1:%d/x.git" % srv.getsockname()[1])
+        res = {}
+        def tirer():
+            try:
+                g.git(self.r, "fetch")
+            except Exception as e:
+                res["e"] = str(e)
+        t = threading.Thread(target=tirer)
+        t.start()
+        time.sleep(1.5)
+        self.assertEqual(g.api("cancel", {})["stopped"], 1)
+        t.join(15)
+        self.assertFalse(t.is_alive())
+        self.assertIn("arrêté", res["e"])
+
 if __name__ == "__main__":
     unittest.main()
