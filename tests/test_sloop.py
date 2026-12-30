@@ -924,5 +924,38 @@ class Depot(unittest.TestCase):
         self.assertFalse(t.is_alive())
         self.assertIn("arrêté", res["e"])
 
+    def test_v110_nettoyer_branches(self):
+        self.ecrire("a.txt")
+        self.a("commit", paths=["a.txt"], message="un", push=True)
+        for b in ("fini", "aussi"):
+            self.a("branch", branch=b)
+            self.ecrire(b + ".txt")
+            self.a("commit", paths=[b + ".txt"], message=b, push=True)
+            self.a("switch", branch="main")
+            self.a("brmerge", branch=b)
+        self.a("branch", branch="encours")
+        self.ecrire("e.txt")
+        self.a("commit", paths=["e.txt"], message="e")
+        self.a("switch", branch="main")
+        r = self.a("brpurge", branches=["fini", "aussi", "encours", "main"], remote=True)
+        self.assertEqual(sorted(r["deleted"]), ["aussi", "fini"])
+        self.assertEqual(r["kept"], ["encours"])
+        self.assertEqual(sorted(r["remote"]), ["aussi", "fini"])
+        noms = lambda: set(git(self.d, "branch", "--format=%(refname:short)").split())
+        self.assertEqual(noms(), {"main", "encours"})
+        self.a("undoaction")
+        self.assertEqual(noms(), {"main", "encours", "fini", "aussi"})
+
+    def test_v110_compte_par_projet(self):
+        self.assertEqual(self.a("state")["state"]["ghuser"], "")
+        self.a("settings", ghuser="nordily")
+        self.assertEqual(git(self.d, "config", "--get", "credential.https://github.com.username").strip(), "nordily")
+        self.assertEqual(self.a("state")["state"]["ghuser"], "nordily")
+        with self.assertRaises(Exception):
+            self.a("settings", ghuser="pas un nom")
+        self.a("settings", ghuser="")
+        self.assertEqual(self.a("state")["state"]["ghuser"], "")
+        self.assertIn("accounts", g.api("ghaccounts", {}))
+
 if __name__ == "__main__":
     unittest.main()

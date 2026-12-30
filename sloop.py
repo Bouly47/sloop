@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -321,6 +321,7 @@ def etat(repo):
         "merging": en_fusion(repo), "bisect": recherche_etat(repo),
         "name": git(repo, "config", "user.name", check=False)[1].strip(),
         "email": git(repo, "config", "user.email", check=False)[1].strip(),
+        "ghuser": compte_du_depot(repo),
     }
 
 
@@ -655,7 +656,7 @@ def image(repo, path, ref):
 # --- Annuler la dernière action (Ctrl + Z) ---
 
 ANNULABLES = ("commit", "commitparts", "amend", "undolast", "undo", "pick", "reorder", "brmerge", "pull", "branch",
-              "tag", "brdelete", "brrename", "tagdelete", "switch", "discard", "trash", "drop", "stash", "stashdrop")
+              "tag", "brdelete", "brpurge", "brrename", "tagdelete", "switch", "discard", "trash", "drop", "stash", "stashdrop")
 DOUX = ("commit", "commitparts", "amend", "undolast")     # les changements reviennent dans « Changements »
 NOUVEAUX = ("commit", "commitparts", "amend", "undo", "pick", "reorder", "brmerge")
 
@@ -709,6 +710,7 @@ def _libelle(action, d, res):
         "branch": "la création de la branche « %s »" % _court(d.get("branch")),
         "tag": "la création de l'étiquette « %s »" % _court(d.get("name")),
         "brdelete": "la suppression de la branche « %s »" % _court(d.get("branch")),
+        "brpurge": "la suppression de %d branche(s) déjà fusionnée(s)" % len(res.get("deleted") or []),
         "brrename": "le renommage de la branche « %s »" % _court(d.get("branch")),
         "tagdelete": "la suppression de l'étiquette « %s »" % _court(d.get("name")),
         "switch": "le passage à la branche « %s »" % _court(d.get("branch")),
@@ -726,7 +728,7 @@ def noter_action(repo, action, d, avant, res):
         return res
     apres = _photo(repo)
     e = {"action": action, "label": _libelle(action, d, res), "t": time.time(), "avant": avant, "apres": apres,
-         "d": {k: d.get(k) for k in ("paths", "branch", "to", "name", "hash", "message", "remote", "force") if k in d}}
+         "d": {k: d.get(k) for k in ("paths", "branch", "branches", "to", "name", "hash", "message", "remote", "force") if k in d}}
     if action in ("discard", "trash"):
         e["trash"] = res.get("trash") or ""
         e["etats"] = avant.get("etats") or {}
@@ -778,6 +780,10 @@ def _remettre_refs(repo, depuis, vers, mode):
             continue
         if b:
             git(repo, "update-ref", r, b)
+            dist = distant(repo)[0]
+            if not a and r.startswith("refs/heads/") and dist and git(
+                    repo, "rev-parse", "-q", "--verify", "refs/remotes/%s/%s" % (dist, r[11:]), check=False)[0] == 0:
+                git(repo, "branch", "-q", "--set-upstream-to=%s/%s" % (dist, r[11:]), r[11:], check=False)
         else:
             git(repo, "update-ref", "-d", r)
     if courante and vers["refs"].get(courante) and _photo(repo)["head"] != vers["refs"][courante]:
@@ -1082,6 +1088,39 @@ def connexion_github(repo, muet=False):
                      "tapez « gh auth login » dans un terminal, puis réessayez.")
     raise Erreur("Git n'est pas connecté à GitHub sur cet ordinateur. Réessayez et connectez-vous dans la fenêtre qui s'ouvre. "
                  "Si aucune fenêtre ne s'ouvre, réinstallez Git pour Windows avec l'option « Git Credential Manager ».")
+
+
+CLE_COMPTE = "credential.https://github.com.username"
+
+
+def compte_du_depot(repo):
+    """Le compte GitHub choisi pour ce projet seulement (vide : le compte habituel de l'ordinateur)."""
+    return git(repo, "config", "--local", "--get", CLE_COMPTE, check=False)[1].strip()
+
+
+def choisir_compte(repo, login):
+    login = (login or "").strip().lstrip("@")
+    if not login:
+        git(repo, "config", "--local", "--unset-all", CLE_COMPTE, check=False)
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", login):
+        raise Erreur("Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».")
+    git(repo, "config", "--local", CLE_COMPTE, login)
+    return login
+
+
+def comptes_github():
+    """Les comptes GitHub déjà connectés sur cet ordinateur (Git Credential Manager), sans ouvrir de fenêtre."""
+    res = []
+    for cmd in (["credential-manager", "github", "list"], ["credential-manager-core", "github", "list"]):
+        code, out, _ = git(Path.home(), *cmd, check=False, muet=True, timeout=20)
+        if code == 0:
+            res = [l.strip() for l in out.splitlines() if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", l.strip())]
+            break
+    habituel = charger().get("github")
+    if habituel and habituel not in res:
+        res.insert(0, habituel)
+    return {"accounts": res}
 
 
 def certificats():
@@ -1661,6 +1700,32 @@ def supprimer_branche(repo, nom, forcer=False, aussi_distant=False):
         git(repo, "push", dist, "--delete", nom)
         git(repo, "fetch", "--prune", check=False)
     return {"state": etat(repo)}
+
+
+def nettoyer_branches(repo, noms, aussi_distant=False):
+    """Supprime d'un coup les branches déjà fusionnées dans la branche actuelle."""
+    actuelle = branche(repo)
+    faits, gardes, distants = [], [], []
+    for nom in noms if isinstance(noms, list) else []:
+        nom = _nom_branche(repo, nom)
+        if nom == actuelle or not _existe(repo, nom):
+            continue
+        if git(repo, "merge-base", "--is-ancestor", nom, "HEAD", check=False)[0] != 0:
+            gardes.append(nom)      # pas (ou plus) fusionnée : on ne touche à rien
+            continue
+        amont = git(repo, "rev-parse", "--abbrev-ref", nom + "@{upstream}", check=False)
+        git(repo, "branch", "-D", nom)
+        faits.append(nom)
+        if aussi_distant and amont[0] == 0 and "/" in amont[1].strip():
+            dist, nom_distant = amont[1].strip().split("/", 1)
+            code, out, err = git(repo, "push", dist, "--delete", nom_distant, check=False)
+            if code == 0:
+                distants.append(nom)
+    if aussi_distant and distants:
+        git(repo, "fetch", "--prune", check=False)
+    if not faits:
+        raise Erreur("Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.")
+    return {"state": etat(repo), "deleted": faits, "kept": gardes, "remote": distants}
 
 
 def recuperer_branche(repo, nom):
@@ -4024,6 +4089,8 @@ def _api(action, d):
         return etat_github()
     if action == "ghconnect":
         return {"login": compte_github(Path.home())[1]["login"]}
+    if action == "ghaccounts":
+        return comptes_github()
     if action == "ghlogout":
         deconnecter()
         return {}
@@ -4208,6 +4275,8 @@ def _api(action, d):
         return fusionner(repo, d.get("branch"))
     if action == "brrename":
         return renommer_branche(repo, d.get("branch"), d.get("to"))
+    if action == "brpurge":
+        return nettoyer_branches(repo, d.get("branches"), bool(d.get("remote")))
     if action == "brdelete":
         return supprimer_branche(repo, d.get("branch"), bool(d.get("force")), bool(d.get("remote")))
     if action == "brget":
@@ -4291,6 +4360,8 @@ def _api(action, d):
         if url and url != ancien:
             sans_option(url, "Adresse distante")
             git(repo, "remote", *(["set-url", nom] if nom else ["add", "origin"]), "--", url)
+        if "ghuser" in d:
+            choisir_compte(repo, d.get("ghuser"))
         for cle in ("name", "email"):
             v = (d.get(cle) or "").strip()
             if v and v != git(repo, "config", "user." + cle, check=False)[1].strip():
@@ -4543,7 +4614,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <dialog id="cd"><h3></h3><p id="cp"></p><div id="cu" hidden><p></p><button>Tout mettre sur cette branche</button></div><div class="box" id="cl"></div>
 <div class="end"><a id="cw" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a><span style="flex:1"></span><button id="call">Tout cocher</button><button id="cx">Fermer</button><button class="main" id="cok">Envoyer</button></div></dialog>
 <dialog id="view"><h3></h3><pre></pre><div class="end"><button id="vedit" type="button">Ouvrir dans mon éditeur</button><button id="vreveal" type="button">Afficher dans l'Explorateur</button><span style="flex:1"></span><button id="vno">Fermer</button></div></dialog>
-<dialog id="cad" aria-labelledby="cah"><h3 id="cah">Co-auteurs de cet enregistrement</h3><p class="brcur">Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.</p><div id="cal"></div><div class="caadd"><input id="canew" type="text" placeholder="Marie Tremblay <marie@exemple.com>" aria-label="Autre personne : nom et courriel"><button id="caadd" type="button">Ajouter</button></div><div class="end"><button id="caclear" type="button">Aucun co-auteur</button><span style="flex:1"></span><button id="cano" class="main" type="button">OK</button></div></dialog><dialog id="prd" aria-labelledby="prh"><h3 id="prh">Demandes de fusion sur GitHub</h3><p class="brcur">Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.</p><div id="prl"></div><div class="end"><button id="prall" type="button">Voir toutes sur GitHub</button><button id="prre" type="button">Actualiser</button><span style="flex:1"></span><button id="prno" type="button">Fermer</button></div></dialog><dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvsplit" type="button">Côte à côte</button><button id="tvws" type="button" aria-pressed="false">Ignorer les espaces</button><button id="tvctx" type="button">Plus de lignes autour</button><button id="tvnorm" type="button">Affichage normal</button><span style="flex:1"></span><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brno">Fermer</button></div></dialog><dialog id="pgd" class="pgd" aria-labelledby="pgt"><div class="pgdrag" id="pgdrag" title="Glissez ici pour déplacer la fenêtre"><span class="pggrip" aria-hidden="true">⠿</span><h3 id="pgt"></h3></div><div id="pgb" class="pgb"></div><div class="end"><label class="gopt"><input type="checkbox" id="pgauto"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="pgall" type="button">Voir tout le guide</button><button class="main" id="pgok" type="button">J'ai compris</button></div></dialog>
+<dialog id="cad" aria-labelledby="cah"><h3 id="cah">Co-auteurs de cet enregistrement</h3><p class="brcur">Cochez les personnes qui ont travaillé avec vous. GitHub les montrera à côté de vous dans l'historique.</p><div id="cal"></div><div class="caadd"><input id="canew" type="text" placeholder="Marie Tremblay <marie@exemple.com>" aria-label="Autre personne : nom et courriel"><button id="caadd" type="button">Ajouter</button></div><div class="end"><button id="caclear" type="button">Aucun co-auteur</button><span style="flex:1"></span><button id="cano" class="main" type="button">OK</button></div></dialog><dialog id="prd" aria-labelledby="prh"><h3 id="prh">Demandes de fusion sur GitHub</h3><p class="brcur">Les demandes ouvertes pour ce dépôt. Pendant que Sloop est ouvert, il regarde toutes les 5 minutes et vous prévient quand une vérification échoue ou qu'une relecture arrive.</p><div id="prl"></div><div class="end"><button id="prall" type="button">Voir toutes sur GitHub</button><button id="prre" type="button">Actualiser</button><span style="flex:1"></span><button id="prno" type="button">Fermer</button></div></dialog><dialog id="tvd" aria-labelledby="tvh"><h3 id="tvh"></h3><p class="brcur" id="tvs"></p><div id="tvb"></div><div class="end"><button id="tvsplit" type="button">Côte à côte</button><button id="tvws" type="button" aria-pressed="false">Ignorer les espaces</button><button id="tvctx" type="button">Plus de lignes autour</button><button id="tvnorm" type="button">Affichage normal</button><span style="flex:1"></span><button id="tvno">Fermer</button></div></dialog><dialog id="rod" aria-labelledby="roh"><h3 id="roh">Réorganiser les enregistrements</h3><p class="brcur">Du plus ancien au plus récent. Changez les messages, ou cochez « Regrouper avec celui du dessus » pour fondre un enregistrement dans le précédent.</p><div id="rolist"></div><p class="tnote" id="ronote" hidden>Changer l'ordre ou retirer un enregistrement change aussi les fichiers de votre dossier. Sloop garde une copie de l'ancienne version.</p><div class="end"><button id="rono" type="button">Annuler</button><button id="rook" class="main" type="button">Appliquer</button></div></dialog><dialog id="cfd" aria-labelledby="cfh"><h3 id="cfh"></h3><p class="brcur">Le même endroit du fichier a été changé des deux côtés. Choisissez ce que vous gardez.</p><div id="cfb"></div><div class="end cfend"><button id="cfno" type="button">Annuler</button><button id="cfdone" type="button">J'ai corrigé le fichier moi-même</button><button id="cfboth" type="button">Garder les deux</button><button id="cftheirs" class="main" type="button">Garder la version reçue</button><button id="cfmine" class="main" type="button">Garder ma version</button></div></dialog><dialog id="pushd" aria-labelledby="pusht"><h3 id="pusht">Envoyer sur GitHub</h3><p class="brcur" id="pushintro"></p><div id="pushlist"></div><div id="pushwarn" hidden></div><p class="brcur" id="pushsum"></p><div class="end"><button id="pushno" type="button">Annuler</button><button id="pushok" class="main" type="button">Envoyer</button></div></dialog><dialog id="brd" aria-labelledby="brt"><div class="ghd"><h3 id="brt">Branches</h3><button class="i" id="brnew" type="button">Nouvelle branche</button></div><p class="brcur" id="brcur"></p><div id="brlist"></div><div class="end"><button id="brpurge" type="button" class="del" hidden>Supprimer les branches déjà fusionnées</button><span style="flex:1"></span><button id="brno">Fermer</button></div></dialog><dialog id="pgd" class="pgd" aria-labelledby="pgt"><div class="pgdrag" id="pgdrag" title="Glissez ici pour déplacer la fenêtre"><span class="pggrip" aria-hidden="true">⠿</span><h3 id="pgt"></h3></div><div id="pgb" class="pgb"></div><div class="end"><label class="gopt"><input type="checkbox" id="pgauto"><span>Afficher les fenêtres guide</span></label><span style="flex:1"></span><button id="pgall" type="button">Voir tout le guide</button><button class="main" id="pgok" type="button">J'ai compris</button></div></dialog>
 <dialog id="helpd" aria-labelledby="gtitle"><div class="ghd"><h3 id="gtitle"></h3><div class="glang" role="group" aria-label="Langue / Language / Idioma"><button data-g='fr' lang='fr'>Français</button><button data-g="en" lang="en">English</button><button data-g="es" lang="es">Español</button></div></div><div class="gwrap"><nav id="gtoc"></nav><div id="gbody" tabindex="0"></div></div><p class="who"><span>Sloop __VERSION__ © 2026 Nordily · nordily.logiciels@gmail.com</span></p><div class="end"><label class="gopt"><input type="checkbox" id="gshow"><span>Afficher le guide « Pour commencer »</span></label><label class="gopt"><input type="checkbox" id="gpages"><span>Afficher les fenêtres guide</span></label><label class="gopt"><input type="checkbox" id="gupd"><span>Prévenir quand une nouvelle version de Sloop existe</span></label><label class="gopt"><input type="checkbox" id="gfetch"><span>Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau</span></label><button id="gupdnow" type="button">Vérifier maintenant</button><span style="flex:1"></span><button id="hno">Fermer</button></div></dialog>
 <dialog id="rd" aria-labelledby="rh"><h3 id="rh">Choisir un dépôt</h3><input id="rq" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="rl"></div>
 <div class="rf"><button id="radd">+ Ajouter un dépôt</button><button id="rno">Fermer</button></div></dialog>
@@ -5003,9 +5074,11 @@ function ghDialog(first,name){dialog("Créer sur GitHub","Créer",[["name","Nom 
 function settings(first,sug,note){let x;if(!first){x=el("button","","Retirer ce projet de la liste");x.type="button";x.onclick=()=>{$("dlg").close();run(()=>forget(repo,S.title))}}
   if(!S.remote){const g=el("div","gh"),b=el("button","","Créer ce dépôt sur GitHub");b.type="button";b.onclick=()=>{$("dlg").close();ghDialog(first)};
     g.append(b,el("span","","L'adresse sera remplie pour vous."));if(x)g.append(x);x=g}
-  dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1],["backupdir","Répertoire de sauvegarde",S.backup||"","Dossier où « Enregistrer sur mon ordinateur » s'ouvre",1]],
+  dialog(first?"Réglages de « "+S.title+" »":"Réglages du projet","Enregistrer",[["title","Nom affiché dans l'application",S.title,base(repo),1],["remote","Adresse du dépôt sur GitHub ou un autre serveur",S.remote,"https://github.com/nom/projet.git",1],["name","Votre nom",S.name||(sug?sug.name:""),"",1],["email","Votre courriel",S.email||(sug?sug.email:""),"",1],["backupdir","Répertoire de sauvegarde",S.backup||"","Dossier où « Enregistrer sur mon ordinateur » s'ouvre",1],["ghuser","Compte GitHub pour ce projet (vide : votre compte habituel)",S.ghuser||"","Nom du compte, par exemple : nordily",1]],
     d=>act("settings",d,first?"Le dépôt est prêt.":"Réglages enregistrés."),x,note?note:first?"Le dépôt est ajouté. Vérifiez ces réglages avant votre premier envoi. Votre nom et votre courriel accompagnent chaque enregistrement.":"",first?"Plus tard":"Annuler")}
-$("settings").onclick=()=>settings(false);
+$("settings").onclick=()=>{settings(false);setTimeout(ghAccList,0)};$("brpurge").onclick=()=>brPurge();
+async function ghAccList(){const i=document.querySelector("#dlg [name=ghuser]");if(!i)return;let l=$("ghaccs");if(!l){l=document.createElement("datalist");l.id="ghaccs";document.body.append(l)}i.setAttribute("list","ghaccs");i.autocomplete="off";
+  try{const r=await api("ghaccounts",{});l.replaceChildren(...r.accounts.map(a=>new Option(a,a)))}catch{}}
 /* L'en-tête du fichier affiché garde la largeur visible de la zone, même quand les lignes sont longues. */
 try{new ResizeObserver(()=>$("diff").style.setProperty("--bw",$("diff").parentElement.clientWidth+"px")).observe($("diff").parentElement)}catch(e){}
 /* Annuler et refaire la dernière action */
@@ -5106,7 +5179,12 @@ document.addEventListener("drop",e=>{if(!dzFiles(e))return;e.preventDefault();DZ
 const GUIDE=__GUIDE__;const gshow=(k,sec)=>{const g=GUIDE[k]||GUIDE.fr;$("gtitle").textContent=g.title;$("gtoc").innerHTML=g.toc;$("gbody").innerHTML=g.body;$("gbody").lang=k;document.querySelectorAll(".glang button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===k));const t=sec&&$("gbody").querySelector("#gs"+sec);requestAnimationFrame(()=>{$("gbody").scrollTop=t?t.offsetTop-$("gbody").offsetTop:0})};document.querySelectorAll(".glang button").forEach(b=>b.onclick=()=>gshow(b.dataset.g));$("gtoc").onclick=e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const t=$("gbody").querySelector(a.getAttribute("href"));if(t)$("gbody").scrollTop=t.offsetTop-$("gbody").offsetTop};const hopen=sec=>{if($("helpd").open)return gshow(document.querySelector(".glang button[aria-pressed=true]").dataset.g,sec);gshow("__LANG__",sec);$("helpd").showModal()};$("upd").onclick=()=>run(async()=>{const o={repo,paths:[...PX.sel.keys()]};let r=await api("update",o);if(r.exists){const x=r.exists;if(!confirm("Ces fichiers ont aussi été modifiés dans le projet, sans être enregistrés :\n"+x.slice(0,15).join("\n")+(x.length>15?"\n… et "+(x.length-15)+" autres":"")+"\n\nLes remplacer par la nouvelle version ?"))return;o.overwrite=true;r=await api("update",o)}PX.sel.clear();if(tab!==1)$("t1").onclick();render(r.state);sel=new Set(r.select);if(r.select.length)cur=r.select[0];files();diff();say(r.copied===1?"1 fichier mis à jour depuis son emplacement d'origine. Enregistrez-le dans l'onglet « Changements ».":r.copied+" fichiers mis à jour depuis leur emplacement d'origine. Enregistrez-les dans l'onglet « Changements ».");loadTracked()});addEventListener("focus",()=>{if(repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&repo&&S&&!busy&&!document.querySelector("dialog[open]"))loadTracked()});setInterval(async()=>{if(!repo||!S||busy||document.hidden||tab!==3||document.querySelector("dialog[open]"))return;try{const r=repo,rr=await api("tracked",{repo:r});if(r===repo&&!busy&&JSON.stringify(rr.updates||[])!==JSON.stringify([...U]))loadTracked()}catch{}},10000);async function revert(c){if(!confirm("Remettre tout le projet comme il était le "+c.date+" ?\n\n« "+c.subject+" »\n\nLes fichiers ajoutés depuis iront dans la corbeille de l'application. Rien n'est perdu : l'historique garde tout.\nEnsuite, enregistrez et envoyez pour garder ce retour en arrière."))return;run(async()=>{const r=await api("revert",{repo,hash:c.hash});if(r.error)throw new Error(r.error);if(tab!==1)$("t1").onclick();render(r.state);files();diff();say("Le projet est revenu à cette version. Vérifiez les changements, puis enregistrez-les pour garder ce retour en arrière.")})}let BR=null;
 async function brOpen(){try{BR=await api("branches",{repo})}catch(e){return say(e.message,"err")}brDraw();if(!$("brd").open)$("brd").showModal()}
 function brBtn(t,cls,f){const b=el("button","lnk"+(cls?" "+cls:""),t);b.type="button";b.onclick=f;return b}
+function brPurge(){const b=BR,l=b.local.filter(x=>x.merged&&!x.current&&x.name!==b.default);if(!l.length)return;
+  if(!confirm("Supprimer ces "+l.length+" branches déjà fusionnées dans « "+(b.current||"")+" » ?\n\n"+l.map(x=>x.name).slice(0,20).join("\n")+(l.length>20?"\n…":"")+"\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet."))return;
+  const up=l.some(x=>x.upstream),rem=up&&confirm("Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.");
+  $("brd").close();run(async()=>{const r=await act("brpurge",{branches:l.map(x=>x.name),remote:rem});say((r.deleted.length===1?"1 branche supprimée":r.deleted.length+" branches supprimées")+(r.remote.length?" (aussi sur GitHub : "+r.remote.length+")":"")+"."+(r.kept.length?"\nGardées, car pas encore fusionnées : "+r.kept.join(", "):""))})}
 function brDraw(){const b=BR,cur=b.current||"";$("brcur").textContent="Branche actuelle : "+(cur||"(aucune branche)");
+  {const n=b.local.filter(x=>x.merged&&!x.current&&x.name!==b.default).length,p=$("brpurge");p.hidden=!n;p.textContent="Supprimer les branches déjà fusionnées ("+n+")"}
   const rows=b.local.map(x=>{const r=el("div","brrow"+(x.current?" now":"")),t=el("div","brtxt"),n=el("b","",x.name);t.append(n);
     if(x.current)t.append(el("span","brtag now","actuelle"));if(x.merged)t.append(el("span","brtag","Déjà fusionnée"));
     if(x.ahead)t.append(el("span","brtag up",x.ahead+" à envoyer"));if(x.behind)t.append(el("span","brtag",x.behind+" à recevoir"));
@@ -6560,6 +6638,22 @@ l'ajout de %d fichier(s) glissé(s)⇒adding %d dragged file(s)
 la mise de côté de vos changements⇒putting your changes aside
 la suppression de changements mis de côté⇒deleting changes put aside
 Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé.⇒Stop the push, pull or copy in progress. Nothing is damaged.
+Supprimer les branches déjà fusionnées⇒Delete branches already merged
+Supprimer les branches déjà fusionnées (⇒Delete branches already merged (
+Supprimer ces ⇒Delete these 
+ branches déjà fusionnées dans « ⇒ branches already merged into “
+ » ?\n\n⇒”?\n\n
+\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet.⇒\n\nTheir work is already in the current branch: nothing is lost. Ctrl + Z brings them back.
+Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.⇒Delete them on GitHub too?\n\nOK: on GitHub too (this cannot be undone with Ctrl + Z).\nCancel: only on this computer.
+1 branche supprimée⇒1 branch deleted
+ branches supprimées⇒ branches deleted
+ (aussi sur GitHub : ⇒ (also on GitHub: 
+\nGardées, car pas encore fusionnées : ⇒\nKept, because not merged yet: 
+Compte GitHub pour ce projet (vide : votre compte habituel)⇒GitHub account for this project (empty: your usual account)
+Nom du compte, par exemple : nordily⇒Account name, for example: nordily
+Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».⇒This GitHub account name is not valid. Write only the account name, for example “nordily”.
+Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.⇒No branch to delete: they are not all merged into the current branch.
+la suppression de %d branche(s) déjà fusionnée(s)⇒deleting %d already merged branch(es)
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -7754,6 +7848,22 @@ l'ajout de %d fichier(s) glissé(s)⇒la adición de %d archivo(s) arrastrado(s)
 la mise de côté de vos changements⇒el apartado de sus cambios
 la suppression de changements mis de côté⇒la eliminación de cambios apartados
 Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé.⇒Detener el envío, la recepción o la copia en curso. Nada se daña.
+Supprimer les branches déjà fusionnées⇒Eliminar las ramas ya fusionadas
+Supprimer les branches déjà fusionnées (⇒Eliminar las ramas ya fusionadas (
+Supprimer ces ⇒¿Eliminar estas 
+ branches déjà fusionnées dans « ⇒ ramas ya fusionadas en «
+ » ?\n\n⇒»?\n\n
+\n\nLeur travail est déjà dans la branche actuelle : rien n'est perdu. Ctrl + Z les remet.⇒\n\nSu trabajo ya está en la rama actual: no se pierde nada. Ctrl + Z las devuelve.
+Les supprimer aussi sur GitHub ?\n\nOK : aussi sur GitHub (cela ne pourra pas être annulé avec Ctrl + Z).\nAnnuler : seulement sur cet ordinateur.⇒¿Eliminarlas también en GitHub?\n\nAceptar: también en GitHub (no se podrá deshacer con Ctrl + Z).\nCancelar: solo en este ordenador.
+1 branche supprimée⇒1 rama eliminada
+ branches supprimées⇒ ramas eliminadas
+ (aussi sur GitHub : ⇒ (también en GitHub: 
+\nGardées, car pas encore fusionnées : ⇒\nConservadas, porque aún no están fusionadas: 
+Compte GitHub pour ce projet (vide : votre compte habituel)⇒Cuenta de GitHub para este proyecto (vacío: su cuenta habitual)
+Nom du compte, par exemple : nordily⇒Nombre de la cuenta, por ejemplo: nordily
+Ce nom de compte GitHub n'est pas valide. Écrivez seulement le nom du compte, par exemple « nordily ».⇒Este nombre de cuenta de GitHub no es válido. Escriba solo el nombre de la cuenta, por ejemplo «nordily».
+Aucune branche à supprimer : elles ne sont pas toutes fusionnées dans la branche actuelle.⇒Ninguna rama que eliminar: no todas están fusionadas en la rama actual.
+la suppression de %d branche(s) déjà fusionnée(s)⇒la eliminación de %d rama(s) ya fusionada(s)
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -7929,6 +8039,7 @@ GUIDE = {
    "**Adresse du dépôt sur GitHub ou un autre serveur** : la même adresse que dans « Lien GitHub ».",
    "**Votre nom** et **Votre courriel** : apparaissent dans l'historique comme auteur.",
    "**Répertoire de sauvegarde** : le dossier où « Enregistrer sur mon ordinateur » s'ouvre toujours pour ce projet (bouton **Parcourir**). Laissez vide pour reprendre le dernier dossier choisi.",
+   "**Compte GitHub pour ce projet** : utile si vous avez plusieurs comptes GitHub (par exemple un compte personnel et un compte pour votre entreprise). Écrivez le nom du compte à utiliser pour ce projet seulement ; Sloop propose ceux déjà connectés sur l'ordinateur. Laissez vide pour votre compte habituel. Au prochain envoi, Git peut ouvrir une fenêtre pour vous connecter à ce compte.",
    "**Créer ce dépôt sur GitHub** : apparaît si le dépôt n'est pas encore relié ; l'adresse est remplie pour vous.",
    "**Retirer ce projet de la liste** : il disparaît de Sloop, sans effacer de fichier.",
    "**Enregistrer** garde les réglages ; **Annuler** ferme sans rien changer. Le compte GitHub se règle dans « Lien GitHub »."]]),
@@ -7951,6 +8062,7 @@ GUIDE = {
   "Le bouton **Branches**, dans le cadre GitHub à côté de la liste des branches, ouvre la liste de toutes vos branches. La même fenêtre s'ouvre avec « Gérer les branches… » dans la liste.",
   [("Aller sur cette branche", "Affiche les fichiers de cette branche."),
    ("Demande de fusion sur GitHub", "Pour une branche déjà envoyée sur GitHub (autre que la branche principale) : ouvre GitHub dans votre navigateur pour demander que cette branche soit ajoutée à la branche principale. Une autre personne peut la relire avant d'accepter."),
+   ("Supprimer les branches déjà fusionnées (3)", "En bas de la fenêtre : supprime d'un coup les branches dont tout le travail est déjà dans la branche actuelle (la branche principale n'est jamais touchée). Sloop demande s'il faut aussi les supprimer sur GitHub. Ctrl + Z les remet sur l'ordinateur."),
    ("Fusionner ici", "Ajoute les enregistrements de cette branche à la branche actuelle, y compris les derniers changements faits sur GitHub par d'autres personnes : pas besoin de « Récupérer » avant. Ensuite, « Envoyer » met la fusion sur GitHub."),
    ("Renommer", "Change le nom de la branche. Le prochain envoi la met sur GitHub sous ce nom."),
    ("Supprimer", "Supprime la branche de l'ordinateur, et sur GitHub si vous le confirmez. Sloop prévient si des enregistrements seraient perdus."),
@@ -8124,6 +8236,7 @@ GUIDE = {
    "**Repository address on GitHub or another server**: the same address as in “GitHub link”.",
    "**Your name** and **Your email**: shown in the history as the author.",
    "**Backup folder**: the folder where “Save to my computer” always opens for this project (**Browse** button). Leave empty to use the last folder chosen.",
+   "**GitHub account for this project**: useful if you have several GitHub accounts (for example a personal one and one for your business). Write the account to use for this project only; Sloop suggests those already signed in on the computer. Leave empty for your usual account. On the next push, Git may open a window to sign you in to that account.",
    "**Create this repository on GitHub**: shows up if the repository is not linked yet; the address is filled in for you.",
    "**Remove this project from the list**: it leaves Sloop, with no file erased.",
    "**Save** keeps the settings; **Cancel** closes without changing anything. The GitHub account is set in “GitHub link”."]]),
@@ -8146,6 +8259,7 @@ GUIDE = {
   "The **Branches** button, in the GitHub box next to the branch list, opens the list of all your branches. “Manage branches…” in the list opens the same window.",
   [("Switch to this branch", "Shows this branch's files."),
    ("Pull request on GitHub", "For a branch already pushed to GitHub (other than the main branch): opens GitHub in your browser to ask for this branch to be added to the main branch. Someone else can review it before accepting."),
+   ("Delete branches already merged (3)", "At the bottom of the window: deletes at once the branches whose work is all in the current branch already (the main branch is never touched). Sloop asks whether to delete them on GitHub too. Ctrl + Z brings them back on the computer."),
    ("Merge here", "Adds this branch's saves to the current branch, including the latest changes made on GitHub by other people: no need to “Pull” first. Then “Push” puts the merge on GitHub."),
    ("Rename", "Changes the branch name. The next push puts it on GitHub under this name."),
    ("Delete", "Deletes the branch from the computer, and on GitHub if you confirm. Sloop warns you if saves would be lost."),
@@ -8320,6 +8434,7 @@ GUIDE = {
    "**Dirección del repositorio en GitHub u otro servidor**: la misma dirección que en «Vínculo GitHub».",
    "**Su nombre** y **Su correo**: aparecen en el historial como autor.",
    "**Carpeta de copia de seguridad**: la carpeta donde «Guardar en mi ordenador» se abre siempre para este proyecto (botón **Examinar**). Déjela vacía para usar la última carpeta elegida.",
+   "**Cuenta de GitHub para este proyecto**: útil si tiene varias cuentas de GitHub (por ejemplo una personal y otra para su empresa). Escriba la cuenta que se usará solo para este proyecto; Sloop propone las que ya están conectadas en el ordenador. Déjelo vacío para su cuenta habitual. En el próximo envío, Git puede abrir una ventana para conectarle a esa cuenta.",
    "**Crear este repositorio en GitHub**: aparece si el repositorio aún no está vinculado; la dirección se rellena por usted.",
    "**Quitar este proyecto de la lista**: desaparece de Sloop, sin borrar ningún archivo.",
    "**Guardar** conserva los ajustes; **Cancelar** cierra sin cambiar nada. La cuenta de GitHub se configura en «Vínculo GitHub»."]]),
@@ -8342,6 +8457,7 @@ GUIDE = {
   "El botón **Ramas**, en el recuadro de GitHub junto a la lista de ramas, abre la lista de todas sus ramas. «Gestionar ramas…» en la lista abre la misma ventana.",
   [("Ir a esta rama", "Muestra los archivos de esta rama."),
    ("Solicitud de fusión en GitHub", "Para una rama ya enviada a GitHub (que no sea la principal): abre GitHub en su navegador para pedir que esta rama se añada a la rama principal. Otra persona puede revisarla antes de aceptar."),
+   ("Eliminar las ramas ya fusionadas (3)", "Abajo de la ventana: elimina de una vez las ramas cuyo trabajo ya está todo en la rama actual (la rama principal nunca se toca). Sloop pregunta si hay que eliminarlas también en GitHub. Ctrl + Z las devuelve en el ordenador."),
    ("Fusionar aquí", "Añade los guardados de esta rama a la rama actual, incluidos los últimos cambios hechos en GitHub por otras personas: no hace falta «Recibir» antes. Luego «Enviar» sube la fusión a GitHub."),
    ("Renombrar", "Cambia el nombre de la rama. El próximo envío la sube a GitHub con este nombre."),
    ("Eliminar", "Elimina la rama del ordenador, y en GitHub si lo confirma. Sloop avisa si se perderían guardados."),
@@ -8500,6 +8616,8 @@ BULLES = [
  ("Nom affiché dans l'application", "Le nom montré dans Sloop. Le dossier n'est pas renommé.", "The name shown in Sloop. The folder is not renamed.", "El nombre que muestra Sloop. La carpeta no cambia de nombre."),
  ("Adresse du dépôt sur GitHub ou un autre serveur", "L'adresse où envoyer vos fichiers, par exemple https://github.com/nom/projet.git", "The address to push your files to, for example https://github.com/name/project.git", "La dirección a la que enviar sus archivos, por ejemplo https://github.com/nombre/proyecto.git"),
  ("Votre nom", "Apparaît dans l'historique comme auteur des enregistrements.", "Shown in the history as the author of saves.", "Aparece en el historial como autor de los guardados."),
+ ("Compte GitHub pour ce projet (vide : votre compte habituel)", "Le compte GitHub à utiliser pour ce projet seulement, si vous en avez plusieurs. Vide : votre compte habituel.", "The GitHub account to use for this project only, if you have several. Empty: your usual account.", "La cuenta de GitHub que se usará solo para este proyecto, si tiene varias. Vacío: su cuenta habitual."),
+ ("Supprimer les branches déjà fusionnées", "Supprimer d'un coup les branches dont tout le travail est déjà dans la branche actuelle.", "Delete at once the branches whose work is already all in the current branch.", "Eliminar de una vez las ramas cuyo trabajo ya está todo en la rama actual."),
  ("Votre courriel", "Apparaît dans l'historique avec votre nom.", "Shown in the history with your name.", "Aparece en el historial con su nombre."),
  ("Dépôt sur GitHub", "Choisissez un de vos dépôts ou collez son adresse.", "Pick one of your repositories or paste its address.", "Elija uno de sus repositorios o pegue su dirección."),
  ("compte/nom, ou adresse complète", "Choisissez un de vos dépôts ou collez son adresse.", "Pick one of your repositories or paste its address.", "Elija uno de sus repositorios o pegue su dirección."),
