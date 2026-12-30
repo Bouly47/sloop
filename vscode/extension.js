@@ -84,14 +84,88 @@ function essayer(cmd, args) {
   });
 }
 
+function pythonsCaches() {
+  const out = [];
+  const voir = (dossier, test) => {
+    try {
+      for (const n of fs.readdirSync(dossier)) if (test(n)) out.push(path.join(dossier, n));
+    } catch (e) { /* dossier absent */ }
+  };
+  const ordre = (a, b) => b.localeCompare(a, undefined, { numeric: true });
+  const maison = process.env.USERPROFILE || process.env.HOME || "";
+  if (process.platform === "win32") {
+    const loc = process.env.LOCALAPPDATA || path.join(maison, "AppData", "Local");
+    const progs = [];
+    for (const base of [path.join(loc, "Programs", "Python"), process.env.ProgramFiles || "C:\\Program Files", "C:\\"]) {
+      try {
+        for (const n of fs.readdirSync(base)) if (/^Python3\d+/i.test(n)) progs.push(path.join(base, n, "python.exe"));
+      } catch (e) { /* rien */ }
+    }
+    progs.sort(ordre);
+    out.push(...progs.filter((p) => fs.existsSync(p)));
+    voir(path.join(maison, ".local", "bin"), (n) => /^python3(\.\d+)?\.exe$/i.test(n));
+  } else {
+    voir(path.join(maison, ".local", "bin"), (n) => /^python3(\.\d+)?$/.test(n));
+    for (const p of ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]) if (fs.existsSync(p)) out.push(p);
+  }
+  return out;
+}
+
+// Le Python que VS Code utilise déjà (celui affiché en bas à droite), par l'extension Python de Microsoft.
+async function pythonDeVSCode() {
+  const res = (vscode.workspace.workspaceFolders || [])[0];
+  const scope = res ? res.uri : undefined;
+  const trouves = [];
+  const ajout = (p) => { if (p && typeof p === "string" && !trouves.includes(p)) trouves.push(p); };
+  // Extension « Python Environments » (récente)
+  try {
+    const e = vscode.extensions.getExtension("ms-python.vscode-python-envs");
+    if (e) {
+      const api = e.isActive ? e.exports : await e.activate();
+      const env = api && api.getEnvironment ? await api.getEnvironment(scope) : null;
+      const run = env && env.execInfo && (env.execInfo.activatedRun || env.execInfo.run);
+      if (run && run.executable && !(run.args || []).length) ajout(run.executable);
+      if (env && env.environmentPath && env.environmentPath.fsPath && /python(3[\d.]*)?(\.exe)?$/i.test(env.environmentPath.fsPath)) ajout(env.environmentPath.fsPath);
+    }
+  } catch (x) { /* pas disponible */ }
+  // Extension « Python »
+  try {
+    const e = vscode.extensions.getExtension("ms-python.python");
+    if (e) {
+      const api = e.isActive ? e.exports : await e.activate();
+      if (api && api.environments) {
+        const actif = api.environments.getActiveEnvironmentPath(scope);
+        const env = actif && await api.environments.resolveEnvironment(actif);
+        if (env && env.executable && env.executable.uri) ajout(env.executable.uri.fsPath);
+        if (actif && actif.path) ajout(actif.path);
+      }
+      if (api && api.settings && api.settings.getExecutionDetails) {
+        const d = api.settings.getExecutionDetails(scope);
+        if (d && d.execCommand && d.execCommand.length === 1) ajout(d.execCommand[0]);
+      }
+    }
+  } catch (x) { /* pas disponible */ }
+  ajout((vscode.workspace.getConfiguration("python", scope).get("defaultInterpreterPath") || "").trim());
+  for (const p of trouves) {
+    if (p !== "python" && await essayer(p, [])) return { cmd: p, args: [] };
+  }
+  return null;
+}
+
 async function trouverPython() {
   const choisi = (reglage("cheminPython") || "").trim();
-  if (choisi) return (await essayer(choisi, [])) ? { cmd: choisi, args: [] } : null;
+  if (choisi && await essayer(choisi, [])) return { cmd: choisi, args: [] };
+  const vs = await pythonDeVSCode();
+  if (vs) return vs;
   const liste = process.platform === "win32"
     ? [["py", ["-3"]], ["python", []], ["python3", []]]
     : [["python3", []], ["python", []]];
   for (const [cmd, args] of liste) {
     if (await essayer(cmd, args)) return { cmd, args };
+  }
+  // Python installé mais absent du PATH (installateur de python.org sans la case cochée, ou « uv »)
+  for (const exe of pythonsCaches()) {
+    if (await essayer(exe, [])) return { cmd: exe, args: [] };
   }
   return null;
 }
@@ -297,6 +371,10 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("sloop.barreDuBas")) barre(); }),
     { dispose: () => arreter(true) }
   );
+  const vue = vscode.window.createTreeView("sloop.accueil", { treeDataProvider: { getChildren: () => [], getTreeItem: (x) => x } });
+  context.subscriptions.push(vue, vue.onDidChangeVisibility((e) => {
+    if (e.visible && !PANEL) vscode.commands.executeCommand("sloop.ouvrir");
+  }));
   barre();
 }
 

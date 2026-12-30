@@ -1,5 +1,12 @@
 # Nouveautés
 
+## 1.10.9
+- Sloop utilise d'abord le Python que VS Code connaît déjà (celui affiché en bas à droite). Plus rien à régler.
+
+## 1.10.8
+- Une icône **Sloop** dans la barre de gauche de VS Code : un clic ouvre Sloop.
+- Python est trouvé même s'il n'est pas dans le PATH (installation de python.org sans la case cochée, ou installé par « uv »).
+
 ## 1.10.7
 - Première version de l'extension : Sloop s'ouvre dans un onglet de Visual Studio Code, sur le dossier ouvert.
 - Bouton « Sloop » dans la barre du bas, raccourci Ctrl + Alt + S, « Ouvrir avec Sloop » au clic droit sur un dossier,

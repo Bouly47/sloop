@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.7"
+VERSION = "1.10.9"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -8300,7 +8300,7 @@ GFR = [
   ["**Git**, installé sur l'ordinateur (gratuit, sur git-scm.com). Vous n'aurez jamais à l'utiliser vous-même : Sloop s'en occupe.",
    "Un **compte GitHub** (gratuit), pour envoyer vos fichiers en ligne.",
    "Sloop s'ouvre dans votre navigateur, mais tout se passe sur votre ordinateur : personne d'autre n'y a accès. Fermer l'onglet arrête Sloop."],
-  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**."),
+  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**."),
   "**Pour vous aider en chemin** :",
   ["Les **fenêtres guide** expliquent chaque page la première fois que vous l'ouvrez (voir « Vos préférences »).",
    "Passez la souris sur un bouton : une **info-bulle** dit ce qu'il fait.",
@@ -8563,7 +8563,7 @@ GEN = [
   ["**Git**, installed on the computer (free, at git-scm.com). You will never use it yourself: Sloop takes care of it.",
    "A **GitHub account** (free), to put your files online.",
    "Sloop opens in your browser, but everything happens on your computer: nobody else can reach it. Closing the tab stops Sloop."],
-  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** button in the status bar, or **Ctrl + Alt + S**."),
+  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**."),
   "**Help along the way**:",
   ["**Guide windows** explain each page the first time you open it (see “Your preferences”).",
    "Hover over a button: a **tooltip** says what it does.",
@@ -8826,7 +8826,7 @@ GES = [
   ["**Git**, instalado en el ordenador (gratis, en git-scm.com). Nunca tendrá que usarlo usted: Sloop se encarga.",
    "Una **cuenta de GitHub** (gratis), para subir sus archivos.",
    "Sloop se abre en su navegador, pero todo ocurre en su ordenador: nadie más tiene acceso. Cerrar la pestaña detiene Sloop."],
-  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**."),
+  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**."),
   "**Ayuda por el camino**:",
   ["Las **ventanas de guía** explican cada página la primera vez que la abre (vea «Sus preferencias»).",
    "Pase el ratón sobre un botón: una **información emergente** dice lo que hace.",

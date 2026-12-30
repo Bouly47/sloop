@@ -112,6 +112,29 @@
           "markdownDescription": "%cfg.barre%"
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sloop",
+          "title": "Sloop",
+          "icon": "media/sloop.svg"
+        }
+      ]
+    },
+    "views": {
+      "sloop": [
+        {
+          "id": "sloop.accueil",
+          "name": "%vue.accueil%"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "sloop.accueil",
+        "contents": "%vue.texte%"
+      }
+    ]
   }
 }

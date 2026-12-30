@@ -8,7 +8,8 @@ vous voyez ce qui a changé, vous écrivez un message (Sloop vous en propose un)
 
 ## Ouvrir Sloop
 
-- Cliquez sur **Sloop** dans la barre du bas, ou appuyez sur **Ctrl + Alt + S** (Mac : Cmd + Alt + S).
+- Cliquez sur l'icône **Sloop** (un voilier) dans la barre de gauche.
+- Ou cliquez sur **Sloop** dans la barre du bas, à gauche, ou appuyez sur **Ctrl + Alt + S** (Mac : Cmd + Alt + S).
 - Clic droit sur un dossier dans l'Explorateur : **Ouvrir avec Sloop**.
 - Dans la vue **Contrôle de code source**, le bouton Sloop en haut.
 - Palette de commandes (Ctrl + Maj + P) : **Sloop : Ouvrir Sloop**, **Ouvrir Sloop dans le navigateur**, **Arrêter Sloop**.
@@ -19,6 +20,8 @@ La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous dema
 
 - **Git** (gratuit, sur git-scm.com).
 - **Python 3** (gratuit, sur python.org ; sous Windows, cochez « Add python.exe to PATH »).
+  L'extension prend d'abord le Python que VS Code utilise déjà (affiché en bas à droite) ; sinon elle le cherche
+  dans le PATH et dans les dossiers habituels.
   Sans Python, indiquez le programme **Sloop-Windows.exe** : l'extension vous le propose.
 
 ## Réglages (Fichier › Préférences › Paramètres, puis « Sloop »)

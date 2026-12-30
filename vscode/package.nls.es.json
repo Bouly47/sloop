@@ -7,5 +7,7 @@
  "cfg.python": "Ruta de Python 3 (vacío: Sloop busca `py`, `python3` o `python`).",
  "cfg.programme": "Ruta del programa Sloop (por ejemplo `Sloop-Windows.exe`). Se usa en lugar de Python si está lleno, o si no se encuentra Python.",
  "cfg.dansVSCode": "Mostrar Sloop en una pestaña de VS Code. Desmarque para abrirlo en su navegador.",
- "cfg.barre": "Mostrar el botón **Sloop** en la barra inferior."
+ "cfg.barre": "Mostrar el botón **Sloop** en la barra inferior.",
+ "vue.accueil": "Sloop",
+ "vue.texte": "Sloop pone sus archivos a salvo en GitHub.\n[Abrir Sloop](command:sloop.ouvrir)\nAtajo: Ctrl + Alt + S. También puede pulsar **Sloop** en la barra inferior, a la izquierda."
 }
