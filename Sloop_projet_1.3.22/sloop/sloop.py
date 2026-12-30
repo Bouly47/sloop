@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.8"
+VERSION = "1.6.9"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3757,7 +3757,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .gtg::before{content:"";flex:none;width:14px;height:14px;border-radius:3px;border:1.5px solid var(--mute);box-sizing:border-box}
 .gtg[aria-pressed=true]::before{background:#0a2a5c;border-color:#0a2a5c;content:"✓";color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;line-height:1}
 .gtg:hover{background:var(--sel)}@media(max-width:1200px){.gtg{font-size:0;gap:0;padding:0 11px}}
-.pgbtn{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 12px;font-size:12px;color:var(--ink)}.pgbtn::before{content:"?";display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:50%;background:#0a2a5c;color:#fff;font-weight:700;font-size:11px}
+.pgbtn{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 12px;font-size:12px;color:var(--ink)}.line .pgbtn{font-size:14px;padding:5px 14px;white-space:nowrap}.pgbtn::before{content:"?";display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:50%;background:#0a2a5c;color:#fff;font-weight:700;font-size:11px}
 dialog{position:fixed}dialog>.pgq{position:absolute;top:12px;right:12px;width:26px;height:26px;padding:0;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#0a2a5c;color:#fff;border:0;z-index:2}
 dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:none}dialog>.pgq+*:not(form){padding-right:34px;box-sizing:border-box}dialog>.pgq+form>h3:first-child{padding-right:34px}
 .pgd{width:min(640px,94vw)}.pgb{max-height:60vh;overflow:auto;line-height:1.55}.pgb table{border-collapse:collapse;width:100%}.pgb th,.pgb td{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}.pgb th{width:34%;font-weight:600}
@@ -3868,7 +3868,7 @@ function pgOpen(sec,auto){const box=document.createElement("div");box.innerHTML=
   const h=t.querySelector("h4");$("pgt").textContent="Guide : "+(h?h.textContent:"");if(h)h.remove();$("pgb").replaceChildren(...t.childNodes);$("pgb").scrollTop=0;$("pgauto").checked=pgOn();$("pgd").dataset.sec=sec;
   if(!$("pgd").open)$("pgd").showModal();if(!GD.seen.includes("s"+sec)){GD.seen.push("s"+sec);api("guide",{seen:"s"+sec}).catch(()=>{})}}
 function pgAuto(){if(!pgOn()||busy||$("helpd").open||$("pgd").open)return;const sec=pgSec();if(!sec||sec===1||GD.seen.includes("s"+sec))return;pgOpen(sec,true)}
-function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page » en bas de l'écran.":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.","ok")}
+function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.","ok")}
 function pgDraw(){const on=pgOn();document.body.classList.toggle("nopg",!on);if($("gpages"))$("gpages").checked=on;if($("ptoggle"))$("ptoggle").setAttribute("aria-pressed",on)}
 function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.","ok")}
 async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force,pages:r.guide.pages!==false,seen:r.guide.seen||[]};pgDraw();const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
@@ -3913,7 +3913,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   try{await act("open")}catch(e){if(quiet)throw e;let ok=false;if(prev&&prev!==p)try{await open(prev,false,true);history.replaceState({r:prev},"");ok=true}catch{}if(!ok)await start([p]);throw e}
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
-let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G)}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
+let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DESC.clear();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
   $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
@@ -5501,7 +5501,7 @@ Guide de cette page⇒Guide for this page
 Guide de cette fenêtre⇒Guide for this window
 Guide : ⇒Guide: 
 Ouvre la fenêtre guide qui explique les fonctions de cette page.⇒Opens the guide window that explains this page's functions.
-Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page » en bas de l'écran.⇒The guide windows are shown: a “?” button at the top of each window and “Guide for this page” at the bottom of the screen.
+Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).⇒The guide windows are shown: a “?” button at the top of each window and “Guide for this page”, just before “Save to my computer” (on the repositories screen: bottom left).
 Les fenêtres guide sont masquées. Pour les revoir : menu Plus › « Afficher les fenêtres guide », ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: More menu › “Show the guide windows”, or the box at the bottom of the help.
 Fichier chargé :⇒File loaded:
 Chargement de « ⇒Loading “
@@ -6553,7 +6553,7 @@ Guide de cette page⇒Guía de esta página
 Guide de cette fenêtre⇒Guía de esta ventana
 Guide : ⇒Guía: 
 Ouvre la fenêtre guide qui explique les fonctions de cette page.⇒Abre la ventana de guía que explica las funciones de esta página.
-Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page » en bas de l'écran.⇒Las ventanas de guía se muestran: un botón «?» arriba de cada ventana y «Guía de esta página» abajo de la pantalla.
+Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).⇒Las ventanas de guía se muestran: un botón «?» arriba de cada ventana y «Guía de esta página», justo antes de «Guardar en mi ordenador» (en la pantalla de repositorios: abajo a la izquierda).
 Les fenêtres guide sont masquées. Pour les revoir : menu Plus › « Afficher les fenêtres guide », ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: menú Más › «Mostrar las ventanas de guía», o la casilla al pie de la ayuda.
 Fichier chargé :⇒Archivo cargado:
 Chargement de « ⇒Cargando «
@@ -6625,7 +6625,7 @@ GUIDE = {
    "Fermer l'onglet du navigateur arrête Sloop.",
    "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : la case « Afficher le guide « Pour commencer » » en bas de cette aide.",
    "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue au milieu de la fenêtre dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps.",
-   "**Fenêtres guide** : la première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Pour la revoir : le bouton « ? » en haut à droite de chaque fenêtre, ou « Guide de cette page » en bas de l'écran. Pour les afficher ou les masquer : la case « Afficher les fenêtres guide » (dans la fenêtre guide ou en bas de cette aide), ou le bouton **Fenêtres guide** à droite, sur la ligne de « Fichiers du projet » (sur l'écran des dépôts : à droite du titre)."]]),
+   "**Fenêtres guide** : la première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Pour la revoir : le bouton « ? » en haut à droite de chaque fenêtre, ou « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche). Pour les afficher ou les masquer : la case « Afficher les fenêtres guide » (dans la fenêtre guide ou en bas de cette aide), ou le bouton **Fenêtres guide** à droite, sur la ligne de « Fichiers du projet » (sur l'écran des dépôts : à droite du titre)."]]),
  ("Les mots à connaître", [[
   ("Dépôt", "Un dossier de projet suivi par Git, par exemple « Site-du-chalet »."),
   ("Enregistrer", "Garder une version de vos fichiers sur votre ordinateur, avec un message qui dit ce que vous avez changé."),
@@ -6792,7 +6792,7 @@ GUIDE = {
    "Closing the browser tab stops Sloop.",
    "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: the “Show the “Getting started” guide” box at the bottom of this help.",
    "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble in the middle of the window says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile.",
-   "**Guide windows**: the first time you open a page or a window, a guide window explains its functions. To see it again: the “?” button at the top right of each window, or “Guide for this page” at the bottom of the screen. To show or hide them: the “Show the guide windows” box (in the guide window or at the bottom of this help), or the **Guide windows** button on the right, on the “Project files” row (on the repositories screen: right of the title)."]]),
+   "**Guide windows**: the first time you open a page or a window, a guide window explains its functions. To see it again: the “?” button at the top right of each window, or “Guide for this page”, just before “Save to my computer” (on the repositories screen: bottom left). To show or hide them: the “Show the guide windows” box (in the guide window or at the bottom of this help), or the **Guide windows** button on the right, on the “Project files” row (on the repositories screen: right of the title)."]]),
  ("Words to know", [[
   ("Repository", "A project folder tracked by Git, for example “Cabin-website”."),
   ("Save", "Keep a version of your files on your computer, with a message saying what you changed."),
@@ -6960,7 +6960,7 @@ GUIDE = {
    "Cerrar la pestaña del navegador detiene Sloop.",
    "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: la casilla «Mostrar la guía «Para empezar»» al pie de esta ayuda.",
    "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul en el centro de la ventana indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto.",
-   "**Ventanas de guía**: la primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Para volver a verla: el botón «?» arriba a la derecha de cada ventana, o «Guía de esta página» abajo de la pantalla. Para mostrarlas u ocultarlas: la casilla «Mostrar las ventanas de guía» (en la ventana de guía o al pie de esta ayuda), o el botón **Ventanas de guía** a la derecha, en la fila de «Archivos del proyecto» (en la pantalla de repositorios: a la derecha del título)."]]),
+   "**Ventanas de guía**: la primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Para volver a verla: el botón «?» arriba a la derecha de cada ventana, o «Guía de esta página», justo antes de «Guardar en mi ordenador» (en la pantalla de repositorios: abajo a la izquierda). Para mostrarlas u ocultarlas: la casilla «Mostrar las ventanas de guía» (en la ventana de guía o al pie de esta ayuda), o el botón **Ventanas de guía** a la derecha, en la fila de «Archivos del proyecto» (en la pantalla de repositorios: a la derecha del título)."]]),
  ("Palabras clave", [[
   ("Repositorio", "Una carpeta de proyecto seguida por Git, por ejemplo «Web-de-la-cabaña»."),
   ("Guardar", "Conservar una versión de sus archivos en su ordenador, con un mensaje que dice qué cambió."),
