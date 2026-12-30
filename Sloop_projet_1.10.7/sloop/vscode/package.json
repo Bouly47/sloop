@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.7",
+  "version": "1.10.12",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -63,6 +63,48 @@
         "command": "sloop.remettreGit",
         "title": "%cmd.remettreGit%",
         "category": "Sloop"
+      },
+      {
+        "command": "sloop.scm.enregistrerEnvoyer",
+        "title": "%cmd.scmEE%",
+        "category": "Sloop",
+        "icon": "$(check)"
+      },
+      {
+        "command": "sloop.scm.enregistrer",
+        "title": "%cmd.scmE%",
+        "category": "Sloop",
+        "icon": "$(save)"
+      },
+      {
+        "command": "sloop.scm.envoyer",
+        "title": "%cmd.scmPush%",
+        "category": "Sloop",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "sloop.scm.recuperer",
+        "title": "%cmd.scmPull%",
+        "category": "Sloop",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "sloop.scm.actualiser",
+        "title": "%cmd.scmRefresh%",
+        "category": "Sloop",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sloop.scm.annuler",
+        "title": "%cmd.scmDiscard%",
+        "category": "Sloop",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "sloop.scm.ouvrirFichier",
+        "title": "%cmd.scmOpen%",
+        "category": "Sloop",
+        "icon": "$(go-to-file)"
       }
     ],
     "menus": {
@@ -75,14 +117,77 @@
       ],
       "scm/title": [
         {
+          "command": "sloop.scm.enregistrerEnvoyer",
+          "group": "navigation@1",
+          "when": "scmProvider == sloop"
+        },
+        {
+          "command": "sloop.scm.actualiser",
+          "group": "navigation@2",
+          "when": "scmProvider == sloop"
+        },
+        {
           "command": "sloop.ouvrir",
-          "group": "navigation@90"
+          "group": "navigation@3",
+          "when": "scmProvider == sloop"
+        },
+        {
+          "command": "sloop.ouvrir",
+          "group": "navigation@90",
+          "when": "scmProvider != sloop"
+        },
+        {
+          "command": "sloop.scm.enregistrer",
+          "group": "1_sloop@1",
+          "when": "scmProvider == sloop"
+        },
+        {
+          "command": "sloop.scm.recuperer",
+          "group": "1_sloop@2",
+          "when": "scmProvider == sloop"
+        },
+        {
+          "command": "sloop.scm.envoyer",
+          "group": "1_sloop@3",
+          "when": "scmProvider == sloop"
         }
       ],
       "commandPalette": [
         {
           "command": "sloop.ouvrirDossier",
           "when": "false"
+        },
+        {
+          "command": "sloop.scm.annuler",
+          "when": "false"
+        },
+        {
+          "command": "sloop.scm.ouvrirFichier",
+          "when": "false"
+        }
+      ],
+      "scm/resourceState/inline": [
+        {
+          "command": "sloop.scm.ouvrirFichier",
+          "group": "inline@1",
+          "when": "scmProvider == sloop && scmResourceState != supprime"
+        },
+        {
+          "command": "sloop.scm.annuler",
+          "group": "inline@2",
+          "when": "scmProvider == sloop"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "sloop.scm.ouvrirFichier",
+          "group": "1@1",
+          "when": "scmProvider == sloop && scmResourceState != supprime"
+        },
+        {
+          "command": "sloop.scm.annuler",
+          "group": "1@2",
+          "when": "scmProvider == sloop"
         }
       ]
     },
@@ -115,6 +220,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%cfg.barre%"
+        },
+        "sloop.controleSource": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.scm%"
         }
       }
     },

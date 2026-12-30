@@ -30,12 +30,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.11"
+VERSION = "1.10.12"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
 PORT = int(os.environ.get("DEPOT_GIT_PORT", "8765"))
-TOKEN = secrets.token_urlsafe(24)
+TOKEN = (os.environ.get("DEPOT_GIT_JETON") or "") if len(os.environ.get("DEPOT_GIT_JETON") or "") >= 32 else secrets.token_urlsafe(24)
 LOCK = threading.Lock()
 MAX_DIFF = 200_000
 BIG_FILE = 50 * 1024 * 1024
@@ -8300,7 +8300,7 @@ GFR = [
   ["**Git**, installé sur l'ordinateur (gratuit, sur git-scm.com). Vous n'aurez jamais à l'utiliser vous-même : Sloop s'en occupe.",
    "Un **compte GitHub** (gratuit), pour envoyer vos fichiers en ligne.",
    "Sloop s'ouvre dans votre navigateur, mais tout se passe sur votre ordinateur : personne d'autre n'y a accès. Fermer l'onglet arrête Sloop."],
-  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**."),
+  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**. Dans « Contrôle de code source », Sloop a aussi sa liste : fichiers changés, message proposé, Enregistrer et envoyer ; et des lettres en couleur à côté des fichiers dans l'Explorateur."),
   "**Pour vous aider en chemin** :",
   ["Les **fenêtres guide** expliquent chaque page la première fois que vous l'ouvrez (voir « Vos préférences »).",
    "Passez la souris sur un bouton : une **info-bulle** dit ce qu'il fait.",
@@ -8563,7 +8563,7 @@ GEN = [
   ["**Git**, installed on the computer (free, at git-scm.com). You will never use it yourself: Sloop takes care of it.",
    "A **GitHub account** (free), to put your files online.",
    "Sloop opens in your browser, but everything happens on your computer: nobody else can reach it. Closing the tab stops Sloop."],
-  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**."),
+  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**. In “Source Control”, Sloop also has its list: changed files, the proposed message, Save and push; and coloured letters next to files in the Explorer."),
   "**Help along the way**:",
   ["**Guide windows** explain each page the first time you open it (see “Your preferences”).",
    "Hover over a button: a **tooltip** says what it does.",
@@ -8826,7 +8826,7 @@ GES = [
   ["**Git**, instalado en el ordenador (gratis, en git-scm.com). Nunca tendrá que usarlo usted: Sloop se encarga.",
    "Una **cuenta de GitHub** (gratis), para subir sus archivos.",
    "Sloop se abre en su navegador, pero todo ocurre en su ordenador: nadie más tiene acceso. Cerrar la pestaña detiene Sloop."],
-  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**."),
+  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**. En «Control de código fuente», Sloop también tiene su lista: archivos cambiados, mensaje propuesto, Guardar y enviar; y letras de color junto a los archivos en el Explorador."),
   "**Ayuda por el camino**:",
   ["Las **ventanas de guía** explican cada página la primera vez que la abre (vea «Sus preferencias»).",
    "Pase el ratón sobre un botón: una **información emergente** dice lo que hace.",
@@ -9362,6 +9362,23 @@ class Presence:
 PRESENCE = Presence()
 
 
+def code_message():
+    """Le code de la page qui écrit le message proposé (« Ajoute 2 fichiers… »), dans la langue choisie.
+    L'extension Visual Studio Code s'en sert pour proposer exactement le même message que la page."""
+    js = max(re.findall(r"<script>(.*?)</script>", page(), re.S), key=len)
+    blocs, cur = [], []
+    for ligne in js.split("\n"):
+        if ligne and not ligne[0].isspace() and cur:
+            blocs.append("\n".join(cur))
+            cur = []
+        cur.append(ligne)
+    blocs.append("\n".join(cur))
+    voulus = (r"^const pl=", r"^function sugBuild\(", r"^const QW=", r"^function quoiTxt\(", r"^const type=",
+              r"^const ext=", r"\bKIND=\{", r"^for\(const k in KIND\)")
+    pris = [b for b in blocs if any(re.search(v, b) for v in voulus)]
+    return "\n".join(pris) + "\n;globalThis.sloopMessage=sugBuild;\n"
+
+
 class Serveur(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -9384,6 +9401,8 @@ class Serveur(BaseHTTPRequestHandler):
 
     def do_GET(self):
         chemin, _, requete = self.path.partition("?")
+        if chemin == "/message.js" and self.hote_ok():
+            return self.repondre(200, code_message(), "text/javascript")
         if chemin != "/" or not self.hote_ok():
             return self.repondre(404, "Introuvable", "text/plain")
         self.repondre(200, page(), "text/html", cadre="vscode=1" in requete.split("&"))

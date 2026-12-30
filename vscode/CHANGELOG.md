@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 1.10.12
+- **Le contrôle de code source de Sloop** : dans la vue « Contrôle de code source », Sloop a sa propre liste des
+  fichiers changés, la case « Qu'avez-vous changé ? » déjà remplie avec le message proposé par Sloop, et les boutons
+  Enregistrer et envoyer, Actualiser, Ouvrir Sloop (et dans « … » : Enregistrer seulement, Récupérer, Envoyer).
+- Un clic sur un fichier montre ses changements côte à côte. Boutons Ouvrir le fichier et Annuler mes changements.
+- **Les lettres de Sloop** à côté des fichiers dans l'Explorateur (N nouveau, M modifié, R renommé, C conflit),
+  en couleur, jusque sur les dossiers ; et les traits de couleur dans la marge de l'éditeur.
+- La branche et les enregistrements à envoyer s'affichent dans la barre du bas.
+
 ## 1.10.11
 - Après l'installation, Sloop propose une fois de cacher le Git intégré de VS Code (vue « Contrôle de code source »,
   lettres U et M), pour ne pas avoir deux fois les mêmes boutons. Commande « Sloop : Remettre le Git de VS Code » pour revenir.

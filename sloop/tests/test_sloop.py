@@ -982,3 +982,22 @@ class TestV1103(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestV11012(unittest.TestCase):
+    def test_v11012_message_pour_vscode(self):
+        code = g.code_message()
+        self.assertIn("function sugBuild(", code)
+        self.assertIn("globalThis.sloopMessage", code)
+        noeud = shutil.which("node")
+        if not noeud:
+            self.skipTest("Node.js absent : le code n'est pas exécuté")
+        d = Path(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+        (d / "a.txt").write_text("un\n", encoding="utf-8")
+        f = g.decrire(str(d), ["a.txt"], None)["files"]
+        js = d / "m.js"
+        js.write_text(code + "\nconsole.log(sloopMessage(%s))" % json.dumps(f), encoding="utf-8")
+        r = subprocess.run([noeud, str(js)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("a.txt", r.stdout)

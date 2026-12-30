@@ -16,6 +16,25 @@ vous voyez ce qui a changé, vous écrivez un message (Sloop vous en propose un)
 
 La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous demande s'il doit commencer à le suivre.
 
+## Le contrôle de code source de Sloop
+
+Dans la vue **Contrôle de code source** (Ctrl + Maj + G), Sloop a sa propre liste :
+
+- les **fichiers changés**, avec Nouveau, Modifié, Supprimé, Renommé ou Conflit ;
+- la case **« Qu'avez-vous changé ? »**, déjà remplie avec le message proposé par Sloop (ce que vous écrivez n'est
+  jamais remplacé) ;
+- en haut : **Enregistrer et envoyer** (ou Ctrl + Entrée dans la case), **Actualiser**, **Ouvrir Sloop** ; dans « … » :
+  Enregistrer seulement, Récupérer, Envoyer ;
+- un clic sur un fichier montre ses changements **côte à côte** ; à côté de chaque fichier : Ouvrir le fichier et
+  **Annuler mes changements** (une copie va dans la corbeille de Sloop).
+
+Dans l'**Explorateur**, une lettre en couleur s'affiche à côté de chaque fichier changé (N nouveau, M modifié,
+R renommé, C conflit), et les dossiers qui en contiennent prennent la couleur. Dans l'éditeur, des **traits de
+couleur dans la marge** montrent les lignes ajoutées ou changées depuis le dernier enregistrement.
+
+C'est vraiment Sloop qui enregistre et envoie : même message, même corbeille, et la dernière action se défait dans
+Sloop (Ctrl + Z). Pour les branches, l'historique, les outils et les conflits : **Ouvrir Sloop**.
+
 ## Ce qu'il faut sur l'ordinateur
 
 - **Git** (gratuit, sur git-scm.com).
@@ -35,9 +54,8 @@ La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous dema
 
 ## Bon à savoir
 
-- Après l'installation, Sloop propose une fois de cacher le Git intégré de VS Code (« Contrôle de code source »).
-  Si vous dites oui, son icône peut aussi être retirée : clic droit dessus, puis « Masquer ». Pour tout remettre :
-  commande **Sloop : Remettre le Git de VS Code**.
+- Après l'installation, Sloop propose une fois de cacher le Git intégré de VS Code, pour ne pas avoir deux listes
+  dans « Contrôle de code source ». Pour le remettre : commande **Sloop : Remettre le Git de VS Code**.
 
 - Sloop tourne seulement sur votre ordinateur : personne d'autre n'y a accès.
 - Fermer l'onglet Sloop arrête Sloop au bout de quelques secondes.

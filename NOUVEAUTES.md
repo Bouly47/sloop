@@ -1,5 +1,19 @@
 # Nouveautés de Sloop
 
+## 1.10.12 — Le contrôle de code source de Sloop dans VS Code
+- **Vue « Contrôle de code source »** : l'extension y ajoute la liste de Sloop. Fichiers changés, case « Qu'avez-vous
+  changé ? » remplie avec le message proposé par Sloop (jamais par-dessus ce que vous avez écrit), Enregistrer et
+  envoyer (aussi Ctrl + Entrée), Actualiser, Ouvrir Sloop, et dans « … » : Enregistrer seulement, Récupérer, Envoyer.
+  Un clic sur un fichier montre ses changements côte à côte ; Annuler mes changements met une copie dans la corbeille.
+- **Explorateur de VS Code** : une lettre en couleur à côté de chaque fichier changé (N, M, R, C ; en anglais A, M, R, C),
+  et la couleur remonte sur les dossiers. **Éditeur** : des traits de couleur dans la marge pour les lignes changées.
+- **Barre du bas** : la branche, et le nombre d'enregistrements pas encore envoyés.
+- Pour cela, Sloop donne à l'extension le code qui écrit le message proposé (adresse `/message.js`) : le message est
+  exactement le même que dans Sloop, dans la même langue. L'extension parle à Sloop avec une clé secrète qu'elle
+  choisit elle-même à chaque démarrage.
+- L'extension garde Sloop ouvert tant que VS Code est ouvert.
+- Nouveau test : le code du message fonctionne seul (avec Node.js, quand il est installé).
+
 ## 1.10.11 — Extension VS Code : un seul Git à l'écran
 - Après l'installation, l'extension propose **une seule fois** de cacher le Git intégré de VS Code (vue « Contrôle
   de code source », lettres U et M à côté des fichiers). Rien ne change sans votre « Oui ». Pour revenir en arrière :

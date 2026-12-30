@@ -10,5 +10,13 @@
  "cfg.barre": "Show the **Sloop** button in the status bar at the bottom.",
  "vue.accueil": "Sloop",
  "vue.texte": "Sloop puts your files safely on GitHub.\n[Open Sloop](command:sloop.ouvrir)\nShortcut: Ctrl + Alt + S. You can also click **Sloop** in the status bar at the bottom left.",
- "cmd.remettreGit": "Restore VS Code Git"
+ "cmd.remettreGit": "Restore VS Code Git",
+ "cmd.scmEE": "Save and push",
+ "cmd.scmE": "Save only",
+ "cmd.scmPush": "Push",
+ "cmd.scmPull": "Pull",
+ "cmd.scmRefresh": "Refresh",
+ "cmd.scmDiscard": "Undo my changes",
+ "cmd.scmOpen": "Open the file",
+ "cfg.scm": "Show Sloop in the **Source Control** view: changed files, the message Sloop proposes, Save and push, and the letters next to files in the Explorer. Restart VS Code after changing it."
 }

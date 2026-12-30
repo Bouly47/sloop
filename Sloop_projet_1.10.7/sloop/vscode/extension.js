@@ -7,6 +7,8 @@ const net = require("net");
 const http = require("http");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
+const vm = require("vm");
 
 const TXT = {
   fr: {
@@ -24,10 +26,10 @@ const TXT = {
     ferme: "Sloop s'est fermé. Cliquez sur « Sloop » dans la barre du bas pour le rouvrir.",
     rouvrir: "Rouvrir",
     details: "Détails",
-    gitQ: "Sloop s'occupe de Git pour vous. Voulez-vous cacher le Git intégré de VS Code (vue « Contrôle de code source », lettres U et M à côté des fichiers) pour ne pas avoir deux fois les mêmes boutons ?",
+    gitQ: "Sloop a maintenant sa propre liste dans « Contrôle de code source », avec ses lettres à côté des fichiers. Voulez-vous cacher le Git intégré de VS Code pour ne pas avoir deux listes ?",
     gitOui: "Oui, laisser Sloop s'en occuper",
     gitNon: "Non, garder les deux",
-    gitFait: "Le Git de VS Code est caché. Pour retirer aussi son icône : clic droit sur l'icône « Contrôle de code source » à gauche, puis « Masquer ». Pour le remettre : commande « Sloop : Remettre le Git de VS Code ».",
+    gitFait: "Le Git de VS Code est caché : « Contrôle de code source » montre maintenant seulement Sloop. Pour le remettre : commande « Sloop : Remettre le Git de VS Code ».",
     gitRemis: "Le Git de VS Code est de nouveau actif.",
   },
   en: {
@@ -45,10 +47,10 @@ const TXT = {
     ferme: "Sloop has closed. Click “Sloop” in the status bar to open it again.",
     rouvrir: "Reopen",
     details: "Details",
-    gitQ: "Sloop takes care of Git for you. Do you want to hide VS Code's built-in Git (the “Source Control” view, the U and M letters next to files) so you don't have the same buttons twice?",
+    gitQ: "Sloop now has its own list in “Source Control”, with its letters next to files. Do you want to hide VS Code's built-in Git so you don't have two lists?",
     gitOui: "Yes, let Sloop handle it",
     gitNon: "No, keep both",
-    gitFait: "VS Code's Git is hidden. To also remove its icon: right-click the “Source Control” icon on the left, then “Hide”. To bring it back: the command “Sloop: Restore VS Code Git”.",
+    gitFait: "VS Code's Git is hidden: “Source Control” now shows only Sloop. To bring it back: the command “Sloop: Restore VS Code Git”.",
     gitRemis: "VS Code's Git is active again.",
   },
   es: {
@@ -66,10 +68,10 @@ const TXT = {
     ferme: "Sloop se cerró. Pulse «Sloop» en la barra inferior para abrirlo de nuevo.",
     rouvrir: "Volver a abrir",
     details: "Detalles",
-    gitQ: "Sloop se ocupa de Git por usted. ¿Quiere ocultar el Git integrado de VS Code (la vista «Control de código fuente», las letras U y M junto a los archivos) para no tener dos veces los mismos botones?",
+    gitQ: "Sloop ahora tiene su propia lista en «Control de código fuente», con sus letras junto a los archivos. ¿Quiere ocultar el Git integrado de VS Code para no tener dos listas?",
     gitOui: "Sí, que Sloop se encargue",
     gitNon: "No, conservar los dos",
-    gitFait: "El Git de VS Code está oculto. Para quitar también su icono: clic derecho en el icono «Control de código fuente» a la izquierda y luego «Ocultar». Para recuperarlo: el comando «Sloop: Restaurar el Git de VS Code».",
+    gitFait: "El Git de VS Code está oculto: «Control de código fuente» muestra ahora solo Sloop. Para recuperarlo: el comando «Sloop: Restaurar el Git de VS Code».",
     gitRemis: "El Git de VS Code vuelve a estar activo.",
   },
 };
@@ -85,6 +87,7 @@ let PANEL = null;      // onglet Sloop
 let DOSSIER = "";      // dossier affiché dans l'onglet
 let BARRE = null;      // bouton de la barre du bas
 let ARRET_VOULU = false;
+let SCM = null;        // contrôle de code source de Sloop
 
 function reglage(nom) {
   return vscode.workspace.getConfiguration("sloop").get(nom);
@@ -222,8 +225,14 @@ function pret(port, delai) {
 
 // ---------- Démarrer et arrêter ----------
 
-async function demarrer() {
-  if (SRV && SRV.proc.exitCode === null) return SRV;
+let DEMARRAGE = null;
+function demarrer(discret) {
+  if (SRV && SRV.proc.exitCode === null) return Promise.resolve(SRV);
+  if (!DEMARRAGE) DEMARRAGE = demarrer1(discret).finally(() => { DEMARRAGE = null; });
+  return DEMARRAGE;
+}
+
+async function demarrer1(discret) {
   const c = await commandeSloop();
   if (!c) {
     const r = await vscode.window.showErrorMessage(t("pasPython"), t("installer"), t("choisirProg"), t("reglages"));
@@ -240,24 +249,27 @@ async function demarrer() {
     return null;
   }
   const port = await portLibre();
-  const env = { ...process.env, DEPOT_GIT_PORT: String(port), PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
+  const jeton = crypto.randomBytes(32).toString("hex");
+  const env = { ...process.env, DEPOT_GIT_PORT: String(port), DEPOT_GIT_JETON: jeton, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
   const proc = cp.spawn(c.cmd, c.args, { env, windowsHide: true, cwd: CTX.extensionPath });
-  const srv = { proc, port, sortie: "" };
+  const srv = { proc, port, jeton, sortie: "" };
   const garder = (d) => { srv.sortie = (srv.sortie + d.toString()).slice(-4000); };
   proc.stdout.on("data", garder);
   proc.stderr.on("data", garder);
   proc.on("error", (e) => garder(String(e)));
   proc.on("exit", () => {
     if (SRV === srv) SRV = null;
-    if (!ARRET_VOULU && PANEL) {
+    if (SCM) SCM.serveurArrete();
+    if (!ARRET_VOULU && (PANEL || SCM)) {
       vscode.window.showInformationMessage(t("ferme"), t("rouvrir")).then((r) => { if (r) ouvrir(DOSSIER); });
     }
   });
   ARRET_VOULU = false;
   SRV = srv;
-  const ok = await vscode.window.withProgress(
+  const ok = discret ? await pret(port, 30000) : await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: t("demarre") },
     () => pret(port, 30000));
+  if (ok && proc.exitCode === null) garderEnVie(srv);
   if (!ok || proc.exitCode !== null) {
     arreter(true);
     const r = await vscode.window.showErrorMessage(t("pasDemarre"), t("details"));
@@ -268,6 +280,18 @@ async function demarrer() {
     return null;
   }
   return srv;
+}
+
+// Garde Sloop ouvert tant que VS Code l'est (Sloop s'arrête tout seul quand plus personne ne l'utilise).
+function garderEnVie(srv) {
+  if (SRV !== srv || srv.proc.exitCode !== null) return;
+  const req = http.request({ host: "127.0.0.1", port: srv.port, path: "/vie", method: "POST",
+    headers: { "X-Token": srv.jeton, "X-Page": "vscode", "Content-Length": 0 } }, (res) => {
+    res.on("data", () => {});
+    res.on("end", () => setTimeout(() => garderEnVie(srv), 2000));
+  });
+  req.on("error", () => setTimeout(() => garderEnVie(srv), 3000));
+  req.end();
 }
 
 function arreter(silencieux) {
@@ -367,8 +391,8 @@ function barre() {
 
 // Une seule fois, après l'installation : proposer de cacher le Git intégré de VS Code.
 async function proposerCacherGit() {
-  if (CTX.globalState.get("sloop.gitPropose")) return;
-  await CTX.globalState.update("sloop.gitPropose", true);
+  if (CTX.globalState.get("sloop.gitPropose2")) return;
+  await CTX.globalState.update("sloop.gitPropose2", true);
   const g = vscode.workspace.getConfiguration("git");
   if (g.get("enabled") === false) return;
   const r = await vscode.window.showInformationMessage(t("gitQ"), t("gitOui"), t("gitNon"));
@@ -410,6 +434,19 @@ function activate(context) {
     if (e.visible && !PANEL) vscode.commands.executeCommand("sloop.ouvrir");
   }));
   barre();
+  if (reglage("controleSource") !== false) {
+    const { ControleSloop } = require("./scm");
+    SCM = new ControleSloop(context, { demarrer, langue: LANGUE, texte: t });
+    const c = (n, f) => context.subscriptions.push(vscode.commands.registerCommand(n, f));
+    c("sloop.scm.enregistrerEnvoyer", (a) => SCM.enregistrer(a, true));
+    c("sloop.scm.enregistrer", (a) => SCM.enregistrer(a, false));
+    c("sloop.scm.envoyer", (a) => SCM.simple(a, "push", SCM.t("envoi"), SCM.t("okPush")));
+    c("sloop.scm.recuperer", (a) => SCM.simple(a, "pull", SCM.t("recup"), SCM.t("okPull")));
+    c("sloop.scm.actualiser", () => SCM.actualiser());
+    c("sloop.scm.annuler", (...r) => SCM.annuler(...r));
+    c("sloop.scm.ouvrirFichier", (...r) => SCM.ouvrirFichier(...r));
+    SCM.depart().catch(() => {});
+  }
   setTimeout(() => { proposerCacherGit().catch(() => {}); }, 3000);
 }
 

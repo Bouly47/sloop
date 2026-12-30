@@ -10,5 +10,13 @@
  "cfg.barre": "Afficher le bouton **Sloop** dans la barre du bas.",
  "vue.accueil": "Sloop",
  "vue.texte": "Sloop met vos fichiers en sécurité sur GitHub.\n[Ouvrir Sloop](command:sloop.ouvrir)\nRaccourci : Ctrl + Alt + S. Vous pouvez aussi cliquer sur **Sloop** dans la barre du bas, à gauche.",
- "cmd.remettreGit": "Remettre le Git de VS Code"
+ "cmd.remettreGit": "Remettre le Git de VS Code",
+ "cmd.scmEE": "Enregistrer et envoyer",
+ "cmd.scmE": "Enregistrer seulement",
+ "cmd.scmPush": "Envoyer",
+ "cmd.scmPull": "Récupérer",
+ "cmd.scmRefresh": "Actualiser",
+ "cmd.scmDiscard": "Annuler mes changements",
+ "cmd.scmOpen": "Ouvrir le fichier",
+ "cfg.scm": "Afficher Sloop dans la vue **Contrôle de code source** : fichiers changés, message proposé par Sloop, Enregistrer et envoyer, et les lettres à côté des fichiers dans l'Explorateur. Redémarrez VS Code après un changement."
 }
