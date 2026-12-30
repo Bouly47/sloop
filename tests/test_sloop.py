@@ -1,4 +1,5 @@
 """Tests exécutés sous Windows, Mac et Linux à chaque fabrication."""
+import json
 import os
 import shutil
 import stat
@@ -765,6 +766,90 @@ class Depot(unittest.TestCase):
         self.assertIn("main", log[0]["heads"])
         self.assertTrue(any("menu" in c["heads"] for c in log))
         self.assertEqual(self.a("branches")["default"], "main")
+
+    def test_v18_espaces_et_lignes_autour(self):
+        self.ecrire("a.py", "def f():\n    return 1\n" + "".join("%d\n" % i for i in range(40)))
+        self.a("commit", paths=["a.py"], message="base")
+        self.ecrire("a.py", "def f():\n        return 1\n" + "".join("%d\n" % i for i in range(40)).replace("20\n", "vingt\n"))
+        normal = self.a("diff", path="a.py")["diff"]
+        self.assertIn("+        return 1", normal)
+        sans = self.a("diff", path="a.py", ws=True)["diff"]
+        self.assertNotIn("+        return 1", sans)
+        self.assertIn("+vingt", sans)
+        tout = self.a("diff", path="a.py", ctx=-1)["diff"]
+        self.assertIn(" 39", tout)
+        self.assertNotIn(" 39", normal)
+        self.ecrire("a.py", "def f():\n        return 1\n" + "".join("%d\n" % i for i in range(40)))
+        self.assertIn("Seuls des espaces", self.a("diff", path="a.py", ws=True)["diff"])
+
+    def test_v18_glisser_des_fichiers(self):
+        import base64
+        b = lambda t: base64.b64encode(t.encode()).decode()
+        self.ecrire("web/a.txt", "ancien")
+        self.a("commit", paths=["web/a.txt"], message="base")
+        fs = [{"path": "a.txt", "data": b("nouveau")}, {"path": "img/b.txt", "data": b("bé")}]
+        r = self.a("drop", dir=str(self.d / "web"), files=[{"path": f["path"]} for f in fs], check=True)
+        self.assertEqual(r["exists"], ["web/a.txt"])
+        r = self.a("drop", dir=str(self.d / "web"), files=fs)
+        self.assertEqual(r["count"], 1)
+        self.assertEqual((self.d / "web/a.txt").read_text("utf-8"), "ancien")
+        self.assertEqual((self.d / "web/img/b.txt").read_text("utf-8"), "bé")
+        r = self.a("drop", dir="web", files=fs, overwrite=True)
+        self.assertEqual((self.d / "web/a.txt").read_text("utf-8"), "nouveau")
+        self.assertTrue(any(x.read_text("utf-8") == "ancien" for x in Path(r["trash"]).rglob("a.txt")))
+        for mauvais in ("../dehors.txt", ".git/config", "a/../../x", "c:x"):
+            with self.assertRaises(Exception):
+                self.a("drop", dir="", files=[{"path": mauvais, "data": b("x")}])
+        with self.assertRaises(Exception):
+            self.a("drop", dir=str(self.t), files=[{"path": "x.txt", "data": b("x")}])
+        self.assertFalse((self.t / "dehors.txt").exists())
+
+    def test_v18_nouvelle_version(self):
+        f = self.t / "rel.json"
+        f.write_text(json.dumps({"tag_name": "v99.0.1", "html_url": "https://github.com/Bouly47/sloop/releases/tag/v99.0.1"}))
+        os.environ["DEPOT_GIT_MAJ_URL"] = f.as_uri()
+        self.addCleanup(os.environ.pop, "DEPOT_GIT_MAJ_URL", None)
+        r = g.api("newver", {"force": True})
+        self.assertTrue(r["newer"])
+        self.assertEqual(r["latest"], "99.0.1")
+        g.api("newverset", {"skip": "99.0.1"})
+        self.assertFalse(g.api("newver", {})["newer"])
+        g.api("newverset", {"off": True})
+        self.assertTrue(g.api("newver", {})["off"])
+        f.write_text(json.dumps({"tag_name": "v0.1"}))
+        self.assertFalse(g.api("newver", {"force": True})["newer"])
+
+    def test_v18_demandes_de_fusion(self):
+        self.a("settings", remote="https://github.com/moi/site.git")
+        rep = {
+            "/repos/moi/site/pulls?state=open&per_page=20": [{"number": 3, "title": "Menu", "html_url": "https://github.com/moi/site/pull/3",
+                                                             "head": {"ref": "menu", "sha": "abc"}, "base": {"ref": "main"},
+                                                             "user": {"login": "ami"}, "updated_at": "2026-12-29T10:00:00Z"}],
+            "/repos/moi/site/pulls/3/reviews?per_page=100": [{"user": {"login": "x"}, "state": "APPROVED"},
+                                                              {"user": {"login": "y"}, "state": "CHANGES_REQUESTED"}],
+            "/repos/moi/site/commits/abc/check-runs?per_page=100": {"check_runs": [{"status": "completed", "conclusion": "success"},
+                                                                                    {"status": "completed", "conclusion": "failure"}]},
+            "/repos/moi/site/commits/abc/status": {"statuses": [{"state": "pending"}]}}
+        vieux = (g.github, g.connexion_github)
+        g.github = lambda j, m, c, corps=None: (200, rep[c])
+        g.connexion_github = lambda repo, muet=False: ("jeton", None)
+        self.addCleanup(lambda: (setattr(g, "github", vieux[0]), setattr(g, "connexion_github", vieux[1])))
+        p = self.a("pulls")["pulls"][0]
+        self.assertEqual((p["number"], p["branch"], p["review"], p["checks"]), (3, "menu", "changes", "fail"))
+        self.assertEqual(p["counts"], {"ok": 1, "fail": 1, "run": 1})
+        self.assertEqual(p["updated"], "2026-12-29 10:00")
+
+    def test_v18_adresses_web(self):
+        os.environ["DEPOT_GIT_SANS_OUVRIR"] = "1"
+        self.addCleanup(os.environ.pop, "DEPOT_GIT_SANS_OUVRIR", None)
+        vieux = g.webbrowser.open
+        g.webbrowser.open = lambda u: True
+        self.addCleanup(setattr, g.webbrowser, "open", vieux)
+        for u in ("https://github.com/moi/site/pull/12", "https://github.com/moi/site/pulls",
+                  "https://github.com/Bouly47/sloop/releases/tag/v1.9.0"):
+            self.assertTrue(g.api("web", {"url": u})["ok"])
+        with self.assertRaises(Exception):
+            g.api("web", {"url": "https://exemple.com/pull/1"})
 
 if __name__ == "__main__":
     unittest.main()
