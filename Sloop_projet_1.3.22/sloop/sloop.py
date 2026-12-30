@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.12"
+VERSION = "1.6.14"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -2512,14 +2512,51 @@ def _numeros(morceaux, par=None):
     return res
 
 
-def _quoi(repo, d, lignes):
+def _decouper(texte):
+    lignes = texte.split("\n")
+    i = next((k for k, x in enumerate(lignes) if x.startswith("@@")), None)
+    if i is None or "Binary files" in texte:
+        return "", []
+    tete = "\n".join(lignes[:i]) + "\n"
+    morceaux, cur = [], []
+    for x in lignes[i:]:
+        if x.startswith("@@") and cur:
+            morceaux.append("\n".join(cur) + "\n")
+            cur = []
+        if x or cur:
+            cur.append(x)
+    if cur:
+        morceaux.append("\n".join(cur).rstrip("\n") + "\n")
+    return tete, morceaux
+
+
+def _morceaux_tous(repo, chemins):
+    """Les morceaux de changement de plusieurs fichiers en un seul appel à Git : {chemin: morceaux}."""
+    res = {}
+    if not chemins:
+        return res
+    texte = ""
+    for k in range(0, len(chemins), 80):
+        texte += git(repo, "-c", "core.quotePath=false", "diff", "-U3", "--no-color", "--no-ext-diff", "--no-renames", "HEAD",
+                     "--", *chemins[k:k + 80], check=False)[1] + "\n"
+    voulus = set(chemins)
+    for bloc in re.split(r"(?m)^(?=diff --git )", texte):
+        if not bloc.startswith("diff --git "):
+            continue
+        m = re.search(r"(?m)^\+\+\+ b/(.*?)\t?$", bloc) or re.search(r"(?m)^--- a/(.*?)\t?$", bloc)
+        if m and m.group(1) in voulus:
+            res[m.group(1)] = _decouper(bloc)[1]
+    return res
+
+
+def _quoi(repo, d, lignes, tous=None):
     p, etat = d["path"], d["state"]
     if d.get("binary"):
         return []
     if not _sorte(p):
         if etat in ("modifie", "conflit", "renomme") and a_commit(repo):
             try:
-                _, m = _morceaux(repo, p)
+                m = tous[p] if tous is not None and p in tous else _morceaux(repo, p)[1]
                 choix = (lignes or {}).get(p) if isinstance(lignes, dict) else None
                 if isinstance(choix, list):
                     par = {}
@@ -2539,7 +2576,7 @@ def _quoi(repo, d, lignes):
             texte = Path(repo, p).read_bytes().decode("utf-8", "replace").split("\n")[:5000]
             return analyser_changements(p, ["@@ -0,0 +1 @@\n" + "".join("+" + x + "\n" for x in texte)])
         if etat in ("modifie", "conflit", "renomme") and a_commit(repo):
-            _, m = _morceaux(repo, p)
+            m = tous[p] if tous is not None and p in tous else _morceaux(repo, p)[1]
             choix = (lignes or {}).get(p) if isinstance(lignes, dict) else None
             if isinstance(choix, list):
                 par = {}
@@ -2570,6 +2607,10 @@ def decrire(repo, paths, lignes=None):
             if len(parts) == 3:
                 nombres[parts[2]] = (None, None) if parts[0] == "-" else (int(parts[0]), int(parts[1]))
     res = []
+    try:
+        tous = _morceaux_tous(repo, [p for p in paths if p in infos and infos[p]["state"] in ("modifie", "conflit", "renomme")]) if a_commit(repo) else {}
+    except Exception:
+        tous = None
     for p in paths:
         f = infos.get(p)
         if not f:
@@ -2592,7 +2633,10 @@ def decrire(repo, paths, lignes=None):
                     d["binary"] = True
             except OSError:
                 pass
-        d["what"] = _quoi(repo, d, lignes)
+        try:
+            d["what"] = _quoi(repo, d, lignes, tous)
+        except Exception:
+            d["what"] = []
         res.append(d)
     return {"files": res}
 
@@ -3771,7 +3815,10 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:16px;align-items:start}.tcard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px 14px;min-width:0}.tcard h3{margin:0 0 4px;font-size:16px}.tcard h4{margin:14px 0 4px;font-size:13px;font-weight:600;color:var(--mute)}.tdesc{margin:0 0 12px;color:var(--mute);font-size:13.5px;line-height:1.45}.tnote{margin:6px 0;font-size:13.5px;line-height:1.45}.tnone{margin:6px 0;color:var(--mute);font-size:13.5px}.tcard .tin,.rorow .tin{width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:5px;margin:4px 0;resize:vertical}.tcard select{max-width:100%;margin:4px 0}.tcard label{display:block;font-size:13.5px;margin:6px 0}.tcard label select{display:block;width:100%}.tchk[hidden]{display:none!important}.tchk{display:flex!important;align-items:center;gap:6px;font-size:13.5px}.tbtns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}.tpair{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.tpair{grid-template-columns:1fr}}.tlist{max-height:260px;overflow:auto;border-top:1px solid var(--line)}.trow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}.ttxt{flex:1;min-width:0;overflow-wrap:anywhere}.ttxt b{display:block;font-weight:500;font-size:14px}.ttxt small{display:block;color:var(--mute);font-size:12.5px;margin-top:1px}.trow button{flex:none;height:30px;padding:0 10px}#bisbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:10px 20px 0;padding:12px 16px;border-radius:8px;background:#0a2a5c;color:#fff}#bisbar[hidden]{display:none}#bisbar p{margin:0;flex:1;min-width:260px;line-height:1.45}#bisbar div{display:flex;flex-wrap:wrap;gap:8px}#bisbar button{background:#fff;color:#0a2a5c;border-color:#fff}#bisbar #bisskip,#bisbar #bisstop{background:transparent;color:#fff;border-color:#9fb2d6}#tvd,#rod{max-width:980px;width:calc(100vw - 32px)}#tvb{max-height:64vh;overflow:auto;border:1px solid var(--line);border-radius:6px}.tdiff{margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace}.tdiff span{display:block;padding:0 12px;white-space:pre;min-height:1.5em}.tdiff .add{background:var(--addbg);color:var(--add)}.tdiff .del{background:var(--delbg);color:var(--del)}.tdiff .hunk{color:var(--mute)}.tblame{font-size:12.5px}.tbl{display:grid;grid-template-columns:44px 190px minmax(0,1fr);border-top:1px solid transparent}.tbl.first{border-top-color:var(--line)}.tbl .n{color:var(--mute);text-align:right;padding-right:10px}.tbl .who{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}.tbl code{white-space:pre;font:12.5px/1.5 ui-monospace,Consolas,monospace}#rolist{max-height:58vh;overflow:auto;border-top:1px solid var(--line)}.rorow{padding:10px 2px;border-bottom:1px solid var(--line)}.rorow small{display:block;color:var(--mute);font-size:12.5px}.rorow.joined{padding-left:22px;opacity:.75}.htag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;background:#e3ebf8;color:#0a2a5c;font-size:12px;font-weight:600;vertical-align:1px}
 .tfiles{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:5px;margin:4px 0}.tfile{display:flex!important;align-items:center;gap:8px;margin:0!important;padding:6px 9px;border-bottom:1px solid var(--line);cursor:pointer}.tfile:last-child{border-bottom:0}.tfp{flex:1;min-width:0;overflow-wrap:anywhere}.tfall{display:flex;gap:14px;margin:2px 0}.tfall .lnk{background:none;border:0;padding:0;height:auto;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:13px}
 .hundo{margin-left:auto}#hsearch{margin:12px 20px 0}#hsearch[hidden]{display:none}#hsearch input{width:100%;box-sizing:border-box;font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:inherit}#pushwarn{margin:10px 0;padding:12px 14px;border-radius:8px;background:var(--delbg);border:1px solid var(--del);color:inherit}#pushwarn[hidden]{display:none}#pushwarn>b{color:var(--del);display:block}#pushwarn p{margin:6px 0;font-size:13.5px}.pwl{max-height:180px;overflow:auto;margin:6px 0}.pwl .trow{border-bottom:1px solid rgba(0,0,0,.08)}.cfbar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 12px;margin:0 0 8px;border-radius:6px;background:var(--delbg);font:14px/1.4 Inter,system-ui,sans-serif;white-space:normal}#cfd{max-width:1100px;width:calc(100vw - 32px)}#cfb{display:grid;grid-template-columns:1fr 1fr;gap:12px}#cfb h4{margin:0 0 6px}.cfcol pre{margin:0;max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre}.cfend{flex-wrap:wrap}@media(max-width:700px){#cfb{grid-template-columns:1fr}}.rotop{display:flex;gap:6px;align-items:center}.rotop .tin{flex:1}.rotop button{flex:none;width:34px;height:32px;padding:0}.ropts{display:flex;flex-wrap:wrap;gap:4px 18px}.rorow.dropped{opacity:.55}.rorow.dropped .tin{text-decoration:line-through}.tparts{max-height:340px;overflow:auto}.tpart{display:block!important;border:1px solid var(--line);border-radius:6px;margin:8px 0!important;overflow:hidden}.tph{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--sel);font-weight:600}.tpart .tdiff{max-height:200px;overflow:auto}
-.msgh{display:flex;justify-content:space-between;align-items:center;gap:10px}.sug[hidden]{display:none!important}#message::placeholder{color:#8a96a8;opacity:1}.sug{height:auto!important;padding:3px 10px!important;font-size:13px!important;font-weight:500}
+.msgh{display:flex;justify-content:space-between;align-items:center;gap:10px}.msgt{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sugst{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px}.sugst[hidden]{display:none}
+.sugst.busy{background:var(--warnbg);color:var(--warn)}.sugst.busy::before{content:"";width:11px;height:11px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:bsp .8s linear infinite}
+.sugst.ok{background:var(--addbg);color:var(--add)}.sugst.ok::before{content:"✓";font-weight:800}.sug[hidden]{display:none!important}#message::placeholder{color:#8a96a8;opacity:1}.sug{height:auto!important;padding:3px 10px!important;font-size:13px!important;font-weight:500}
 .tpick{display:flex;gap:12px;align-items:center;margin:4px 0}.tpick button{flex:none}.tchosen{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}.tchosen.none{font-weight:400;color:var(--mute)}#pfd{max-width:1000px;width:calc(100vw - 32px)}#pfx{height:min(60vh,520px);display:flex;flex-direction:column}#pfx .xp{flex:1;min-height:0}
 .tlines{max-height:240px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace}.tln{display:flex!important;align-items:center;gap:6px;margin:0!important;padding:0 8px;font-size:12.5px!important}.tln input{margin:0;flex:none}.tln .tsp{width:13px;flex:none}.tln code{white-space:pre;font:inherit}.tln.add{background:var(--addbg);color:var(--add)}.tln.del{background:var(--delbg);color:var(--del)}.tln.ctx{color:var(--mute)}label.tln{cursor:pointer}
 </style></head><body>
@@ -3787,7 +3834,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <div id="bisbar" hidden><p id="bist"></p><div><button id="bisgood" class="main">Ça marche</button><button id="bisbad" class="main">Ça ne marche pas</button><button id="bisskip">Je ne peux pas tester</button><button id="bisstop">Arrêter la recherche</button></div></div>
 <div class="work" id="work" hidden><div class="box"><div class="all"><span id="count"></span><button id="all">Tout cocher</button><button class="del" id="del">Supprimer</button></div><div id="files"></div><div id="hidden" hidden><span></span> <button>Remettre</button></div></div>
 <div class="box"><pre id="diff"></pre></div></div>
-<div class="commit" id="commit" hidden><label><span class="msgh">Qu'avez-vous changé ?<button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button></span><textarea id="message" rows="5" placeholder="Ex. : Corrige le formulaire de contact"></textarea></label>
+<div class="commit" id="commit" hidden><label><span class="msgh"><span class="msgt">Qu'avez-vous changé ?<span id="sugst" class="sugst" role="status" aria-live="polite" hidden></span></span><button id="suggest" class="sug" type="button" hidden>Utiliser ce message</button></span><textarea id="message" rows="5" placeholder="Ex. : Corrige le formulaire de contact"></textarea></label>
 <div><button class="main" id="cpush">Enregistrer et envoyer</button><button id="conly">Enregistrer seulement</button></div></div>
 <div id="project" hidden></div>
 <div id="hsearch" hidden><input id="hq" type="search" placeholder="Chercher un message, un auteur ou un nom de fichier" aria-label="Chercher dans l'historique"></div><div class="box" id="history" hidden></div>
@@ -3918,7 +3965,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
 let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}for(const i of["save","lost","pick"])$(i).hidden=!s||tab!==3}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
-  $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DESC.clear();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
+  $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DOLD=new Set(DESC.keys());setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
   $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
   o.push(new Option("+ Nouvelle branche…","new"),new Option("Gérer les branches…","manage"));$("branch").replaceChildren(...o);$("branch").value=s.branch?"b:"+s.branch:"";
@@ -4407,7 +4454,7 @@ async function pushCheck(){const n=++PCK,c=PC[PC.length-PN],w=$("pushwarn");if(!
     const r2=el("div","trow");r2.append(t,b);l.append(r2)}
   for(const x of r.big){const t=el("div","ttxt");t.append(el("b","",x.path),el("small","",(x.size/1048576).toFixed(0)+" Mo · "+"GitHub refuse les fichiers de plus de 100 Mo. Confiez ce type de fichier à Git LFS (onglet « Outils »)."));const r2=el("div","trow");r2.append(t);l.append(r2)}
   w.append(l);const lab=el("label","tchk");lab.append(PSURE," ","J'ai vérifié : envoyer quand même");w.append(lab)}
-const DESC=new Map();let DSEQ=0;
+const DESC=new Map(),DREQ=new Set();let DSEQ=0,DOLD=new Set(),DKEY="";
 const pl=(n,one,many)=>n+(n===1?one:many);
 function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"Supprime ",renomme:"Renomme ",conflit:"Règle le conflit dans "},cnt={};
   for(const f of list)cnt[f.state]=(cnt[f.state]||0)+1;
@@ -4431,10 +4478,11 @@ function quoiTxt(w){if(!w||!w.length)return"";const g=new Map(),out=[];for(const
   const v=out.slice(0,8);if(!v.length)return"";const s=v.join(" ; ")+(out.length>8?" ; …":".");return"\n  "+s.charAt(0).toUpperCase()+s.slice(1)}
 function sugText(){const fs=(S&&S.files||[]).filter(f=>sel.has(f.path));if(!fs.length)return"";const lines={};for(const f of fs)if(lnOff(f.path))lines[f.path]=lnPick(f.path);const k=fs.map(f=>f.path+":"+f.state).join("|")+JSON.stringify(lines);
   const adj=l=>l.map(f=>{if(f.state!=="modifie"||!lnOff(f.path))return f;const n=lnCount(f.path);return Object.assign({},f,{added:n.a,removed:n.d,binary:false})});
-  if(DESC.has(k))return sugBuild(adj(DESC.get(k)));
-  const n=++DSEQ;api("describe",{repo,paths:fs.map(f=>f.path),lines}).then(r=>{DESC.set(k,r.files);if(n===DSEQ)updSug()}).catch(()=>{});
-  return sugBuild(fs)}
-let SUG="";function updSug(){const m=$("message"),t=sugText();SUG=t;m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
+  DKEY=k;const ask=()=>{if(DREQ.has(k))return;DREQ.add(k);const r0=repo;api("describe",{repo,paths:fs.map(f=>f.path),lines}).then(r=>{DREQ.delete(k);if(r0!==repo)return;DESC.set(k,r.files);DOLD.delete(k);if(DESC.size>40)DESC.delete(DESC.keys().next().value);if(DKEY===k)updSug()}).catch(()=>{DREQ.delete(k);if(DKEY===k)setTimeout(()=>{if(DKEY===k&&!DESC.has(k))updSug()},3000)})};
+  if(DESC.has(k)){if(DOLD.has(k))ask();return sugBuild(adj(DESC.get(k)))}
+  ask();const old=new Map();for(const v of DESC.values())for(const f of v)old.set(f.path+":"+f.state,f);return sugBuild(adj(fs.map(f=>old.get(f.path+":"+f.state)||f)))}
+let SUG="";function sugState(t){const e=$("sugst");if(!e)return;const k=DKEY,st=!t?"":DESC.has(k)?"ok":DREQ.has(k)?"busy":"";e.hidden=!st;e.className="sugst "+st;e.textContent=st==="busy"?"Analyse des fichiers en cours…":st==="ok"?"Message prêt":""}
+function updSug(){const m=$("message"),t=sugText();SUG=t;sugState(t);m.placeholder=t||"Ex. : Corrige le formulaire de contact";$("suggest").hidden=!t||!!m.value.trim();m.rows=Math.min(10,Math.max(3,((m.value.trim()?m.value:t)||"").split("\n").length+1))}
 function suggestMsg(){const m=$("message");if(!SUG)return;m.value=SUG;m.focus();m.dispatchEvent(new Event("input"));updSug()}
 $("message").addEventListener("input",updSug);document.addEventListener("change",e=>{if(e.target&&e.target.type==="checkbox")setTimeout(updSug,0)});document.addEventListener("click",()=>setTimeout(updSug,0));
 let HQ="",HRES=null,HQN=0;
@@ -5526,6 +5574,8 @@ Outils utiles⇒Useful tools
 Outils avancés⇒Advanced tools
 Étiquettes, gros fichiers, prendre d'une autre branche, réorganiser, chercher un problème, sous-projets et dossiers de travail.⇒Tags, large files, take from another branch, reorder, find a problem, sub-projects and work folders.
 Les outils les plus utiles au quotidien : corriger, mettre de côté, comparer, enregistrer une partie, retrouver un travail perdu.⇒The most useful everyday tools: fix, set aside, compare, save part of a file, find lost work.
+Analyse des fichiers en cours…⇒Analysing the files…
+Message prêt⇒Message ready
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -6583,6 +6633,8 @@ Outils utiles⇒Herramientas útiles
 Outils avancés⇒Herramientas avanzadas
 Étiquettes, gros fichiers, prendre d'une autre branche, réorganiser, chercher un problème, sous-projets et dossiers de travail.⇒Etiquetas, archivos grandes, tomar de otra rama, reorganizar, buscar un problema, subproyectos y carpetas de trabajo.
 Les outils les plus utiles au quotidien : corriger, mettre de côté, comparer, enregistrer une partie, retrouver un travail perdu.⇒Las herramientas más útiles del día a día: corregir, apartar, comparar, guardar una parte, encontrar un trabajo perdido.
+Analyse des fichiers en cours…⇒Analizando los archivos…
+Message prêt⇒Mensaje listo
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -6799,7 +6851,7 @@ GUIDE = {
    ("Annuler ce changement", "Dans « Historique », à côté de chaque enregistrement : crée un nouvel enregistrement qui défait ce changement, même s'il est déjà sur GitHub. L'historique reste intact."),
    ("Chercher dans l'historique", "La case en haut de « Historique » trouve les enregistrements par leur message, leur auteur ou le nom d'un fichier."),
    ("Régler ce conflit", "Dans « Changements », un fichier en conflit montre le bouton « Régler ce conflit… ». La fenêtre affiche votre version et la version reçue : « Garder ma version », « Garder la version reçue », « Garder les deux », ou « J'ai corrigé le fichier moi-même »."),
-   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées et leurs numéros, groupés comme « lignes 1 à 8, 12 »), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
+   ("Message proposé", "La case « Qu'avez-vous changé ? » montre en gris un message détaillé écrit à partir des fichiers cochés : un résumé, puis une ligne par fichier (type, dossier, nombre de lignes ajoutées, modifiées ou enlevées et leurs numéros, groupés comme « lignes 1 à 8, 12 »), suivie de ce qui a changé dans le code : fonctions, classes, variables, imports, commentaires, éléments et classes HTML (#id, .classe), titres, styles CSS, réglages (JSON, YAML, .env…). À côté du titre, « Analyse des fichiers en cours… » s'affiche pendant que Sloop prépare ce message, puis « ✓ Message prêt » quand il est complet. Cliquez sur « Utiliser ce message » pour le garder, ou écrivez le vôtre."),
    ("Choisir les lignes", "Dans « Changements », cliquez sur un fichier modifié : en haut à droite, « Fichier chargé : nom du fichier » confirme qu'il est affiché. Chaque ligne montre son numéro, et chaque ligne ajoutée ou enlevée a une case. Le numéro apparaît aussi quand vous ouvrez un fichier dans « Fichiers du projet » et dans « Comparer deux versions ». Décochez celles à garder pour plus tard ; « Toutes les lignes » coche ou décoche tout. Le message proposé compte seulement les lignes cochées, et les autres restent dans « Changements » après l'enregistrement.")],
   "Si un mot de passe est déjà parti sur GitHub, changez-le tout de suite : le retirer ensuite ne suffit pas, car d'autres ont pu le copier."]),
 ]),
@@ -6966,7 +7018,7 @@ GUIDE = {
    ("Undo this change", "In “History”, next to each save: creates a new save that reverses this change, even if it is already on GitHub. The history stays intact."),
    ("Search the history", "The box at the top of “History” finds saves by their message, their author or a file name."),
    ("Resolve this conflict", "In “Changes”, a file in conflict shows the “Resolve this conflict…” button. The window shows your version and the incoming version: “Keep my version”, “Keep the incoming version”, “Keep both”, or “I fixed the file myself”."),
-   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed and their numbers, grouped as “lines 1 to 8, 12”), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Click “Use this message” to keep it, or write your own."),
+   ("Suggested message", "The “What did you change?” box shows in grey a detailed message written from the ticked files: a summary, then one line per file (type, folder, number of lines added, changed or removed and their numbers, grouped as “lines 1 to 8, 12”), followed by what changed in the code: functions, classes, variables, imports, comments, HTML elements and classes (#id, .class), titles, CSS styles, settings (JSON, YAML, .env…). Next to the title, “Analysing the files…” shows while Sloop prepares this message, then “✓ Message ready” once it is complete. Click “Use this message” to keep it, or write your own."),
    ("Choose the lines", "In “Changes”, click a changed file: at the top right, “File loaded: file name” confirms it is shown. Each line shows its number, and each added or removed line has a box. The number also appears when you open a file in “Project files” and in “Compare two versions”. Untick the ones to keep for later; “All lines” ticks or unticks everything. The suggested message counts only the ticked lines, and the others stay in “Changes” after saving.")],
   "If a password has already gone to GitHub, change it right away: removing it afterwards is not enough, because others may have copied it."]),
 ]),
@@ -7134,7 +7186,7 @@ GUIDE = {
    ("Deshacer este cambio", "En «Historial», junto a cada guardado: crea un nuevo guardado que deshace este cambio, aunque ya esté en GitHub. El historial queda intacto."),
    ("Buscar en el historial", "La casilla de arriba de «Historial» encuentra los guardados por su mensaje, su autor o el nombre de un archivo."),
    ("Resolver este conflicto", "En «Cambios», un archivo en conflicto muestra el botón «Resolver este conflicto…». La ventana muestra su versión y la versión recibida: «Conservar mi versión», «Conservar la versión recibida», «Conservar las dos», o «Corregí el archivo yo mismo»."),
-   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas y sus números, agrupados como «líneas 1 a 8, 12»), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
+   ("Mensaje propuesto", "La casilla «¿Qué cambió?» muestra en gris un mensaje detallado escrito a partir de los archivos marcados: un resumen y una línea por archivo (tipo, carpeta, número de líneas añadidas, modificadas o quitadas y sus números, agrupados como «líneas 1 a 8, 12»), seguida de lo que cambió en el código: funciones, clases, variables, importaciones, comentarios, elementos y clases HTML (#id, .clase), títulos, estilos CSS, ajustes (JSON, YAML, .env…). Junto al título, «Analizando los archivos…» se muestra mientras Sloop prepara este mensaje, y luego «✓ Mensaje listo» cuando está completo. Pulse «Usar este mensaje» para conservarlo, o escriba el suyo."),
    ("Elegir las líneas", "En «Cambios», pulse un archivo modificado: arriba a la derecha, «Archivo cargado: nombre del archivo» confirma que se muestra. Cada línea muestra su número, y cada línea añadida o quitada tiene una casilla. El número también aparece al abrir un archivo en «Archivos del proyecto» y en «Comparar dos versiones». Desmarque las que quiera dejar para más tarde; «Todas las líneas» marca o desmarca todo. El mensaje propuesto cuenta solo las líneas marcadas, y las demás se quedan en «Cambios» después de guardar.")],
   "Si una contraseña ya se fue a GitHub, cámbiela enseguida: quitarla después no basta, porque otros pueden haberla copiado."]),
 ]),
