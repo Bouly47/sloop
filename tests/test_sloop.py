@@ -726,5 +726,45 @@ class Depot(unittest.TestCase):
         self.assertEqual(g._numeros(h, {0: {2, 4}}), [[2, 3]])
         self.assertEqual(g._numeros(["@@ -5,3 +5,1 @@\n x\n-y\n-z\n"]), [[6, 6]])
 
+    def test_v17_annuler_un_fichier(self):
+        self.ecrire("a.txt", "un\ndeux\n")
+        self.ecrire("b.txt", "garde")
+        self.a("commit", paths=["a.txt", "b.txt"], message="base")
+        self.ecrire("a.txt", "un\nDEUX\n")
+        self.ecrire("b.txt", "change aussi")
+        self.ecrire("neuf.txt", "nouveau")
+        r = self.a("discard", paths=["a.txt", "neuf.txt"])
+        self.assertEqual(r["count"], 2)
+        self.assertEqual((self.d / "a.txt").read_text("utf-8"), "un\ndeux\n")
+        self.assertFalse((self.d / "neuf.txt").exists())
+        self.assertEqual(self.noms(), {"b.txt": "modifie"})
+        copie = Path(r["trash"])
+        self.assertTrue(any(x.name == "neuf.txt" for x in copie.rglob("*")))
+        self.assertTrue(any(x.name == "a.txt" and "DEUX" in x.read_text("utf-8") for x in copie.rglob("a.txt")))
+
+    def test_v17_ouvrir_fichier(self):
+        self.ecrire("a.txt")
+        os.environ["DEPOT_GIT_SANS_OUVRIR"] = "1"
+        self.addCleanup(os.environ.pop, "DEPOT_GIT_SANS_OUVRIR", None)
+        self.assertTrue(self.a("openfile", path="a.txt", mode="edit").get("opened"))
+        with self.assertRaises(Exception):
+            self.a("openfile", path="../dehors.txt", mode="edit")
+
+    def test_v17_historique_parents_et_branches(self):
+        self.ecrire("a.txt")
+        self.a("commit", paths=["a.txt"], message="un", push=True)
+        git(self.d, "checkout", "-q", "-b", "menu")
+        self.ecrire("m.txt")
+        self.a("commit", paths=["m.txt"], message="menu")
+        git(self.d, "checkout", "-q", "main")
+        self.ecrire("p.txt")
+        self.a("commit", paths=["p.txt"], message="pied")
+        git(self.d, "merge", "-q", "--no-ff", "menu", "-m", "fusion")
+        log = self.a("state")["state"]["log"]
+        self.assertEqual(len(log[0]["parents"]), 2)
+        self.assertIn("main", log[0]["heads"])
+        self.assertTrue(any("menu" in c["heads"] for c in log))
+        self.assertEqual(self.a("branches")["default"], "main")
+
 if __name__ == "__main__":
     unittest.main()
