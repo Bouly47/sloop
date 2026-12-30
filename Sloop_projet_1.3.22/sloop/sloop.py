@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.6.6"
+VERSION = "1.6.8"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3750,11 +3750,13 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 .starter li{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;align-items:start;padding:8px 10px;border-radius:6px;background:var(--bg)}.starter li>div{display:flex;flex-direction:column;gap:3px}.starter li>div span{color:var(--mute);font-size:13px;line-height:1.45}
 .starter li>button{grid-column:2;justify-self:start;margin-top:6px}.starter .stn{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--line)}
 .starter li.cur .stn{background:#0a2a5c;color:#fff}.starter li.done .stn{background:#1f8a4c;color:#fff}.starter li.done b{text-decoration:line-through;color:var(--mute)}
-.bar .gtg{display:inline-flex;align-items:center;gap:7px;white-space:normal;text-align:left;max-width:112px;font-size:12px;line-height:1.15;background:transparent;color:#dbe5f5;border:1px solid #3a5a8c;border-radius:6px;height:38px;padding:0 9px}
-.bar .right>.gtg{white-space:normal}.bar .ic{flex:none}.bar .gtg::before{flex:none}.bar .rt small{white-space:nowrap}@media(max-width:1200px){.bar .gtg{font-size:0;gap:0;padding:0 11px}}
-.bar .gtg::before{content:"";width:14px;height:14px;border-radius:3px;border:1.5px solid #9fb3d4;box-sizing:border-box}
-.bar .gtg[aria-pressed=true]{color:#fff;border-color:#7d9bcc}.bar .gtg[aria-pressed=true]::before{background:#ffcb3d;border-color:#ffcb3d;content:"✓";color:#0a2a5c;font-size:11px;font-weight:800;display:grid;place-items:center;line-height:1}
-.bar .gtg:hover{background:#163f80}
+.bar .ic{flex:none}.bar .rt small{white-space:nowrap}
+.gtgs{display:flex;gap:6px;align-items:center}.hhead .gtgs{margin-left:auto}
+.strip{position:relative;padding-right:160px!important}.strip>.gtgs{position:absolute;right:20px;top:8px}
+.gtg{display:inline-flex;align-items:center;gap:7px;white-space:normal;text-align:left;max-width:118px;font-size:12px;line-height:1.15;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;height:38px;padding:0 9px}
+.gtg::before{content:"";flex:none;width:14px;height:14px;border-radius:3px;border:1.5px solid var(--mute);box-sizing:border-box}
+.gtg[aria-pressed=true]::before{background:#0a2a5c;border-color:#0a2a5c;content:"✓";color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;line-height:1}
+.gtg:hover{background:var(--sel)}@media(max-width:1200px){.gtg{font-size:0;gap:0;padding:0 11px}}
 .pgbtn{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 12px;font-size:12px;color:var(--ink)}.pgbtn::before{content:"?";display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:50%;background:#0a2a5c;color:#fff;font-weight:700;font-size:11px}
 dialog{position:fixed}dialog>.pgq{position:absolute;top:12px;right:12px;width:26px;height:26px;padding:0;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#0a2a5c;color:#fff;border:0;z-index:2}
 dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:none}dialog>.pgq+*:not(form){padding-right:34px;box-sizing:border-box}dialog>.pgq+form>h3:first-child{padding-right:34px}
@@ -3771,7 +3773,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 </style></head><body>
 <main>
 <header id="head" hidden><div class="bar"><div class="title"><svg class="brand" preserveAspectRatio="xMinYMid slice" viewBox="3 1 195 62" role="img" aria-label="Sloop"><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><span class="ver" title="Version">__VERSION__</span><h2 id="name"></h2><select id="rsel" hidden></select><button id="rbtn" aria-haspopup="dialog" title="Changer de dépôt"><span id="rico"></span><span class="rt"><small>Dépôt ouvert</small><b id="rname"></b></span><span class="rc">Changer</span></button></div>
-<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="gtg" id="gtoggle" type="button" aria-pressed="false" title="Affiche ou masque le cadre « Pour commencer » (les 3 étapes).">Pour commencer</button><button class="gtg" id="ptoggle" type="button" aria-pressed="true" title="Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».">Fenêtres guide</button><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
+<button class="i" id="sync">Synchroniser avec GitHub</button><div class="right"><button class="i" id="ghlink">Lien GitHub</button><button class="i ic" id="settings" title="Réglages" aria-label="Réglages">Réglages</button><button class="i ic" id="help" title="Aide" aria-label="Aide">Aide</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div></div></header>
 <section id="starter" class="starter" hidden aria-label="Pour commencer"></section><div id="home" hidden><div class="hello"><svg viewBox="0 0 198 64" role="img" aria-label="Sloop"><rect width="64" height="64" rx="14" fill="#0a2a5c"/><path d="M6.4 37.3a2.5 2.5 0 0 1 2.5-2.5h12.6l3.8 4H48L58 39.2L54 55H8.5z" fill="#e3a21a"/><g transform="translate(0 -.500) scale(.83)"><path d="M20.5 9.5C28 3.5 38 2.8 46 6.5L57.5 18C63.5 27.5 61.5 35.5 52.5 41.2C43 33.2 31 34 20.5 42.3C29 31.5 29 20.5 20.5 9.5z" fill="#fff"/><path d="M20.5 9.5C29 20.5 29 31.5 20.5 42.3C23.2 40.2 26 38.6 28.9 37.5C34.5 27 33 15 26.3 5.9C24.3 6.8 22.3 8 20.5 9.5z" fill="#dbe3f1"/><path d="M46 6.5C44.5 13 48.5 18.8 57.5 18z" fill="#b7c4dc"/><path d="M34.8 17.6C38 15.7 41.5 14.9 46.5 15.5" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M35.3 24.8C42 21.5 49 21.4 55 24" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/><path d="M34.8 32C41.5 28.5 48.5 28.4 54.5 31" fill="none" stroke="#0a2a5c" stroke-width="2.7" stroke-linecap="round"/></g><path d="M35 2.7V50" fill="none" stroke="#b0701f" stroke-width="2.2" stroke-linecap="round"/><path d="M6 42.6C22 44.1 41 43.5 58.3 38.9a1.6 1.6 0 0 1 2 1.5C60.6 47.5 58.5 53.5 53 57.8Q49.72 60.699999999999996 46.44 57.8T39.89 57.8T33.33 57.8T26.77 57.8T20.21 57.8T13.66 57.8T7.1 57.8L4.4 44.5a1.6 1.6 0 0 1 1.6-1.9z" fill="#ffcb3d"/><path class="wm" fill="currentColor" d="M87.7 42.1Q89.8 42.8 91.6 42.8Q93.4 42.8 94.6 41.6Q95.7 40.4 95.7 38.8Q95.7 37.1 95 35.9Q94.2 34.6 93 33.8Q91.8 33 90.4 32.2Q88.9 31.4 87.5 30.5Q86 29.6 84.8 28.6Q83.6 27.6 82.9 26Q82.1 24.3 82.1 22.4Q82.1 18.7 85 16.3Q87.9 13.9 92.2 13.9Q94.4 13.9 97.1 14.6Q99.8 15.3 101.6 16.2L101 22.6Q99.9 22.9 99.3 22.9Q98.7 22.9 97.7 22.7Q97.1 19.3 95.8 17.8Q94.6 16.3 92.6 16.3Q90.5 16.3 89.4 17.4Q88.2 18.4 88.2 19.9Q88.2 21.4 89.3 22.6Q90.3 23.7 91.9 24.6Q93.4 25.5 95.2 26.7Q97.1 27.9 98.6 29.2Q100.2 30.4 101.2 32.3Q102.3 34.3 102.3 36.6Q102.3 40.6 99.3 43Q96.3 45.3 91.2 45.3Q89 45.3 86 44.6Q83.1 43.8 82.1 43V36Q83.9 35.3 86.3 35.2Q86.5 39.2 87.7 42.1ZM107.1 19.3Q107.1 17.6 106.5 17Q105.9 16.4 104.3 16.3L104.4 14.5Q105 14.4 106.9 14.1Q111.3 13.4 112.8 12.9L113.6 13.4V42Q114.7 42.8 116.5 43.2L116.4 45H104.5L104.7 43.1Q106.2 42.8 107.1 42ZM130.3 24.9Q128 24.9 127 27Q126 29.1 126 33.8Q126 38.6 127 40.7Q128 42.7 130.3 42.7Q132.6 42.7 133.6 40.7Q134.6 38.6 134.6 33.8Q134.6 29.1 133.6 27Q132.6 24.9 130.3 24.9ZM122 42.4Q119.2 39.4 119.2 33.8Q119.2 28.2 122 25.3Q124.8 22.4 130.3 22.4Q135.8 22.4 138.5 25.3Q141.3 28.2 141.3 33.8Q141.3 39.4 138.5 42.4Q135.8 45.3 130.3 45.3Q124.8 45.3 122 42.4ZM156.1 24.9Q153.8 24.9 152.8 27Q151.8 29.1 151.8 33.8Q151.8 38.6 152.8 40.7Q153.8 42.7 156.1 42.7Q158.4 42.7 159.4 40.7Q160.4 38.6 160.4 33.8Q160.4 29.1 159.4 27Q158.4 24.9 156.1 24.9ZM147.9 42.4Q145.1 39.4 145.1 33.8Q145.1 28.2 147.9 25.3Q150.7 22.4 156.1 22.4Q161.6 22.4 164.4 25.3Q167.2 28.2 167.2 33.8Q167.2 39.4 164.4 42.4Q161.6 45.3 156.1 45.3Q150.7 45.3 147.9 42.4ZM179.2 25.9Q181.1 22.4 185.5 22.4Q189.8 22.4 192 25.1Q194.2 27.9 194.2 33.5Q194.2 39.2 191.6 42.2Q188.9 45.3 184 45.3Q181.6 45.3 179.4 44.2V51.7Q180.8 52.5 182.9 52.9L182.7 54.7H170.4L170.6 52.8Q172.1 52.5 173 51.7V28.7Q173 27.1 172.3 26.4Q171.7 25.8 170.1 25.7L170.2 23.9Q176.8 22.7 177.9 22.4L178.7 22.8ZM183.7 25.1Q181.7 25.1 180.6 27.1Q179.4 29 179.4 32.7V42Q180.6 42.9 182.5 42.9Q187.5 42.9 187.5 33.2Q187.5 25.1 183.7 25.1Z"/></svg><p>Vos fichiers ont le vent en poupe.</p></div><div class="hhead"><h1>Mes dépôts Git</h1><button id="hrefresh">Actualiser</button><button id="hsync">Synchroniser avec GitHub</button><button class="main" id="addrepo">+ Ajouter un dépôt</button><select class="lang" aria-label="Langue / Language / Idioma" title="Langue / Language / Idioma"><option value='fr'>Français</option><option value="en">English</option><option value="es">Español</option></select></div>
 <input id="hfind" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="hlist"></div></div>
 <div id="tabs" hidden><div class="strip"><button id="t3" aria-pressed="true">Fichiers du projet</button><button id="t1" aria-pressed="false">Changements</button><button id="t2" aria-pressed="false">Historique</button><button id="t4" aria-pressed="false">Outils</button>
@@ -3787,6 +3789,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <div id="hsearch" hidden><input id="hq" type="search" placeholder="Chercher un message, un auteur ou un nom de fichier" aria-label="Chercher dans l'historique"></div><div class="box" id="history" hidden></div>
 <div id="tools" hidden></div>
 </main>
+<span class="gtgs" id="gtgs"><button class="gtg" id="ptoggle" type="button" aria-pressed="true" title="Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».">Fenêtres guide</button></span>
 <footer id="par"><button id="pgbtn" class="pgbtn" type="button" title="Ouvre la fenêtre guide qui explique les fonctions de cette page.">Guide de cette page</button><span style="flex:1"></span><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M11 52V15H20.5L38 37V52H34.5L20.5 34.3V52z" fill="currentColor"/><path d="M36 52V33L56 9.5L46 52z" fill="#ffcb3d"/><path d="M36 52V33L56 9.5L40.5 52z" fill="#e3a21a"/></svg><span>Sloop __VERSION__ © 2026 Nordily</span></footer>
 <dialog id="dlg"><form id="form"><h3></h3><div id="fields"></div><div class="end"><button type="button" id="cancel">Annuler</button><button class="main" id="ok"></button></div></form></dialog>
 <dialog id="pfd" aria-labelledby="pfh"><h3 id="pfh">Choisir un fichier</h3><div id="pfx"></div><div class="end"><button id="pfno" type="button">Annuler</button><button class="main" id="pfok" type="button" disabled>Choisir</button></div></dialog>
@@ -3848,7 +3851,7 @@ let GD={done:[],hide:false,force:false,pages:true,seen:[]};
 function guideDraw(){const b=$("starter");if(!b)return;const has=k=>GD.done.includes(k);
   const auto={add:!!(repo||(H&&H.length)),save:!!(S&&S.log&&S.log.length),push:!!(S&&S.remote&&S.log&&S.log.length&&S.tracking&&!S.ahead)};
   for(const k of["add","save","push"])if(auto[k]&&!has(k)){GD.done.push(k);api("guide",{step:k}).catch(()=>{})}
-  const on=!GD.hide&&(GD.done.length<3||GD.force);if($("gshow"))$("gshow").checked=on;if($("gtoggle"))$("gtoggle").setAttribute("aria-pressed",on);
+  const on=!GD.hide&&(GD.done.length<3||GD.force);if($("gshow"))$("gshow").checked=on;
   const show=on&&(!S||tab===1);b.hidden=!show;if(!show)return;
   const steps=[["add","Ajouter votre dossier","Choisissez le dossier de votre projet avec « + Ajouter un dépôt ». Sloop le surveille pour vous.","Ajouter un dépôt",()=>{if(S){$("rbtn").click()}else $("addrepo").click()}],
    ["save","Enregistrer vos changements","Dans « Changements », cochez les fichiers, écrivez ce que vous avez changé (ou cliquez sur « Utiliser ce message »), puis « Enregistrer sur mon ordinateur ».","Aller aux changements",()=>{if(!S)return say("Ajoutez d'abord un dépôt.");$("t1").click();$("message").focus()}],
@@ -3865,9 +3868,9 @@ function pgOpen(sec,auto){const box=document.createElement("div");box.innerHTML=
   const h=t.querySelector("h4");$("pgt").textContent="Guide : "+(h?h.textContent:"");if(h)h.remove();$("pgb").replaceChildren(...t.childNodes);$("pgb").scrollTop=0;$("pgauto").checked=pgOn();$("pgd").dataset.sec=sec;
   if(!$("pgd").open)$("pgd").showModal();if(!GD.seen.includes("s"+sec)){GD.seen.push("s"+sec);api("guide",{seen:"s"+sec}).catch(()=>{})}}
 function pgAuto(){if(!pgOn()||busy||$("helpd").open||$("pgd").open)return;const sec=pgSec();if(!sec||sec===1||GD.seen.includes("s"+sec))return;pgOpen(sec,true)}
-function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page » en bas de l'écran.":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » en haut, ou la case en bas de l'aide.","ok")}
+function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page » en bas de l'écran.":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.","ok")}
 function pgDraw(){const on=pgOn();document.body.classList.toggle("nopg",!on);if($("gpages"))$("gpages").checked=on;if($("ptoggle"))$("ptoggle").setAttribute("aria-pressed",on)}
-function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou le bouton « Pour commencer » en haut.","ok")}
+function guideSet(on){GD.hide=!on;GD.force=on;api("guide",{hide:!on,force:on}).catch(()=>{});if(on&&S&&tab!==1)$("t1").click();guideDraw();if(on)say("Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.","ok")}
 async function start(skip=[]){const r=await api("repos");if(r.guide)GD={done:r.guide.done||[],hide:!!r.guide.hide,force:!!r.guide.force,pages:r.guide.pages!==false,seen:r.guide.seen||[]};pgDraw();const l=[...new Set([r.last,...r.repos])].filter(p=>r.repos.includes(p)&&!skip.includes(p));
   for(const p of l){try{await open(p,false,true);history.replaceState({r:p},"");return}catch{}}
   repo=null;render(null);$("home").hidden=false;document.title="Sloop";history.replaceState({},"");await loadHome()}
@@ -3910,7 +3913,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
   try{await act("open")}catch(e){if(quiet)throw e;let ok=false;if(prev&&prev!==p)try{await open(prev,false,true);history.replaceState({r:prev},"");ok=true}catch{}if(!ok)await start([p]);throw e}
   document.title=S.title+" - Sloop";if(push&&!(history.state&&history.state.r===p))history.pushState({r:p},"");loadHome()}
 async function forget(p,t){if(!confirm("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
-let PGL="";function render(s){S=s;setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
+let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G)}setTimeout(guideDraw,0);setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DESC.clear();setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
   $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"")}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
@@ -4125,7 +4128,6 @@ $("gshow").onchange=e=>guideSet(e.target.checked);$("gpages").onchange=e=>pgSet(
 $("pgbtn").onclick=()=>pgOpen(pgSec());$("pgok").onclick=()=>$("pgd").close();$("pgall").onclick=()=>{const s=+$("pgd").dataset.sec||0;$("pgd").close();hopen(s)};
 for(const d of document.querySelectorAll("dialog"))if(d.id!=="helpd"&&d.id!=="pgd"){const q=el("button","pgq","?");q.type="button";q.title="Guide de cette fenêtre";q.setAttribute("aria-label","Guide de cette fenêtre");q.onclick=e=>{e.preventDefault();e.stopPropagation();pgOpen(pgSec())};d.prepend(q);
   new MutationObserver(()=>{if(d.open)setTimeout(pgAuto,350)}).observe(d,{attributes:true,attributeFilter:["open"]})}
-$("gtoggle").onclick=()=>guideSet(!!GD.hide||(GD.done.length>=3&&!GD.force));
 $("check").onclick=()=>run(async()=>{say("Vérification du serveur…","info");const r=await api("check",{repo});say("");render(r.state);showCheck(r)});
 const fix=(a,d,ok)=>{$("cd").close();say("Envoi en cours…","info");run(async()=>{let r;try{r=await api(a,{repo,...d})}catch(e){try{render((await api("state",{repo})).state)}catch{}throw e}
   render(r.state);const m=r.left?"Certains fichiers ne sont pas encore sur le serveur.":ok;say(m,r.left?"info":"ok");if(r.left)showCheck(r)})};
@@ -5506,8 +5508,8 @@ Chargement de « ⇒Loading “
 Fenêtres guide⇒Guide windows
 Affiche ou masque le cadre « Pour commencer » (les 3 étapes).⇒Shows or hides the “Getting started” box (the 3 steps).
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Shows or hides the guide windows of each page and the “?” buttons.
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » en haut, ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the top, or the box at the bottom of the help.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou le bouton « Pour commencer » en haut.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the “Getting started” button at the top.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒The guide windows are hidden. To see them again: the “Guide windows” button at the right end of the tab row, or the box at the bottom of the help.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒The “Getting started” guide is shown. To hide it: “Hide this guide”, or the box at the bottom of the help.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -6558,8 +6560,8 @@ Chargement de « ⇒Cargando «
 Fenêtres guide⇒Ventanas de guía
 Affiche ou masque le cadre « Pour commencer » (les 3 étapes).⇒Muestra u oculta el recuadro «Para empezar» (los 3 pasos).
 Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ».⇒Muestra u oculta las ventanas de guía de cada página y los botones «?».
-Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » en haut, ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» arriba, o la casilla al pie de la ayuda.
-Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou le bouton « Pour commencer » en haut.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o el botón «Para empezar» arriba.
+Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case en bas de l'aide.⇒Las ventanas de guía están ocultas. Para volver a verlas: el botón «Ventanas de guía» a la derecha de la fila de pestañas, o la casilla al pie de la ayuda.
+Le guide « Pour commencer » est affiché. Pour le masquer : « Masquer ce guide », ou la case en bas de l'aide.⇒La guía «Para empezar» se muestra. Para ocultarla: «Ocultar esta guía», o la casilla al pie de la ayuda.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -6621,9 +6623,9 @@ GUIDE = {
    "Il vous faut un **compte GitHub** (gratuit) pour envoyer vos fichiers en ligne.",
    "Sloop s'ouvre dans votre navigateur, mais il travaille seulement sur votre ordinateur. Personne d'autre ne peut y accéder.",
    "Fermer l'onglet du navigateur arrête Sloop.",
-   "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : le bouton **Pour commencer** en haut de l'écran, ou la case en bas de cette aide.",
+   "Au début, le cadre **Pour commencer** montre les 3 étapes : ajouter votre dossier, enregistrer, envoyer sur GitHub. Chaque étape faite est cochée. « Masquer ce guide » le fait disparaître. Pour le revoir ou le masquer : la case « Afficher le guide « Pour commencer » » en bas de cette aide.",
    "Pendant une action longue (envoi, récupération, copie depuis GitHub), une bulle bleue au milieu de la fenêtre dit ce que fait Sloop et depuis combien de secondes. Ne fermez pas Sloop pendant ce temps.",
-   "**Fenêtres guide** : la première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Pour la revoir : le bouton « ? » en haut à droite de chaque fenêtre, ou « Guide de cette page » en bas de l'écran. Pour les afficher ou les masquer : la case « Afficher les fenêtres guide » (dans la fenêtre guide ou en bas de cette aide), ou le bouton **Fenêtres guide** en haut de l'écran."]]),
+   "**Fenêtres guide** : la première fois que vous ouvrez une page ou une fenêtre, une fenêtre guide explique ses fonctions. Pour la revoir : le bouton « ? » en haut à droite de chaque fenêtre, ou « Guide de cette page » en bas de l'écran. Pour les afficher ou les masquer : la case « Afficher les fenêtres guide » (dans la fenêtre guide ou en bas de cette aide), ou le bouton **Fenêtres guide** à droite, sur la ligne de « Fichiers du projet » (sur l'écran des dépôts : à droite du titre)."]]),
  ("Les mots à connaître", [[
   ("Dépôt", "Un dossier de projet suivi par Git, par exemple « Site-du-chalet »."),
   ("Enregistrer", "Garder une version de vos fichiers sur votre ordinateur, avec un message qui dit ce que vous avez changé."),
@@ -6635,8 +6637,6 @@ GUIDE = {
   ("Sloop __VERSION__", "Le nom et le numéro de version de votre Sloop."),
   ("Dépôt ouvert · Changer", "Montre le dépôt affiché. « Changer » ouvre la liste de vos dépôts pour en choisir un autre, en ajouter un ou en créer un."),
   ("Synchroniser avec GitHub", "Va chercher les dernières versions de **tous** vos dépôts en une fois, et peut copier sur votre ordinateur les dépôts GitHub que vous n'avez pas encore."),
-  ("Pour commencer", "Affiche ou masque le cadre « Pour commencer » (les 3 étapes). La petite case est cochée quand il est affiché."),
-  ("Fenêtres guide", "Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ». La petite case est cochée quand elles sont affichées."),
   ("Lien GitHub", "Relie le dépôt ouvert à un dépôt sur GitHub, vérifie que le lien fonctionne, ou le crée sur GitHub."),
   ("⚙ (Réglages)", "Ouvre les réglages du dépôt ouvert et de votre compte GitHub."),
   ("? (Aide)", "Ouvre ce guide. La touche F1 l'ouvre directement à la bonne section."),
@@ -6653,6 +6653,7 @@ GUIDE = {
   ("Fichiers du projet", "Vos fichiers et dossiers, comme dans l'Explorateur Windows."),
   ("Changements (3)", "Les fichiers modifiés depuis le dernier enregistrement. Le chiffre indique combien."),
   ("Historique", "Tous les enregistrements, avec la date et l'auteur."),
+  ("Fenêtres guide", "Affiche ou masque les fenêtres guide de chaque page et les boutons « ? ». À droite, sur la ligne de « Fichiers du projet ». La petite case est cochée quand elles sont affichées."),
   ("GitHub (nuage)", "Ouvre la page du dépôt sur GitHub, à la branche en cours, dans votre navigateur. Les boutons qui le suivent agissent sur votre dépôt en ligne. Il ne s'ouvre que si le dépôt est relié à GitHub."),
   ("Branches", "Ouvre la fenêtre des branches (voir « Les branches »)."),
   ("main (liste)", "La branche en cours. Choisissez-en une autre, **+ Nouvelle branche…** pour en créer une, ou **Gérer les branches…**."),
@@ -6789,9 +6790,9 @@ GUIDE = {
    "You need a **GitHub account** (free) to push your files online.",
    "Sloop opens in your browser, but it only works on your computer. Nobody else can reach it.",
    "Closing the browser tab stops Sloop.",
-   "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: the **Getting started** button at the top of the screen, or the box at the bottom of this help.",
+   "At first, the **Getting started** box shows the 3 steps: add your folder, save, push to GitHub. Each finished step is ticked. “Hide this guide” makes it disappear. To show or hide it again: the “Show the “Getting started” guide” box at the bottom of this help.",
    "During a long action (pushing, getting the latest version, copying from GitHub), a blue bubble in the middle of the window says what Sloop is doing and for how many seconds. Don't close Sloop meanwhile.",
-   "**Guide windows**: the first time you open a page or a window, a guide window explains its functions. To see it again: the “?” button at the top right of each window, or “Guide for this page” at the bottom of the screen. To show or hide them: the “Show the guide windows” box (in the guide window or at the bottom of this help), or the **Guide windows** button at the top of the screen."]]),
+   "**Guide windows**: the first time you open a page or a window, a guide window explains its functions. To see it again: the “?” button at the top right of each window, or “Guide for this page” at the bottom of the screen. To show or hide them: the “Show the guide windows” box (in the guide window or at the bottom of this help), or the **Guide windows** button on the right, on the “Project files” row (on the repositories screen: right of the title)."]]),
  ("Words to know", [[
   ("Repository", "A project folder tracked by Git, for example “Cabin-website”."),
   ("Save", "Keep a version of your files on your computer, with a message saying what you changed."),
@@ -6803,8 +6804,6 @@ GUIDE = {
   ("Sloop __VERSION__", "The name and version number of your Sloop."),
   ("Current repository · Change", "Shows the repository on screen. “Change” opens your list of repositories to pick another, add one or create one."),
   ("Sync with GitHub", "Gets the latest version of **all** your repositories at once, and can copy onto your computer the GitHub repositories you don't have yet."),
-  ("Getting started", "Shows or hides the “Getting started” box (the 3 steps). The small box is ticked when it is shown."),
-  ("Guide windows", "Shows or hides the guide windows of each page and the “?” buttons. The small box is ticked when they are shown."),
   ("GitHub link", "Links the open repository to one on GitHub, checks that the link works, or creates it on GitHub."),
   ("⚙ (Settings)", "Opens the settings of the open repository and of your GitHub account."),
   ("? (Help)", "Opens this guide. The F1 key opens it straight at the right section."),
@@ -6821,6 +6820,7 @@ GUIDE = {
   ("Project files", "Your files and folders, just like in Windows Explorer."),
   ("Changes (3)", "Files changed since the last save. The number says how many."),
   ("History", "Every save, with the date and the author."),
+  ("Guide windows", "Shows or hides the guide windows of each page and the “?” buttons. On the right, on the “Project files” row. The small box is ticked when they are shown."),
   ("GitHub (cloud)", "Opens the repository's GitHub page, on the current branch, in your browser. The buttons after it act on your online repository. It only opens when the repository is linked to GitHub."),
   ("Branches", "Opens the branches window (see “Branches”)."),
   ("main (list)", "The current branch. Pick another, **+ New branch…** to create one, or **Manage branches…**."),
@@ -6958,9 +6958,9 @@ GUIDE = {
    "Necesita una **cuenta de GitHub** (gratis) para subir sus archivos.",
    "Sloop se abre en su navegador, pero solo funciona en su ordenador. Nadie más puede acceder.",
    "Cerrar la pestaña del navegador detiene Sloop.",
-   "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: el botón **Para empezar** arriba de la pantalla, o la casilla al pie de esta ayuda.",
+   "Al principio, el recuadro **Para empezar** muestra los 3 pasos: añadir su carpeta, guardar y enviar a GitHub. Cada paso hecho se marca. «Ocultar esta guía» lo hace desaparecer. Para volver a verlo u ocultarlo: la casilla «Mostrar la guía «Para empezar»» al pie de esta ayuda.",
    "Durante una acción larga (envío, obtener la última versión, copia desde GitHub), una burbuja azul en el centro de la ventana indica lo que hace Sloop y desde hace cuántos segundos. No cierre Sloop mientras tanto.",
-   "**Ventanas de guía**: la primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Para volver a verla: el botón «?» arriba a la derecha de cada ventana, o «Guía de esta página» abajo de la pantalla. Para mostrarlas u ocultarlas: la casilla «Mostrar las ventanas de guía» (en la ventana de guía o al pie de esta ayuda), o el botón **Ventanas de guía** arriba de la pantalla."]]),
+   "**Ventanas de guía**: la primera vez que abre una página o una ventana, una ventana de guía explica sus funciones. Para volver a verla: el botón «?» arriba a la derecha de cada ventana, o «Guía de esta página» abajo de la pantalla. Para mostrarlas u ocultarlas: la casilla «Mostrar las ventanas de guía» (en la ventana de guía o al pie de esta ayuda), o el botón **Ventanas de guía** a la derecha, en la fila de «Archivos del proyecto» (en la pantalla de repositorios: a la derecha del título)."]]),
  ("Palabras clave", [[
   ("Repositorio", "Una carpeta de proyecto seguida por Git, por ejemplo «Web-de-la-cabaña»."),
   ("Guardar", "Conservar una versión de sus archivos en su ordenador, con un mensaje que dice qué cambió."),
@@ -6972,8 +6972,6 @@ GUIDE = {
   ("Sloop __VERSION__", "El nombre y el número de versión de su Sloop."),
   ("Repositorio abierto · Cambiar", "Muestra el repositorio abierto. «Cambiar» abre la lista de sus repositorios para elegir otro, añadir uno o crear uno."),
   ("Sincronizar con GitHub", "Trae la última versión de **todos** sus repositorios de una vez, y puede copiar a su ordenador los repositorios de GitHub que aún no tiene."),
-  ("Para empezar", "Muestra u oculta el recuadro «Para empezar» (los 3 pasos). La casilla pequeña se marca cuando se muestra."),
-  ("Ventanas de guía", "Muestra u oculta las ventanas de guía de cada página y los botones «?». La casilla pequeña se marca cuando se muestran."),
   ("Vínculo GitHub", "Vincula el repositorio abierto con uno de GitHub, comprueba que el vínculo funciona o lo crea en GitHub."),
   ("⚙ (Ajustes)", "Abre los ajustes del repositorio abierto y de su cuenta de GitHub."),
   ("? (Ayuda)", "Abre esta guía. La tecla F1 la abre directamente en la sección adecuada."),
@@ -6990,6 +6988,7 @@ GUIDE = {
   ("Archivos del proyecto", "Sus archivos y carpetas, como en el Explorador de Windows."),
   ("Cambios (3)", "Los archivos cambiados desde el último guardado. El número indica cuántos."),
   ("Historial", "Todos los guardados, con la fecha y el autor."),
+  ("Ventanas de guía", "Muestra u oculta las ventanas de guía de cada página y los botones «?». A la derecha, en la fila de «Archivos del proyecto». La casilla pequeña se marca cuando se muestran."),
   ("GitHub (nube)", "Abre la página del repositorio en GitHub, en la rama actual, en su navegador. Los botones que lo siguen actúan sobre su repositorio en línea. Solo se abre si el repositorio está vinculado con GitHub."),
   ("Ramas", "Abre la ventana de las ramas (vea «Las ramas»)."),
   ("main (lista)", "La rama actual. Elija otra, **+ Nueva rama…** para crear una, o **Gestionar ramas…**."),
