@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.2"
+VERSION = "1.10.3"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -313,15 +313,15 @@ def etat(repo):
     if a_commit(repo):
         out = git(repo, "log", "-60", "-z", "--topo-order", "--date=format:%Y-%m-%d %H:%M", "--decorate-refs=refs/tags",
                   "--decorate-refs=refs/heads", "--decorate-refs=refs/remotes", "--decorate-refs-exclude=refs/remotes/*/HEAD",
-                  "--format=%h%x1f%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s")
+                  "--format=%h%x1f%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1f%B")
         for l in out.split("\0"):
             if l:
-                h, full, par, a, d, deco, s = l.strip("\n").split("\x1f", 6)
+                h, full, par, a, d, deco, s, corps = l.strip("\n").split("\x1f", 7)
                 refs = [x.strip() for x in deco.split(",") if x.strip()]
                 tags = [x[5:] for x in refs if x.startswith("tag: ")]
                 heads = [x.replace("HEAD -> ", "") for x in refs if not x.startswith("tag: ") and x != "HEAD"]
                 journal.append({"hash": h, "full": full, "parents": par.split(), "author": a, "date": d, "subject": s,
-                                "tags": tags, "heads": heads})
+                                "body": corps.strip(), "tags": tags, "heads": heads})
     return {
         "repo": repo, "title": titre(repo), "branch": b, "remote": url, "tracking": suivi,
         "ahead": avance, "behind": retard, "log": journal, "backup": dossier_sauvegarde(repo),
@@ -2923,7 +2923,7 @@ def chercher(repo, q):
     q = str(q or "").strip()
     if not q or not a_commit(repo):
         return {"results": []}
-    fmt = "--format=%h%x1f%H%x1f%an%x1f%ad%x1f%at%x1f%s"
+    fmt = "--format=%h%x1f%H%x1f%an%x1f%ad%x1f%at%x1f%s%x1f%B"
     vus, res = set(), []
     sorties = [git(repo, "log", "-80", "-z", "-i", "--fixed-strings", "--grep=" + q, "--date=format:%Y-%m-%d %H:%M", fmt, check=False)[1],
                git(repo, "log", "-80", "-z", "-i", "--fixed-strings", "--author=" + q, "--date=format:%Y-%m-%d %H:%M", fmt, check=False)[1]]
@@ -2933,10 +2933,10 @@ def chercher(repo, q):
         for l in out.split("\0"):
             l = l.strip("\n")
             if l:
-                h, full, a, d, t, s = l.split("\x1f", 5)
+                h, full, a, d, t, s, corps = l.split("\x1f", 6)
                 if full not in vus:
                     vus.add(full)
-                    res.append({"hash": h, "full": full, "author": a, "date": d, "t": int(t), "subject": s, "tags": []})
+                    res.append({"hash": h, "full": full, "author": a, "date": d, "t": int(t), "subject": s, "body": corps.strip(), "tags": []})
     res.sort(key=lambda x: -x["t"])
     return {"results": res[:100]}
 
@@ -4553,7 +4553,7 @@ dialog{box-shadow:0 18px 50px #0c152b47}dialog::backdrop{background:#0f182d80}di
 
 /* Groupe GitHub : fond bleu marine */
 .ops{background:#0a2a5c;border-color:#0a2a5c}.ops button{color:#fff}.ops button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:transparent}.ops button:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops button:disabled{opacity:.5}.ops .ghl,.ops .ghl:disabled{background:none;opacity:1;height:34px;padding:0 10px;margin-right:6px;font-size:inherit;font-weight:inherit;gap:7px}.ops .ghl:hover:not(:disabled){background:rgba(255,255,255,.14)}.ops select{background-color:#0a2a5c;color:#fff;border-color:rgba(255,255,255,.35)}.ops select:hover{background-color:#163f80}.ops select:focus-visible{outline:2px solid #ffcb3d;outline-offset:1px}.ops select option{background:#fff;color:#0a2a5c}
-#history .hrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 16px;border-bottom:1px solid var(--line)}#history .htxt{display:block;padding:0;border:0;min-width:0;flex:1}#history .htxt small{display:block;margin-top:2px}#history .hback{flex:none;height:32px;padding:0 10px;background:none;border-color:transparent;color:var(--ink);font-weight:400;--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}#history .hback:hover:not(:disabled){background:var(--sel)}@media(max-width:620px){#history .hrow{flex-wrap:wrap}#history .hback{margin-left:-10px}}
+#history .hrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 16px;border-bottom:1px solid var(--line)}#history .htxt{display:block;padding:0;border:0;min-width:0;flex:1}#history .htxt small{display:block;margin-top:2px}#history .htxt .hbody{display:block;padding:0;border:0;max-width:none;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 2px;color:var(--mute,#555);font-size:.92em;line-height:1.45}#history .htxt .hbody.cut{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}#history .htxt .hmore{display:block;height:auto;margin:2px 0 4px;padding:0;border:0;background:none;color:var(--accent);font-weight:400;font-size:.9em;cursor:pointer;text-decoration:underline}#history .hback{flex:none;height:32px;padding:0 10px;background:none;border-color:transparent;color:var(--ink);font-weight:400;--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2'/%3E%3C/svg%3E")}#history .hback:hover:not(:disabled){background:var(--sel)}@media(max-width:620px){#history .hrow{flex-wrap:wrap}#history .hback{margin-left:-10px}}
 #brbtn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2.2'/%3E%3Ccircle cx='6' cy='19' r='2.2'/%3E%3Ccircle cx='18' cy='7' r='2.2'/%3E%3Cpath d='M6 7.2v9.6M18 9.2c0 5-7 3.5-11 7.8'/%3E%3C/svg%3E")}#brd{max-width:760px;width:calc(100vw - 32px)}.brcur{margin:0 0 8px;color:var(--mute)}#brlist{max-height:60vh;overflow:auto;border-top:1px solid var(--line)}.brrow{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid var(--line)}.brrow.now{background:var(--sel)}.brtxt{min-width:0;flex:1}.brtxt b{margin-right:8px;overflow-wrap:anywhere}.brtxt small{display:block;color:var(--mute);margin-top:3px;overflow-wrap:anywhere}.brtag{display:inline-block;font-size:12px;padding:1px 7px;margin:0 6px 2px 0;border-radius:10px;background:#eef1f6;color:var(--mute)}.brtag.now{background:#0a2a5c;color:#fff}.brtag.up{background:#e8f3ed;color:var(--add)}.bract{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:none;max-width:64%}.bract .lnk{height:30px;padding:0 9px;font-size:13px;background:none;border:1px solid var(--line);border-radius:7px;color:var(--ink)}.bract .lnk:hover{background:var(--sel)}.bract .lnk.strong{border-color:#0a2a5c;color:#0a2a5c;font-weight:600}.bract .lnk.del{color:var(--del)}.brh{margin:14px 4px 4px;font-size:13px;color:var(--mute);font-weight:600}#brnew{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}@media(max-width:620px){.brrow{flex-wrap:wrap}.bract{max-width:none;justify-content:flex-start}}
 .ops .brgrp{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border:1px solid rgba(255,255,255,.55);border-radius:9px}.ops .brgrp select{margin:0;border-color:transparent}.ops .brgrp #brbtn{height:30px}#prbtn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2.2'/%3E%3Ccircle cx='6' cy='19' r='2.2'/%3E%3Ccircle cx='18' cy='19' r='2.2'/%3E%3Cpath d='M6 7.2v9.6M18 16.8V9a3 3 0 0 0-3-3h-4M13 3.5L10.5 6L13 8.5'/%3E%3C/svg%3E")}
 @media(min-width:761px){.xp.rs.rs.rs .xhead,.xp.rs.rs.rs .xrow{grid-template-columns:var(--cols);width:max-content;min-width:100%}}.xhead button{position:relative}.xhead .rz{position:absolute;top:2px;bottom:2px;right:-6px;width:9px;cursor:col-resize;z-index:2;touch-action:none}.xhead .rz::after{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:1px;background:var(--line)}.xhead .rz:hover::after,.rzing .xhead .rz::after{background:var(--accent);width:2px;left:3px}.rzing,.rzing *{cursor:col-resize!important;user-select:none!important}.xlist{overflow-x:auto}
@@ -5422,7 +5422,8 @@ function graphCell(g,row){const W=g.W,X=j=>7+Math.min(j,7)*14,w=X(W-1)+8,NS="htt
   const{B,A,idx,c}=row;B.forEach((v,j)=>{if(v==null)return;if(v===c.full){line(X(j),0,X(idx),50,GCOL[idx%8]);return}const k=A.indexOf(v);if(k>=0)line(X(j),0,X(k),100,GCOL[k%8])});
   (c.parents||[]).forEach((q,n)=>{const k=A.indexOf(q);if(k>=0)line(X(idx),50,X(k),100,GCOL[k%8])});
   const dot=el("span","hdot"+((c.parents||[]).length>1?" merge":""));dot.style.left=(X(idx)-5)+"px";dot.style.background=GCOL[idx%8];cell.append(sv,dot);return cell}
-function hrow(c,i,list,g){const r=el("div","hrow"),d=el("div","htxt",c.subject);if(g)r.append(graphCell(g,g.rows[i]));for(const h of c.heads||[])d.append(el("span","hbr"+(h.includes("/")?" far":""),h));for(const g2 of c.tags||[])d.append(el("span","htag",g2));d.append(el("small","",c.author+", "+c.date+", "+c.hash));r.append(d);
+function hbody(c,d){const t=(c.body||"").replace(/\r/g,"").trim(),ls=t.split("\n");if(!t||ls.length<2&&t===c.subject)return;d.firstChild.textContent=ls[0];const rest=ls.slice(1).join("\n").replace(/^\n+/,"");if(!rest)return;const p=el("div","hbody",rest);d.append(p);const n=rest.split("\n").length;if(n>4||rest.length>320){p.classList.add("cut");const b=el("button","hmore","Voir tout le texte");b.title="Afficher ou réduire la description complète de ce changement.";b.onclick=e=>{e.stopPropagation();const o=p.classList.toggle("cut");b.textContent=o?"Voir tout le texte":"Réduire le texte"};d.append(b)}}
+function hrow(c,i,list,g){const r=el("div","hrow"),d=el("div","htxt");d.append(document.createTextNode(c.subject||""));if(g)r.append(graphCell(g,g.rows[i]));for(const h of c.heads||[])d.append(el("span","hbr"+(h.includes("/")?" far":""),h));for(const g2 of c.tags||[])d.append(el("span","htag",g2));hbody(c,d);d.append(el("small","",c.author+", "+c.date+", "+c.hash));r.append(d);
   const u=el("button","i hback hundo","Annuler ce changement");u.onclick=()=>{if(confirm("Annuler « "+c.subject+" » ?\n\nSloop crée un nouvel enregistrement qui défait ce changement. L'historique reste intact : vous pourrez l'annuler à son tour."))run(()=>act("undo",{hash:c.full||c.hash},"Le changement est annulé par un nouvel enregistrement. Envoyez-le quand vous voulez."))};r.append(u);
   if(i>0||list){const b=el("button","i hback","Revenir à cette version");b.onclick=()=>revert(c);r.append(b)}return r}
 $("hq").oninput=()=>{const q=$("hq").value.trim(),n=++HQN;HQ=q;if(!q){HRES=null;render(S);return}setTimeout(async()=>{if(n!==HQN)return;try{const r=await api("search",{repo,q});if(n===HQN){HRES=r.results;render(S)}}catch(e){}},250)};
@@ -6667,6 +6668,9 @@ Cacher ce message jusqu'au prochain lancement de Sloop.⇒Hide this message unti
 Ajouter cette personne aux co-auteurs.⇒Add this person to the co-authors.
 Relire tout de suite les demandes de fusion sur GitHub.⇒Read the pull requests on GitHub again right now.
 Garder ces co-auteurs pour le prochain enregistrement.⇒Keep these co-authors for the next save.
+Voir tout le texte⇒Show the full text
+Réduire le texte⇒Show less
+Afficher ou réduire la description complète de ce changement.⇒Show or hide the full description of this change.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -7881,6 +7885,9 @@ Cacher ce message jusqu'au prochain lancement de Sloop.⇒Ocultar este mensaje h
 Ajouter cette personne aux co-auteurs.⇒Añadir esta persona a los coautores.
 Relire tout de suite les demandes de fusion sur GitHub.⇒Volver a leer ahora mismo las solicitudes de fusión en GitHub.
 Garder ces co-auteurs pour le prochain enregistrement.⇒Conservar estos coautores para el próximo guardado.
+Voir tout le texte⇒Ver todo el texto
+Réduire le texte⇒Ver menos
+Afficher ou réduire la description complète de ce changement.⇒Mostrar u ocultar la descripción completa de este cambio.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -8073,6 +8080,7 @@ GFR = [
   "À quoi sert cet écran : retrouver tout ce qui a été enregistré, du plus récent au plus ancien, avec le message, l'auteur, la date et un court code.",
   ["**Le dessin à gauche** montre les branches : chaque point est un enregistrement, chaque couleur une branche ; deux traits qui se rejoignent montrent une fusion.",
    "**Les étiquettes** donnent le nom des branches : en bleu foncé sur votre ordinateur, en clair sur GitHub (par exemple « origin/main »).",
+   "**La description complète** est affichée sous le titre de chaque enregistrement. Si elle est longue, cliquez sur « Voir tout le texte » pour la lire en entier, puis sur « Réduire le texte ».",
    "**La case de recherche** trouve un enregistrement par son message, son auteur ou le nom d'un fichier."],
   [("Annuler ce changement", "Crée un nouvel enregistrement qui défait celui-ci, même s'il est déjà sur GitHub. L'historique reste intact, et vous pouvez annuler l'annulation de la même façon."),
    ("Revenir à cette version", "Remet **tout le projet** comme il était à ce moment, après confirmation. Les fichiers ajoutés depuis vont dans la corbeille de l'application. Le retour apparaît ensuite dans « Changements » : enregistrez-le pour le garder.")],
@@ -8333,6 +8341,7 @@ GEN = [
   "What this screen is for: finding everything that was saved, newest first, with the message, the author, the date and a short code.",
   ["**The drawing on the left** shows the branches: each dot is a save, each colour a branch; two lines that join show a merge.",
    "**The labels** give branch names: dark blue on your computer, light on GitHub (for example “origin/main”).",
+   "**The full description** is shown under the title of each save. If it is long, click “Show the full text” to read all of it, then “Show less”.",
    "**The search box** finds a save by its message, its author or a file name."],
   [("Undo this change", "Creates a new save that undoes this one, even if it is already on GitHub. The history stays intact, and you can undo the undo the same way."),
    ("Go back to this version", "Puts **the whole project** back as it was at that moment, after confirming. Files added since go to the app's own trash. The change then appears in “Changes”: save it to keep it.")],
@@ -8593,6 +8602,7 @@ GES = [
   "Para qué sirve esta pantalla: encontrar todo lo que se guardó, del más reciente al más antiguo, con el mensaje, el autor, la fecha y un código corto.",
   ["**El dibujo de la izquierda** muestra las ramas: cada punto es un guardado, cada color una rama; dos trazos que se unen muestran una fusión.",
    "**Las etiquetas** dan el nombre de las ramas: en azul oscuro en su ordenador, en claro en GitHub (por ejemplo «origin/main»).",
+   "**La descripción completa** aparece bajo el título de cada guardado. Si es larga, pulse «Ver todo el texto» para leerla entera y luego «Ver menos».",
    "**La casilla de búsqueda** encuentra un guardado por su mensaje, su autor o el nombre de un archivo."],
   [("Deshacer este cambio", "Crea un guardado nuevo que deshace este, aunque ya esté en GitHub. El historial queda intacto, y puede deshacer la anulación de la misma manera."),
    ("Volver a esta versión", "Deja **todo el proyecto** como estaba en ese momento, tras confirmar. Los archivos añadidos desde entonces van a la papelera de la aplicación. El cambio aparece luego en «Cambios»: guárdelo para conservarlo.")],

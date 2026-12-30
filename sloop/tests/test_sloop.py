@@ -963,5 +963,22 @@ class Depot(unittest.TestCase):
         self.assertEqual(self.a("state")["state"]["ghuser"], "")
         self.assertIn("accounts", g.api("ghaccounts", {}))
 
+
+class TestV1103(unittest.TestCase):
+    def test_v1103_description_complete(self):
+        d = Path(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+        subprocess.run(["git", "-C", str(d), "config", "user.name", "T"], check=True)
+        subprocess.run(["git", "-C", str(d), "config", "user.email", "t@x"], check=True)
+        (d / "a.txt").write_text("a\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(d), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(d), "commit", "-q", "-m", "version 1.10.3\n\n- ligne une\n- ligne deux"], check=True)
+        j = g.etat(str(d))["log"][0]
+        self.assertEqual(j["subject"], "version 1.10.3")
+        self.assertIn("- ligne deux", j["body"])
+        r = g.chercher(str(d), "ligne")["results"]
+        self.assertTrue(r and "- ligne une" in r[0]["body"])
+
+
 if __name__ == "__main__":
     unittest.main()
