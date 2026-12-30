@@ -18,5 +18,10 @@
  "cmd.scmRefresh": "Refresh",
  "cmd.scmDiscard": "Undo my changes",
  "cmd.scmOpen": "Open the file",
- "cfg.scm": "Show Sloop in the **Source Control** view: changed files, the message Sloop proposes, Save and push, and the letters next to files in the Explorer. Restart VS Code after changing it."
+ "cfg.scm": "Show Sloop in the **Source Control** view: changed files, the message Sloop proposes, Save and push, and the letters next to files in the Explorer. Restart VS Code after changing it.",
+ "cfg.surl": "How the editor shows lines changed since the last save.",
+ "cfg.surl.rouge": "A red highlight across the whole line (removed lines: a red line).",
+ "cfg.surl.vert": "A green highlight across the whole line.",
+ "cfg.surl.barres": "Small coloured bars in the margin (like VS Code).",
+ "cfg.surl.aucun": "Nothing."
 }

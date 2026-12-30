@@ -18,5 +18,10 @@
  "cmd.scmRefresh": "Actualiser",
  "cmd.scmDiscard": "Annuler mes changements",
  "cmd.scmOpen": "Ouvrir le fichier",
- "cfg.scm": "Afficher Sloop dans la vue **Contrôle de code source** : fichiers changés, message proposé par Sloop, Enregistrer et envoyer, et les lettres à côté des fichiers dans l'Explorateur. Redémarrez VS Code après un changement."
+ "cfg.scm": "Afficher Sloop dans la vue **Contrôle de code source** : fichiers changés, message proposé par Sloop, Enregistrer et envoyer, et les lettres à côté des fichiers dans l'Explorateur. Redémarrez VS Code après un changement.",
+ "cfg.surl": "Comment l'éditeur montre les lignes changées depuis le dernier enregistrement.",
+ "cfg.surl.rouge": "Un surligneur rouge sur toute la ligne (lignes enlevées : un trait rouge).",
+ "cfg.surl.vert": "Un surligneur vert sur toute la ligne.",
+ "cfg.surl.barres": "De petites barres de couleur dans la marge (comme VS Code).",
+ "cfg.surl.aucun": "Rien."
 }

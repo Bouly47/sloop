@@ -1,5 +1,12 @@
 # Nouveautés de Sloop
 
+## 1.10.13 — Surligneur rouge dans l'éditeur de VS Code
+- Les lignes ajoutées ou changées depuis le dernier enregistrement sont **surlignées en rouge sur toute la ligne**,
+  comme avec un marqueur, au lieu des petites barres vertes dans la marge. Un trait rouge montre où des lignes ont
+  été enlevées, et des repères rouges apparaissent dans la barre de défilement. Le surlignage suit ce que vous tapez.
+- Réglage de l'extension « Surlignage » : rouge (par défaut), vert, petites barres (comme avant) ou rien.
+- Un fichier tout neuf n'est pas surligné en entier : la lettre N dans l'Explorateur suffit.
+
 ## 1.10.12 — Le contrôle de code source de Sloop dans VS Code
 - **Vue « Contrôle de code source »** : l'extension y ajoute la liste de Sloop. Fichiers changés, case « Qu'avez-vous
   changé ? » remplie avec le message proposé par Sloop (jamais par-dessus ce que vous avez écrit), Enregistrer et

@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 1.10.13
+- Dans l'éditeur, les lignes changées depuis le dernier enregistrement sont surlignées **en rouge sur toute la ligne**,
+  comme avec un marqueur ; un trait rouge montre où des lignes ont été enlevées. Les repères rouges apparaissent aussi
+  dans la barre de défilement. Le surlignage suit ce que vous tapez, même avant d'enregistrer le fichier.
+- Réglage « Surlignage » : rouge, vert, petites barres dans la marge (comme avant) ou rien.
+
 ## 1.10.12
 - **Le contrôle de code source de Sloop** : dans la vue « Contrôle de code source », Sloop a sa propre liste des
   fichiers changés, la case « Qu'avez-vous changé ? » déjà remplie avec le message proposé par Sloop, et les boutons

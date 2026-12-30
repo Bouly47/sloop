@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.12",
+  "version": "1.10.13",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -225,6 +225,23 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%cfg.scm%"
+        },
+        "sloop.surlignage": {
+          "type": "string",
+          "default": "rouge",
+          "enum": [
+            "rouge",
+            "vert",
+            "barres",
+            "aucun"
+          ],
+          "enumDescriptions": [
+            "%cfg.surl.rouge%",
+            "%cfg.surl.vert%",
+            "%cfg.surl.barres%",
+            "%cfg.surl.aucun%"
+          ],
+          "markdownDescription": "%cfg.surl%"
         }
       }
     },

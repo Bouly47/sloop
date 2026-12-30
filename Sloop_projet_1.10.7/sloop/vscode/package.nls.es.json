@@ -18,5 +18,10 @@
  "cmd.scmRefresh": "Actualizar",
  "cmd.scmDiscard": "Deshacer mis cambios",
  "cmd.scmOpen": "Abrir el archivo",
- "cfg.scm": "Mostrar Sloop en la vista **Control de código fuente**: archivos cambiados, mensaje propuesto por Sloop, Guardar y enviar, y las letras junto a los archivos en el Explorador. Reinicie VS Code tras cambiarlo."
+ "cfg.scm": "Mostrar Sloop en la vista **Control de código fuente**: archivos cambiados, mensaje propuesto por Sloop, Guardar y enviar, y las letras junto a los archivos en el Explorador. Reinicie VS Code tras cambiarlo.",
+ "cfg.surl": "Cómo muestra el editor las líneas cambiadas desde el último guardado.",
+ "cfg.surl.rouge": "Un resaltado rojo en toda la línea (líneas quitadas: una raya roja).",
+ "cfg.surl.vert": "Un resaltado verde en toda la línea.",
+ "cfg.surl.barres": "Pequeñas barras de color en el margen (como VS Code).",
+ "cfg.surl.aucun": "Nada."
 }
