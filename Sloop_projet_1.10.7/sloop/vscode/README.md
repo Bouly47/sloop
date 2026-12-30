@@ -20,7 +20,8 @@ La première fois, si le dossier n'est pas encore suivi par Git, Sloop vous dema
 
 Dans la vue **Contrôle de code source** (Ctrl + Maj + G), Sloop a sa propre liste :
 
-- les **fichiers changés**, avec Nouveau, Modifié, Supprimé, Renommé ou Conflit ;
+- les **fichiers changés**, avec Nouveau, Modifié, Supprimé, Renommé ou Conflit, **en temps réel** : un fichier
+  apparaît dès que vous le modifiez, même avant Ctrl + S ;
 - la case **« Qu'avez-vous changé ? »**, déjà remplie avec le message proposé par Sloop (ce que vous écrivez n'est
   jamais remplacé) ;
 - en haut : **Enregistrer et envoyer** (ou Ctrl + Entrée dans la case), **Actualiser**, **Ouvrir Sloop** ; dans « … » :

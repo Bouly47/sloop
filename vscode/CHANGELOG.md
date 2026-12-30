@@ -1,5 +1,16 @@
 # Nouveautés
 
+## 1.10.18
+- Le message proposé compte les lignes **pendant que vous tapez** : nombre de lignes modifiées, ajoutées, enlevées et
+  leurs numéros suivent le texte de l'éditeur, même avant Ctrl + S (mise à jour après une petite pause de frappe).
+
+## 1.10.17
+- **Contrôle de code source en temps réel** : un fichier apparaît dans la liste dès la première lettre tapée, même
+  avant Ctrl + S (« pas encore sauvegardé dans l'éditeur »), avec sa lettre dans l'Explorateur. Après une sauvegarde,
+  la liste et le message proposé se mettent à jour en moins d'une demi-seconde. Ce qui change ailleurs (dans Sloop,
+  un terminal, un autre programme) est vu en quelques secondes quand VS Code est devant vous.
+- Avant d'enregistrer, Sloop propose de sauvegarder les fichiers pas encore sauvegardés dans l'éditeur.
+
 ## 1.10.15
 - Le bouton « Ouvrir Sloop » en haut de « Contrôle de code source » montre le voilier de Sloop au lieu du nuage.
 
