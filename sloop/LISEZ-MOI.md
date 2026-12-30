@@ -10,27 +10,37 @@ Créé par **Nordily** (Alain Boily). En français, anglais et espagnol.
 
 ## Ce que fait Sloop
 
-- Montre vos projets comme l'Explorateur Windows, avec l'état de chaque fichier.
-- Enregistre et envoie sur GitHub ; avant l'envoi, une fenêtre montre les enregistrements et laisse choisir
-  lesquels envoyer. Récupère les changements faits en ligne.
-- Retrouve les fichiers disparus et vérifie que tout est bien sur le serveur.
-- Gère les branches : aller sur une branche, fusionner, renommer, supprimer, récupérer celles de GitHub.
-- Retient d'où viennent les fichiers ajoutés et signale une **nouvelle version** de l'original,
-  aussi dans le dossier commun et tous ses sous-dossiers ; « Mettre à jour » la copie dans le projet.
-- Enregistre une copie des fichiers cochés où vous voulez sur l'ordinateur (ou dans le répertoire de sauvegarde
-  choisi dans les Réglages du projet), retient le dernier dossier choisi
-  et suit la copie : si elle change, « Mettre à jour » la ramène dans le projet.
-- Revient à une version passée de tout le projet, depuis l'Historique, sans rien effacer.
-- Onglet **Outils** (1.4.0) : corriger le dernier enregistrement, mettre de côté, comparer deux versions
-  d'un fichier et voir qui a écrit chaque ligne, étiquettes, retrouver un travail perdu, gros fichiers (Git LFS),
-  prendre un changement d'une autre branche, réorganiser les enregistrements pas encore envoyés,
-  trouver quand un problème est apparu, sous-projets et dossiers de travail.
-  Avant chaque opération qui change l'historique, Sloop garde une copie : rien n'est perdu.
-- **Protection et corrections** (1.5.0) : avant chaque envoi, Sloop cherche les mots de passe, les clés et les
-  fichiers trop gros, et peut retirer un fichier des envois ; annuler le dernier enregistrement ou n'importe quel
-  changement ; régler un conflit en choisissant sa version ; enregistrer seulement une partie d'un fichier, ligne par ligne ;
-  changer l'ordre des enregistrements ; chercher dans l'historique ; message proposé automatiquement.
-- Info-bulles partout, guide intégré (bouton « ? » ou touche **F1**) dans les trois langues.
+Sloop met vos fichiers en sécurité sur GitHub sans aucune commande à taper. Votre travail passe par trois endroits :
+**votre dossier** → **Enregistrer** (une photo de vos fichiers, gardée sur l'ordinateur avec un message) →
+**Envoyer** (la photo part sur GitHub). **Récupérer** ramène ce qui a changé en ligne.
+
+**Le travail de tous les jours**
+- **Fichiers du projet** : vos fichiers comme dans l'Explorateur Windows, avec l'état de chacun ; glisser-déposer depuis
+  l'Explorateur ; copie vers un autre dossier ; fichiers disparus retrouvés.
+- **Changements** : ce qui a changé, ligne par ligne, avec les numéros de ligne ; vue côte à côte, espaces ignorés,
+  plus de lignes autour, images comparées ; choix des fichiers et des lignes à enregistrer ; message proposé
+  automatiquement (fichiers, lignes, fonctions et variables touchées) ; co-auteurs.
+- **Historique** : tous les enregistrements avec le dessin des branches ; recherche ; annuler un ancien changement ;
+  revenir à une version passée.
+- **GitHub** : envoyer en choisissant les enregistrements, récupérer, vérifier que tout est en ligne, suivre les
+  demandes de fusion (vérifications et relecture), un compte GitHub différent par projet si besoin.
+
+**Les filets de sécurité**
+- **Ctrl + Z** annule la dernière action (enregistrement, fusion, suppression de fichiers ou de branches…), Maj + Ctrl + Z la refait.
+- Tout ce que Sloop supprime ou remplace passe d'abord par la corbeille de l'application.
+- Avant chaque envoi, Sloop cherche les mots de passe, les clés et les fichiers trop gros.
+- Un bouton **Arrêter** interrompt un envoi, une récupération ou une copie trop longue.
+
+**Pour aller plus loin** (onglet **Outils**) : corriger le dernier enregistrement, mettre de côté, comparer deux versions
+d'un fichier et voir qui a écrit chaque ligne, retrouver un travail perdu, étiquettes, gros fichiers (Git LFS),
+prendre un changement d'une autre branche, réorganiser les enregistrements, trouver quand un problème est apparu,
+sous-projets et dossiers de travail. Les branches se créent, se fusionnent et se nettoient d'un clic.
+
+**Pour apprendre** : un guide complet intégré (bouton **?** ou touche **F1**, qui ouvre la bonne section), des fenêtres
+guide sur chaque page, des info-bulles sur chaque bouton et des raccourcis clavier (**Ctrl + /**), en français, anglais
+et espagnol. Le guide commence par « Premiers pas : votre premier envoi » : six étapes pour mettre un dossier sur GitHub.
+
+Thème clair, sombre ou automatique. Sloop prévient quand une nouvelle version existe.
 
 ## Installer
 
@@ -59,7 +69,7 @@ Python n'est pas nécessaire.
 ## Modifier et publier une nouvelle version
 
 1. Modifiez `sloop.py`.
-2. Changez le numéro au début du fichier, par exemple `VERSION = "1.10.0"`.
+2. Changez le numéro au début du fichier, par exemple `VERSION = "1.10.2"`.
 3. Envoyez les changements sur GitHub.
 
 GitHub teste le code, fabrique les applications et les ajoute à la page Releases, en environ dix minutes.

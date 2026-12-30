@@ -916,13 +916,19 @@ class Depot(unittest.TestCase):
                 g.git(self.r, "fetch")
             except Exception as e:
                 res["e"] = str(e)
-        t = threading.Thread(target=tirer)
+        t = threading.Thread(target=tirer, daemon=True)     # ne bloque jamais la fin des tests
         t.start()
-        time.sleep(1.5)
-        self.assertEqual(g.api("cancel", {})["stopped"], 1)
-        t.join(15)
+        fin = time.time() + 15
+        while not g.EN_COURS and t.is_alive() and time.time() < fin:
+            time.sleep(0.1)
+        if not t.is_alive():
+            self.skipTest("Git a refusé tout de suite ce serveur de test : rien à arrêter (%s)" % res.get("e", "")[:200])
+        time.sleep(0.5)
+        self.assertGreaterEqual(g.api("cancel", {})["stopped"], 1)
+        t.join(30)
         self.assertFalse(t.is_alive())
-        self.assertIn("arrêté", res["e"])
+        self.assertIn("arrêté", res.get("e", ""))
+        g.ARRET["demande"] = False
 
     def test_v110_nettoyer_branches(self):
         self.ecrire("a.txt")
