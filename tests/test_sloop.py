@@ -1009,9 +1009,24 @@ class TestV11025(unittest.TestCase):
         choix = []
         for k, h in enumerate(m):
             for i, l in enumerate(h.rstrip("\n").split("\n")[1:]):
-                if l in ("-2", "+DEUX", "-4"):
+                if l.rstrip("\r") in ("-2", "+DEUX", "-4"):
                     choix.append([k, i])
         g.annuler_lignes(str(d), "a.txt", choix)
         self.assertEqual((d / "a.txt").read_text(encoding="utf-8"), "1\n2\nNOUVELLE\n3\n4\n5\n6\n7\n8\n9\n10\nONZE\n12\n")
         with self.assertRaises(g.Erreur):
             g.annuler_lignes(str(d), "a.txt", [])
+
+    def test_v11028_remettre_des_lignes_crlf(self):
+        # Windows : fins de ligne « \r\n », avec ou sans core.autocrlf. Le fichier garde ses fins de ligne.
+        for auto in ("true", "false"):
+            d = Path(tempfile.mkdtemp())
+            run = lambda *a: subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+            run("config", "user.name", "T"); run("config", "user.email", "t@x"); run("config", "core.autocrlf", auto)
+            (d / "a.txt").write_bytes(b"un\r\ndeux\r\ntrois\r\nquatre\r\n")
+            run("add", "."); run("commit", "-qm", "base")
+            (d / "a.txt").write_bytes(b"un\r\nDEUX\r\ntrois\r\n")
+            m = g.parties_fichier(str(d), "a.txt")["hunks"]
+            choix = [[k, i] for k, h in enumerate(m) for i, l in enumerate(h.rstrip("\n").split("\n")[1:]) if l[:1] in "+-"]
+            g.annuler_lignes(str(d), "a.txt", choix)
+            self.assertEqual((d / "a.txt").read_bytes(), b"un\r\ndeux\r\ntrois\r\nquatre\r\n", auto)

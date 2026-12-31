@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 1.10.29
+- Le bouton ↩ de Sloop marche avec les fichiers Windows (fins de ligne CRLF).
+
+## 1.10.28
+- Envoyer et Récupérer proposent de relier le dépôt à GitHub quand il ne l'est pas.
+
 ## 1.10.27
 - **Ligne enlevée : le bon numéro dans VS Code**. Le numéro affiché est maintenant celui de la ligne dans votre
   fichier, là où vous l'avez enlevée (exemple : « ▲ ligne 58 enlevée : « # ---------- Git ---------- » » et, dans la

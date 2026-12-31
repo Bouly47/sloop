@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.27"
+VERSION = "1.10.29"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -584,6 +584,42 @@ def _garder_inverse(morceau, garder):
     return ("\n".join(sortie) + "\n") if change else ""
 
 
+def _remettre_morceaux(donnees, corps):
+    """Applique les morceaux à l'envers sur le fichier, sans « git apply » : les fins de ligne du fichier
+    (\\n ou \\r\\n de Windows) sont gardées, et les lignes remises prennent les mêmes."""
+    lignes = donnees.splitlines(keepends=True)
+    fin = b"\r\n" if b"\r\n" in donnees else b"\n"
+    nu = lambda b: b.rstrip(b"\r\n")
+    morceaux, cur = [], None
+    for l in corps.split("\n"):
+        m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", l)
+        if m:
+            cur = [int(m.group(1)) - (0 if m.group(2) == "0" else 1), []]
+            morceaux.append(cur)
+        elif cur is not None and l[:1] in (" ", "+", "-", "\\"):
+            cur[1].append(l)
+    for debut, corps_m in sorted(morceaux, key=lambda x: -x[0]):   # du bas vers le haut : les numéros restent bons
+        i, sortie = debut, []
+        for n, l in enumerate(corps_m):
+            if l[:1] == "\\":
+                continue
+            sans_fin = n + 1 < len(corps_m) and corps_m[n + 1][:1] == "\\"
+            if l[:1] in (" ", "+"):
+                if i >= len(lignes) or nu(lignes[i]) != nu(l[1:].encode("utf-8", "surrogateescape")):
+                    raise ValueError("le fichier ne correspond plus")
+                if l[:1] == " ":
+                    sortie.append(lignes[i])
+                i += 1
+            else:   # « - » : ligne d'avant, à remettre
+                sortie.append(nu(l[1:].encode("utf-8", "surrogateescape")) + (b"" if sans_fin else fin))
+        if sortie and not sortie[-1].endswith(b"\n") and i < len(lignes):
+            sortie[-1] += fin
+        if i >= len(lignes) and sortie and corps_m and corps_m[-1][:1] != "\\" and lignes and not lignes[-1].endswith(b"\n") and sortie[-1].endswith(b"\n") and nu(sortie[-1]) == nu(lignes[-1]):
+            sortie[-1] = nu(sortie[-1])
+        lignes[debut:i] = sortie
+    return b"".join(lignes)
+
+
 def annuler_lignes(repo, chemin, lignes):
     """Remet seulement les lignes choisies comme au dernier enregistrement. Le fichier est d'abord copié dans la corbeille."""
     chemin = _chemin(repo, chemin)
@@ -602,10 +638,13 @@ def annuler_lignes(repo, chemin, lignes):
     cible = base / chemin
     cible.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(str(Path(repo, chemin)), str(cible))
-    code, _, err = git(repo, "apply", "-R", "--recount", "--whitespace=nowarn", "-", data=(tete + corps).encode("utf-8", "surrogateescape"), check=False)
-    if code:
-        raise Erreur("Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».\n" + err.strip())
-    _toucher(Path(repo, chemin))
+    f = Path(repo, chemin)
+    try:
+        nouveau = _remettre_morceaux(f.read_bytes(), corps)
+    except ValueError:
+        raise Erreur("Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».")
+    f.write_bytes(nouveau)
+    _toucher(f)
     return {"state": etat(repo), "trash": str(base)}
 
 
@@ -4820,7 +4859,7 @@ function files(){$("files").replaceChildren(...(S.files.length?S.files.map(f=>{c
 function buttons(){const n=sel.size,t=S?S.files.length:0,b=!!busy;
   $("count").textContent=t?n+" sur "+t+" coché"+(n>1?"s":""):"Aucun changement";$("all").textContent=t&&n===t&&![...LS.keys()].some(p=>sel.has(p)&&lnOff(p))?"Tout décocher":"Tout cocher";$("all").disabled=!t||b;$("del").disabled=!n||b;$("del").textContent="Supprimer"+(n?" ("+n+")":"");
   $("check").disabled=b||!S||!S.remote;const no=b||!S||(!n&&!S.merging);$("cpush").disabled=no||!S.remote;$("cpush").title=S&&!S.remote?"Ajoutez une adresse distante dans Réglages":"";$("conly").disabled=no;
-  $("push").disabled=b||!S||!S.remote||!S.log.length||(!S.ahead&&S.tracking);$("pull").disabled=b||!S||!S.remote;
+  $("push").disabled=b||!S||(S.remote&&(!S.log.length||(!S.ahead&&S.tracking)));$("pull").disabled=b||!S;{const nr=S&&!S.remote;$("push").classList.toggle("nolink",!!nr);$("pull").classList.toggle("nolink",!!nr)}
   tcount();for(const i of["refresh","settings","abort","branch","pick","lost","rsel","rbtn","addrepo","hrefresh","hsync","sync","ghlink"])$(i).disabled=b;
   for(const i of["brbtn","save"])$(i).disabled=b;if(S&&S.bisect)for(const i of["cpush","conly","push","pull","save","pick","lost","brbtn","branch","sync","rsel","rbtn"])$(i).disabled=true;for(const i of["bisgood","bisbad","bisskip","bisstop"])$(i).disabled=b;$("tools").querySelectorAll("button").forEach(x=>{if(b)x.dataset.wb=x.disabled?"1":"",x.disabled=true;else if(x.dataset.wb!=null){x.disabled=x.dataset.wb==="1";delete x.dataset.wb}})}
 function lnums(lines){let o=0,n=0;return lines.map(l=>{const m=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);if(m){o=+m[1];n=+m[2];return""}if(!o&&!n)return"";if(l[0]==="-")return String(o++);if(l[0]==="+")return String(n++);if(l[0]===" "){o++;return String(n++)}return""})}
@@ -4902,8 +4941,9 @@ const save=push=>run(async()=>{const gone=S.files.filter(f=>sel.has(f.path)&&f.s
   const r=await act("commit",{paths:[...sel],message:m,push,lines,coauthors:COA},push?"C'est enregistré et envoyé.":"C'est enregistré sur votre ordinateur.");if(r.state){$("message").value="";LS.clear();COA=[];coDraw();diff()}});
 $("cpush").onclick=()=>save(true);$("conly").onclick=()=>save(false);
 $("message").onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=$("cpush").disabled?$("conly"):$("cpush");b.click()}};
-$("push").onclick=()=>run(async()=>{const r=await api("outgoing",{repo});const c=r.commits||[];
-  if(!c.length)return say("Rien à envoyer : tout est déjà sur GitHub.");PC=c;PN=c.length;PSURE.checked=false;$("pushwarn").hidden=true;pushDraw();$("pushd").showModal()});$("pull").onclick=()=>run(()=>act("pull",{},"Vous avez la dernière version."));
+const sansLien=async()=>{if(S&&S.remote)return false;if(await ask("Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)"))$("ghlink").click();return true};
+$("push").onclick=async()=>{if(await sansLien())return;pushGo()};const pushGo=()=>run(async()=>{const r=await api("outgoing",{repo});const c=r.commits||[];
+  if(!c.length)return say("Rien à envoyer : tout est déjà sur GitHub.");PC=c;PN=c.length;PSURE.checked=false;$("pushwarn").hidden=true;pushDraw();$("pushd").showModal()});$("pull").onclick=async()=>{if(await sansLien())return;run(()=>act("pull",{},"Vous avez la dernière version."))};
 $("refresh").onclick=()=>run(()=>act("fetch"));
 $("abort").onclick=async()=>{if(await ask("Annuler la fusion ? Les corrections de conflit déjà faites seront perdues."))run(()=>act("abort",{},"Fusion annulée."))};
 for(const n of[1,2,3,4])$("t"+n).onclick=()=>{tab=n;for(const k of[1,2,3,4])$("t"+k).setAttribute("aria-pressed",k===n);render(S);if(n===4&&S)run(()=>loadTools(true))};
@@ -6753,6 +6793,8 @@ Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.⇒Put ba
 Choisissez une ligne d'un fichier modifié.⇒Choose a line of a modified file.
 Aucune ligne à remettre.⇒No line to put back.
 Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒These lines cannot be put back alone. Choose the whole part, or “Undo my changes”.
+Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒This repository is not linked to GitHub yet, so Sloop does not know where to send to or get from.\n\nDo you want to link it now? (GitHub link)
+Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒Este repositorio aún no está vinculado a GitHub, así que Sloop no sabe adónde enviar ni de dónde recibir.\n\n¿Quiere vincularlo ahora? (Vínculo GitHub)
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -8571,7 +8613,7 @@ GFR = [
   "Les messages de Sloop disent toujours quoi faire. Voici les cas les plus fréquents.",
   [("« Pas connecté à GitHub » / « Connexion refusée »", "**Lien GitHub › Se connecter à GitHub**. Si vous avez plusieurs comptes, vérifiez **Compte GitHub pour ce projet** dans les réglages."),
    ("« Le serveur contient des changements que vous n'avez pas »", "Cliquez sur **Récupérer**, puis à nouveau sur **Envoyer**."),
-   ("« Pas encore d'adresse distante »", "Cliquez sur **Lien GitHub** pour relier le dépôt."),
+   ("« Pas encore d'adresse distante »", "Cliquez sur **Lien GitHub** pour relier le dépôt. Un clic sur **Envoyer** ou **Récupérer** vous le propose aussi."),
    ("Un fichier est marqué « Conflit »", "Voir « Régler un conflit »."),
    ("« Des fichiers non enregistrés seraient écrasés »", "Enregistrez vos changements, ou mettez-les de côté (Outils), puis recommencez."),
    ("Une action est trop longue", "Cliquez sur **Arrêter** dans la bulle bleue. Rien n'est abîmé ; recommencez quand la connexion est meilleure."),

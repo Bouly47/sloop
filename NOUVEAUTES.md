@@ -1,5 +1,16 @@
 # Nouveautés de Sloop
 
+## 1.10.29 — La version Windows se compile de nouveau
+- **Correction de la compilation Windows** (en échec depuis 1.10.25) : le bouton ↩ (remettre une ligne) passait par
+  « git apply », qui refuse les fichiers aux fins de ligne Windows (CRLF). Le test de ce bouton échouait donc sur
+  Windows seulement, et le bouton ne marchait pas sur les vrais fichiers Windows. Sloop remet maintenant les lignes
+  lui-même, en gardant les fins de ligne du fichier. Nouveau test avec des fichiers CRLF.
+
+## 1.10.28 — Envoyer explique quand le dépôt n'est pas relié
+- **Envoyer et Récupérer ne sont plus gris quand le dépôt n'est pas relié à GitHub** (« Pas encore d'adresse
+  distante »). Un clic explique pourquoi Sloop ne peut pas envoyer, et propose d'ouvrir **Lien GitHub** pour relier
+  le dépôt. Avant, le bouton restait gris sans explication.
+
 ## 1.10.27 — Ligne enlevée : le bon numéro
 - **Ligne enlevée : le bon numéro dans VS Code**. Le numéro affiché est maintenant celui de la ligne dans votre
   fichier, là où vous l'avez enlevée (exemple : « ▲ ligne 58 enlevée : « # ---------- Git ---------- » » et, dans la
