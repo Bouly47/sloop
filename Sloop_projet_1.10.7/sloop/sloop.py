@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.32"
+VERSION = "1.10.34"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -4920,7 +4920,10 @@ let VW=(()=>{try{const v=JSON.parse(localStorage.getItem("sloop-view")||"{}");re
 const vwPlain=()=>!VW.ws&&VW.ctx===3,vwNext=()=>VW.ctx===3?10:VW.ctx===10?30:-1;
 function setView(o){Object.assign(VW,o);try{localStorage.setItem("sloop-view",JSON.stringify(VW))}catch(e){}diff();if($("tvd").open&&TVQ)run(tvRun)}
 function setSplit(v){SPLIT=v;try{localStorage.setItem("sloop-split",v?"1":"")}catch(e){}diff();if($("tvd").open&&TVA)tview(...TVA)}
-function openFile(p,mode){run(async()=>{await api("openfile",{repo,path:p,mode});say(mode==="reveal"?"« "+p+" » est affiché dans l'explorateur de fichiers.":"« "+p+" » est ouvert dans son programme habituel.")})}
+function openFile(p,mode){
+  // Dans VS Code : le fichier s'ouvre dans un onglet de VS Code (le programme habituel de Windows resterait caché derrière)
+  if(mode!=="reveal"&&document.documentElement.classList.contains("vscode")&&window.parent!==window){window.parent.postMessage({sloop:"edit",repo,path:p},"*");say("« "+p+" » est ouvert dans un onglet de VS Code.");return}
+  run(async()=>{await api("openfile",{repo,path:p,mode});say(mode==="reveal"?"« "+p+" » est affiché dans l'explorateur de fichiers.":"« "+p+" » est ouvert dans son programme habituel.")})}
 async function discardFile(f){const msg=f.state==="nouveau"?"Retirer le nouveau fichier « "+f.path+" » ?\n\nIl n'a jamais été enregistré. Une copie est gardée dans la corbeille de l'application.":"Annuler vos changements dans « "+f.path+" » ?\n\nLe fichier revient comme au dernier enregistrement. Votre version actuelle est copiée dans la corbeille de l'application.";
   if(!await ask(msg))return;run(async()=>{const r=await api("discard",{repo,paths:[f.path]});LS.delete(f.path);render(r.state);say("Les changements de « "+f.path+" » sont annulés."+(r.trash?"\n"+"Copie de votre version : "+r.trash:""))})}
 function sbsRows(lines){const rows=[];let o=0,n=0,dl=[],al=[];const flush=()=>{const m=Math.max(dl.length,al.length);for(let i=0;i<m;i++)rows.push({l:dl[i]||null,r:al[i]||null});dl=[];al=[]};
@@ -6849,6 +6852,7 @@ ligne effacée, ancienne ligne %d⇒line erased, old line %d
 Pas encore sauvegardés dans VS Code : ⇒Not saved yet in VS Code: 
 Pas encore sauvegardé dans VS Code : ⇒Not saved yet in VS Code: 
 Sloop lit les fichiers sur le disque : ces changements n'apparaissent pas ici tant qu'ils ne sont pas sauvegardés. Dans VS Code, faites Ctrl + S (ou Fichier › Tout enregistrer), puis revenez ici.⇒Sloop reads the files on the disk: these changes don't show here until they are saved. In VS Code, press Ctrl + S (or File › Save All), then come back here.
+» est ouvert dans un onglet de VS Code.⇒” is open in a VS Code tab.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -8073,6 +8077,7 @@ ligne effacée, ancienne ligne %d⇒línea borrada, antigua línea %d
 Pas encore sauvegardés dans VS Code : ⇒Aún sin guardar en VS Code: 
 Pas encore sauvegardé dans VS Code : ⇒Aún sin guardar en VS Code: 
 Sloop lit les fichiers sur le disque : ces changements n'apparaissent pas ici tant qu'ils ne sont pas sauvegardés. Dans VS Code, faites Ctrl + S (ou Fichier › Tout enregistrer), puis revenez ici.⇒Sloop lee los archivos del disco: estos cambios no aparecen aquí hasta que se guardan. En VS Code, pulse Ctrl + S (o Archivo › Guardar todo) y vuelva aquí.
+» est ouvert dans un onglet de VS Code.⇒» está abierto en una pestaña de VS Code.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [

@@ -12,6 +12,7 @@ const vm = require("vm");
 
 const TXT = {
   fr: {
+    introuvable: "Ce fichier n'est plus sur votre ordinateur :",
     ouvrir: "Ouvrir Sloop",
     tip: "Sloop : enregistrer et envoyer vos fichiers sur GitHub (Ctrl + Alt + S)",
     demarre: "Sloop démarre…",
@@ -33,6 +34,7 @@ const TXT = {
     gitRemis: "Le Git de VS Code est de nouveau actif.",
   },
   en: {
+    introuvable: "This file is no longer on your computer:",
     ouvrir: "Open Sloop",
     tip: "Sloop: save and push your files to GitHub (Ctrl + Alt + S)",
     demarre: "Sloop is starting…",
@@ -54,6 +56,7 @@ const TXT = {
     gitRemis: "VS Code's Git is active again.",
   },
   es: {
+    introuvable: "Este archivo ya no está en su ordenador:",
     ouvrir: "Abrir Sloop",
     tip: "Sloop: guardar y enviar sus archivos a GitHub (Ctrl + Alt + S)",
     demarre: "Sloop se está iniciando…",
@@ -366,6 +369,13 @@ async function ouvrir(dossier) {
     PANEL.onDidDispose(() => { PANEL = null; });
     PANEL.webview.onDidReceiveMessage((m) => {
       if (m && m.sloop === "open" && /^https?:\/\//i.test(m.url || "")) vscode.env.openExternal(vscode.Uri.parse(m.url, true));
+      // « Ouvrir dans mon éditeur » : le fichier du dépôt s'ouvre dans un onglet de VS Code
+      if (m && m.sloop === "edit" && typeof m.repo === "string" && typeof m.path === "string") {
+        const racine = path.resolve(m.repo), f = path.resolve(racine, m.path);
+        if ((f + path.sep).startsWith(racine + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile())
+          vscode.commands.executeCommand("vscode.open", vscode.Uri.file(f), { preview: false, viewColumn: vscode.ViewColumn.One });
+        else vscode.window.showWarningMessage(t("introuvable") + " " + m.path);
+      }
     });
   } else {
     PANEL.reveal(vscode.ViewColumn.Active);

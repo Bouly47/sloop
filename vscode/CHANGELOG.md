@@ -1,5 +1,16 @@
 # Nouveautés
 
+## 1.10.34
+- **VS Code : « Ouvrir dans mon éditeur » ouvre le fichier dans un onglet de VS Code**. Avant, Sloop demandait à
+  Windows de l'ouvrir dans un autre programme ; ce programme restait souvent caché derrière VS Code, et on croyait
+  que rien ne se passait. Hors de VS Code (Sloop dans le navigateur), rien ne change.
+
+## 1.10.33
+- **Derniers enregistrements : comparer avec maintenant**. Un clic sur un fichier d'un enregistrement ouvre la
+  comparaison avec **à gauche le fichier tel qu'il est maintenant**, y compris les changements pas encore sauvegardés
+  (vous pouvez même y écrire), et **à droite le fichier tel qu'il était dans l'enregistrement choisi**. Titre de
+  l'onglet : « sloop.py : maintenant ↔ enregistrement 5ac3444 ».
+
 ## 1.10.32
 - **VS Code : « Sloop : derniers enregistrements »**, sous « Sloop : changements ». Les deux derniers enregistrements,
   avec **le nom de la personne qui les a faits** et la date (« par Alain Boily, le 2026-12-30 21:08 »). Ceux qui ne
