@@ -30,5 +30,7 @@
  "cfg.surl.couleurs": "Verde para las líneas añadidas, amarillo para las modificadas, rojo para las quitadas (con su texto).",
  "cmd.remettre": "Dejar como antes",
  "cfg.remettre": "Mostrar **↩ Dejar como antes** encima de cada cambio en el editor.",
- "cmd.remettreIci": "Sloop: dejar esta línea como antes"
+ "cmd.remettreIci": "Sloop: dejar esta línea como antes",
+ "vue.historique": "Sloop: últimos guardados",
+ "conf.derniers": "Cuántos de los últimos guardados mostrar en « Sloop: últimos guardados », con quién los hizo."
 }

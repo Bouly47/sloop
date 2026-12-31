@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.30",
+  "version": "1.10.32",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -349,6 +349,13 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%cfg.remettre%"
+        },
+        "sloop.derniersEnregistrements": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "%conf.derniers%"
         }
       }
     },
@@ -372,6 +379,12 @@
         {
           "id": "sloop.changements",
           "name": "%vue.changements%",
+          "when": "config.sloop.controleSource",
+          "icon": "media/sloop.svg"
+        },
+        {
+          "id": "sloop.historique",
+          "name": "%vue.historique%",
           "when": "config.sloop.controleSource",
           "icon": "media/sloop.svg"
         }

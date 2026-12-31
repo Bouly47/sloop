@@ -30,5 +30,7 @@
  "cfg.surl.couleurs": "Green for added lines, yellow for modified lines, red for removed lines (with their text).",
  "cmd.remettre": "Put back as before",
  "cfg.remettre": "Show **↩ Put back as before** above each change in the editor.",
- "cmd.remettreIci": "Sloop: put this line back as before"
+ "cmd.remettreIci": "Sloop: put this line back as before",
+ "vue.historique": "Sloop: latest saves",
+ "conf.derniers": "How many of the latest saves to show in « Sloop: latest saves », with who made them."
 }

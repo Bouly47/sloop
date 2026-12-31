@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.30"
+VERSION = "1.10.32"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -82,6 +82,7 @@ RESEAU = ("fetch", "pull", "push", "clone", "ls-remote", "submodule")
 EN_COURS = set()
 VERROU_ARRET = threading.Lock()
 ARRET = {"demande": False}
+NON_SAUVES = {"quand": 0.0, "fichiers": []}   # fichiers ouverts dans VS Code avec des changements pas encore sauvegardés
 MSG_ARRET = "Vous avez arrêté l'opération. Rien n'est abîmé : vous pouvez la recommencer quand vous voulez."
 
 
@@ -327,7 +328,7 @@ def etat(repo):
         "ahead": avance, "behind": retard, "log": journal, "backup": dossier_sauvegarde(repo),
         "files": [f for f in tous if f["path"] not in utiles], "hidden": sorted(utiles),
         "branches": git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines(),
-        "merging": en_fusion(repo), "bisect": recherche_etat(repo),
+        "merging": en_fusion(repo), "bisect": recherche_etat(repo), "unsaved": _non_sauves(repo),
         "name": git(repo, "config", "user.name", check=False)[1].strip(),
         "email": git(repo, "config", "user.email", check=False)[1].strip(),
         "ghuser": compte_du_depot(repo),
@@ -4150,10 +4151,34 @@ def resume(repo):
     return r
 
 
+def _non_sauves(repo):
+    """Les fichiers du dépôt que VS Code a modifiés sans les sauvegarder (Sloop ne voit que le disque)."""
+    if time.time() - NON_SAUVES["quand"] > 20:
+        return []
+    try:
+        racine = Path(repo).resolve()
+    except OSError:
+        return []
+    res = []
+    for f in NON_SAUVES["fichiers"]:
+        try:
+            p = Path(f).resolve()
+            if racine in p.parents:
+                res.append(p.relative_to(racine).as_posix())
+        except (OSError, ValueError):
+            pass
+    return sorted(res)
+
+
 def api(action, d):
     if action == "cancel":
         return arreter()
-    if action not in ("pulls", "newver", "describe", "tracked", "state", "diff", "hunks", "image", "people"):
+    if action == "unsaved":    # envoyé par l'extension VS Code
+        l = d.get("files") if isinstance(d, dict) else None
+        NON_SAUVES["fichiers"] = [x for x in l if isinstance(x, str)][:200] if isinstance(l, list) else []
+        NON_SAUVES["quand"] = time.time()
+        return {}
+    if action not in ("pulls", "newver", "describe", "tracked", "state", "diff", "hunks", "image", "people", "unsaved", "unsavedlist"):
         ARRET["demande"] = False     # une nouvelle action de l'utilisateur repart sans l'arrêt précédent
     repo = d.get("repo") if isinstance(d, dict) else None
     if repo in lire_config() and Path(str(repo)).is_dir():
@@ -4166,6 +4191,8 @@ def api(action, d):
         if action == "undoinfo":
             j = _lire_journal(repo)
             return {"undo": j["undo"][-1]["label"] if j.get("undo") else "", "redo": j["redo"][-1]["label"] if j.get("redo") else ""}
+        if action == "unsavedlist":
+            return {"files": _non_sauves(repo)}
         if action == "people":
             return personnes(repo)
         if action == "image":
@@ -4645,7 +4672,7 @@ option{background:var(--panel);color:var(--ink)}
 #diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
 pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
 #diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .m{background:rgba(214,160,20,.18);color:inherit}:root[data-theme=dark] #diff .m{background:rgba(214,160,20,.22)}
-#diff.lines span.lck span.ltx,#diff.lines span.lck span.lold,#diff span.lck span.ltx,#diff span.lck span.lold{display:inline;padding:0;margin-top:0;background:none;white-space:pre}#diff .d .ltx{text-decoration:line-through}#diff .lold{margin-left:2.5em;color:var(--del);font-style:italic;opacity:.9}#diff .m .lold{color:var(--mute)}
+#diff.lines span.lck span.ltx,#diff.lines span.lck span.lold,#diff span.lck span.ltx,#diff span.lck span.lold{display:inline;padding:0;margin-top:0;background:none;white-space:pre}#diff .d .ltx{text-decoration:line-through}.vsnote{margin:8px 0 4px;padding:9px 12px;border-radius:8px;border:1px solid rgba(214,160,20,.7);background:rgba(214,160,20,.14);font-size:13.5px;line-height:1.45}#diff .lold{margin-left:2.5em;color:var(--del);font-style:italic;opacity:.9}#diff .m .lold{color:var(--mute)}
 #diff .lnback{all:unset;cursor:pointer;display:inline-block;width:1.4em;text-align:center;border-radius:4px;color:var(--mute);margin:0 2px 0 4px}#diff .lnback:hover,#diff .lnback:focus-visible{background:var(--sel);color:var(--accent);outline:none}#diff .h{color:var(--mute)}
 .commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 12px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
 .commit textarea{resize:vertical;min-height:48px;max-height:40vh;display:block;margin-top:4px}
@@ -4721,7 +4748,7 @@ dialog>.pgq:hover{background:#163f80}body.nopg .pgq,body.nopg #pgbtn{display:non
 <input id="hfind" type="search" placeholder="Chercher un dépôt" aria-label="Chercher un dépôt" hidden><div id="hlist"></div></div>
 <div id="tabs" hidden><div class="strip"><button id="t3" aria-pressed="true">Fichiers du projet</button><button id="t1" aria-pressed="false">Changements</button><button id="t2" aria-pressed="false">Historique</button><button id="t4" aria-pressed="false">Outils</button>
 <div class="ops"><button class="ghl" id="ghview" type="button" disabled>GitHub</button><span class="brgrp"><button class="i" id="brbtn" type="button">Branches</button><select id="branch" aria-label="Branche" title="Branche"></select></span><button class="i" id="prbtn" type="button" hidden>Demandes de fusion</button><button class="i" id="pull">Récupérer</button><button class="i" id="push">Envoyer</button><button class="i" id="check">Vérifier le serveur</button><button class="i" id="refresh">Actualiser</button></div></div>
-<div class="line"><div class="path" id="path"></div><button id="abort" hidden>Annuler la fusion en cours</button><button class="i" id="save">Enregistrer sur mon ordinateur</button><button class="i" id="lost">Récupérer des fichiers disparus</button><button class="i" id="pick">Ajouter des fichiers ou des dossiers</button></div></div>
+<div class="vsnote" id="vsnote" role="status" hidden></div><div class="line"><div class="path" id="path"></div><button id="abort" hidden>Annuler la fusion en cours</button><button class="i" id="save">Enregistrer sur mon ordinateur</button><button class="i" id="lost">Récupérer des fichiers disparus</button><button class="i" id="pick">Ajouter des fichiers ou des dossiers</button></div></div>
 <div id="busy" role="status" aria-live="polite" hidden><span class="bspin" aria-hidden="true"></span><span id="busyt"></span><span id="busys"></span><button id="bstop" type="button" data-fix="1" title="Arrêter l'envoi, la récupération ou la copie en cours. Rien n'est abîmé." hidden>Arrêter</button></div><div id="msg" role="status" hidden><span></span><button id="msgundo" class="msgb" type="button" hidden>↶ Annuler</button><button id="msgredo" class="msgb" type="button" hidden>↷ Refaire</button><button aria-label="Fermer le message">✕</button></div>
 <div id="bisbar" hidden><p id="bist"></p><div><button id="bisgood" class="main">Ça marche</button><button id="bisbad" class="main">Ça ne marche pas</button><button id="bisskip">Je ne peux pas tester</button><button id="bisstop">Arrêter la recherche</button></div></div>
 <div class="work" id="work" hidden><div class="box"><div class="all"><span id="count"></span><button id="all">Tout cocher</button><button class="del" id="del">Supprimer</button></div><div id="files"></div><div id="hidden" hidden><span></span> <button>Remettre</button></div></div>
@@ -4854,7 +4881,7 @@ async function open(p,push=true,quiet=false){const prev=repo;if(p!==repo){if(rep
 async function forget(p,t){if(!await ask("Retirer « "+t+" » de la liste ?\n\nLe dossier et ses fichiers restent sur votre ordinateur et sur le serveur."))return;await api("forget",{repo:p});if(H)H=H.filter(r=>r.path!==p);if(p===repo||!S){repo=null;S=null;await start([p])}else rselDraw();say("« "+t+" » est retiré de la liste.")}
 let PGL="";function render(s){S=s;{const G=$("gtgs"),to=s?$("tabs").querySelector(".strip"):$("home").querySelector(".hhead");if(G&&to&&G.parentNode!==to)to.append(G);const P=$("pgbtn");if(P){if(s){if(P.nextSibling!==$("save"))$("save").before(P)}else if(P.parentNode!==$("par"))$("par").prepend(P)}for(const i of["save","lost","pick"])$(i).hidden=!s||tab!==3}setTimeout(()=>{const k=(s?"t"+tab:"home");if(k!==PGL){PGL=k;setTimeout(pgAuto,500)}},0);const on=!!s;for(const i of["head","tabs"])$(i).hidden=!on;$("home").hidden=true;
   $("work").hidden=!on||tab!==1;$("commit").hidden=!on||tab!==1;$("history").hidden=!on||tab!==2;$("project").hidden=!on||tab!==3;$("tools").hidden=!on||tab!==4;if(!on||tab!==2)$("hsearch").hidden=true;if(!on){$("bisbar").hidden=true;return}bisectDraw();DOLD=new Set(DESC.keys());setTimeout(updSug,0);if(tab===4&&TLR!==s.repo)loadTools();else if(tab===4&&TL){const f=s.files.map(x=>x.path+":"+x.state).join("|");if(f!==TFS){TFS=f;toolsDraw(true)}}
-  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"");const k=m?(m[1]+"/"+m[2]).toLowerCase():"";$("prbtn").hidden=!m;if(s.repo!==COR){COR=s.repo;COA=[];coDraw()}if(k!==PRK){PRK=k;PRD=null;prCount();if(k)setTimeout(()=>prPoll(true),2500)}}
+  $("name").textContent=s.title;rselDraw();$("t1").textContent="Changements"+(s.files.length?" ("+s.files.length+")":"");vsDraw(s.unsaved||[]);$("path").textContent=s.remote?s.remote.replace(/\/\/[^@\/]*@/,"//"):"Pas encore d'adresse distante";$("path").title=s.repo;{const m=(s.remote||"").match(/github\.com[:\/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);$("ghview").disabled=!m;if(m)$("ghview").dataset.u="https://github.com/"+m[1]+"/"+m[2]+(s.branch?"/tree/"+encodeURIComponent(s.branch):"");const k=m?(m[1]+"/"+m[2]).toLowerCase():"";$("prbtn").hidden=!m;if(s.repo!==COR){COR=s.repo;COA=[];coDraw()}if(k!==PRK){PRK=k;PRD=null;prCount();if(k)setTimeout(()=>prPoll(true),2500)}}
   const o=[...new Set([s.branch,...s.branches].filter(Boolean))].map(b=>new Option(b,"b:"+b));if(!s.branch)o.unshift(new Option("(aucune branche)",""));
   o.push(new Option("+ Nouvelle branche…","new"),new Option("Gérer les branches…","manage"));$("branch").replaceChildren(...o);$("branch").value=s.branch?"b:"+s.branch:"";
   $("push").textContent="Envoyer"+(s.ahead?" ("+s.ahead+")":"");$("pull").textContent="Récupérer"+(s.behind?" ("+s.behind+")":"");
@@ -5584,6 +5611,9 @@ function pickFile(cb){PFCB=cb;if(!PFX)PFX=Explorer($("pfx"),{state:true,load:PXL
   PFX.sel.clear();PFX.go("");$("pfok").disabled=true;$("pfd").showModal()}
 $("pfno").onclick=()=>$("pfd").close();
 $("pfok").onclick=()=>{const f=[...PFX.sel.values()].filter(e=>!e.dir);if(f.length!==1)return;$("pfd").close();PFCB&&PFCB(f[0].path)};
+// Dans VS Code : une note quand des fichiers ne sont pas encore sauvegardés (Sloop ne voit que le disque)
+let VSU="";function vsDraw(u){const k=u.join("\n");if(k===VSU)return;VSU=k;$("vsnote").hidden=!u.length;if(u.length)$("vsnote").textContent=(u.length>1?"Pas encore sauvegardés dans VS Code : ":"Pas encore sauvegardé dans VS Code : ")+u.slice(0,4).join(", ")+(u.length>4?"…":"")+". "+"Sloop lit les fichiers sur le disque : ces changements n'apparaissent pas ici tant qu'ils ne sont pas sauvegardés. Dans VS Code, faites Ctrl + S (ou Fichier › Tout enregistrer), puis revenez ici.";if(!u.length&&S&&repo&&!busy)api("state",{repo}).then(r=>{if(!busy&&r.state.repo===repo)render(r.state)}).catch(()=>{})}
+setInterval(()=>{if(document.documentElement.classList.contains("vscode")&&repo&&S&&!document.hidden)api("unsavedlist",{repo}).then(r=>vsDraw(r.files||[])).catch(()=>{})},3000)
 $("ghview").onclick=()=>{const u=$("ghview").dataset.u;if(u)api("web",{url:u}).catch(e=>say(e.message,"err"))};$("save").onclick=()=>run(async()=>{const l=[...PX.sel.keys()];if(!l.length){if($("t3").getAttribute("aria-pressed")!=="true")$("t3").click();say("Cochez d'abord, dans « Fichiers du projet », les fichiers ou dossiers à enregistrer.");return}let d;try{d=(await api("browse",{mode:"folder","for":"export",repo})).paths[0]}catch(e){let p="";try{p=(await api("lastexport",{repo})).path||""}catch{}d=await askText("La fenêtre de choix ne s'ouvre pas. Collez ici le chemin du dossier où enregistrer :",p);d=d&&d.trim()}if(!d)return;const r=await api("export",{repo,paths:l,dest:d});if(r.error)throw new Error(r.error);say((r.copied===1?"1 fichier enregistré dans :\n":r.copied+" fichiers enregistrés dans :\n")+r.dest+(r.missing.length?"\nAbsents de votre ordinateur, non enregistrés : "+r.missing.slice(0,5).join(", ")+(r.missing.length>5?"…":""):""));loadTracked()});$("help").onclick=()=>hopen(0);let survol=null;const gsection=()=>{const d=[...document.querySelectorAll("dialog[open]")].filter(x=>x.id!=="helpd").pop();if(d&&!(d.id==="dlg"&&!d.querySelector("[name=email],[name=name]"))){if(d.id==="dlg")return GS(d.querySelector("[name=email]")?"gs-reglages":"gs-depots");return GS({cfd:"gs-conflit",tvd:"gs-outils",rod:"gs-outils",pfd:"gs-outils",pushd:"gs-github",prd:"gs-github",brd:"gs-branches",ld:"gs-disparus",cd:"gs-serveur",kd:"gs-lien",rd:"gs-depots",ad:"gs-depots",gd:"gs-haut",ex:"gs-fichiers",view:"gs-fichiers",cad:"gs-message",choice:$("t1").getAttribute("aria-pressed")==="true"?"gs-changements":"gs-fichiers"}[d.id]||"gs-debut")}const el=survol;if(el&&el.closest){if(el.closest("#tools")||el.closest("#bisbar")||el.closest("#t4"))return GS("gs-outils");if(el.closest("#lost"))return GS("gs-disparus");if(el.closest("#save,#pick"))return GS("gs-fichiers");if(el.closest("#check"))return GS("gs-serveur");if(el.closest("#ghlink"))return GS("gs-lien");if(el.closest("#settings"))return GS("gs-reglages");if(el.closest("#theme,.lang"))return GS("gs-preferences");if(el.closest("#head"))return GS("gs-haut");if(el.closest("#updbar"))return GS("gs-haut");if(el.closest("#coab,#coal,#message,#suggest"))return GS("gs-message");if(el.closest("#tabs .ops"))return GS("gs-github")}if(!$("home").hidden)return GS("gs-depots");if($("t4").getAttribute("aria-pressed")==="true")return GS("gs-outils");if($("t1").getAttribute("aria-pressed")==="true")return GS("gs-changements");if($("t2").getAttribute("aria-pressed")==="true")return GS("gs-historique");return GS("gs-fichiers")};const GS=k=>(GUIDE.fr.keys||{})[k]||1;document.addEventListener("keydown",e=>{if(e.key==="F1"){e.preventDefault();hopen(gsection())}},true);window.addEventListener("help",e=>e.preventDefault());const BUL=__BULLES__;const bkey=t=>{t=(t||"").trim().replace(/\s*\(\d+\)$/,"");return t.length>1&&t.endsWith("…")?t.slice(0,-1):t};const bulle=el=>{if(el.dataset.fix)return;if(el.dataset.g&&BUL.guide[el.dataset.g]){el.title=el.dataset.tb=BUL.guide[el.dataset.g];return}if(el.title!==(el.dataset.tb||""))el.dataset.t0=el.title;const lab=el.labels&&el.labels[0]?[...el.labels[0].childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(""):"";for(const x of [el.getAttribute("aria-label"),el.dataset.t0,lab,el.getAttribute("placeholder"),el.matches("button,a")?el.textContent:""]){const k=bkey(x);if(!k)continue;let v=BUL.exact[k];if(!v)for(const p in BUL.debut)if(k.startsWith(p)){v=BUL.debut[p];break}if(!v&&el.matches("button")){let best="";for(const p in BUL.exact)if(p.length>best.length&&k.startsWith(p))best=p;if(best)v=BUL.exact[best]}if(v){el.title=el.dataset.tb=v;return}}const c=el.closest(".xhead")?"sort":el.closest(".addr")?"crumb":el.closest(".xnav")?"nav":el.closest("#gtoc")?"toc":el.closest("#rd")&&el.matches("button")?"repo":"";if(c){const t0=el.dataset.t0||el.textContent.replace(/ [↑↓]$/,"").trim();el.title=el.dataset.tb=(c==="sort"||c==="toc"?"":t0+"\n")+BUL.ctx[c]}};const BSEL="button,a,select,input,textarea";document.addEventListener("pointerover",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)},true);document.addEventListener("focusin",e=>{survol=e.target;const el=e.target.closest&&e.target.closest(BSEL);if(el)bulle(el)});$("hno").onclick=()=>$("helpd").close();$("hprefs").onclick=()=>{$("helpd").close();prefsOpen()};
 function prefsOpen(){if(repo&&S){settings(false);setTimeout(ghAccList,0);setTimeout(()=>{const p=$("prefs");if(p)p.scrollIntoView({block:"nearest"})},50);return}
   dialog("Préférences de Sloop","Fermer",[],()=>{},$("prefs"),"",null);$("cancel").hidden=true;$("dlg").addEventListener("close",()=>{$("cancel").hidden=false},{once:true})}
@@ -6816,6 +6846,9 @@ Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou �
 Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒This repository is not linked to GitHub yet, so Sloop does not know where to send to or get from.\n\nDo you want to link it now? (GitHub link)
 Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒Este repositorio aún no está vinculado a GitHub, así que Sloop no sabe adónde enviar ni de dónde recibir.\n\n¿Quiere vincularlo ahora? (Vínculo GitHub)
 ligne effacée, ancienne ligne %d⇒line erased, old line %d
+Pas encore sauvegardés dans VS Code : ⇒Not saved yet in VS Code: 
+Pas encore sauvegardé dans VS Code : ⇒Not saved yet in VS Code: 
+Sloop lit les fichiers sur le disque : ces changements n'apparaissent pas ici tant qu'ils ne sont pas sauvegardés. Dans VS Code, faites Ctrl + S (ou Fichier › Tout enregistrer), puis revenez ici.⇒Sloop reads the files on the disk: these changes don't show here until they are saved. In VS Code, press Ctrl + S (or File › Save All), then come back here.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -8037,6 +8070,9 @@ Choisissez une ligne d'un fichier modifié.⇒Elija una línea de un archivo mod
 Aucune ligne à remettre.⇒Ninguna línea que restaurar.
 Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒Estas líneas no pueden restaurarse solas. Elija toda la parte, o «Deshacer mis cambios».
 ligne effacée, ancienne ligne %d⇒línea borrada, antigua línea %d
+Pas encore sauvegardés dans VS Code : ⇒Aún sin guardar en VS Code: 
+Pas encore sauvegardé dans VS Code : ⇒Aún sin guardar en VS Code: 
+Sloop lit les fichiers sur le disque : ces changements n'apparaissent pas ici tant qu'ils ne sont pas sauvegardés. Dans VS Code, faites Ctrl + S (ou Fichier › Tout enregistrer), puis revenez ici.⇒Sloop lee los archivos del disco: estos cambios no aparecen aquí hasta que se guardan. En VS Code, pulse Ctrl + S (o Archivo › Guardar todo) y vuelva aquí.
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -8352,7 +8388,7 @@ _IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
 
 
 _AJOUTS = {  # textes ajoutés au guide : section -> [(position, (fr, en, es))]
- "changements": [(3, ("**Les couleurs des lignes** : vert = ligne ajoutée, jaune = ligne modifiée (son ancien texte est écrit à droite, avec son ancien numéro), rouge barré = ligne enlevée ou effacée (tout son texte effacé), avec son ancien numéro. Le bouton **↩** d'une ligne la remet comme dans le dernier enregistrement ; une copie du fichier va d'abord dans la corbeille de Sloop.",
+ "changements": [(3, ("**Les couleurs des lignes** : vert = ligne ajoutée, jaune = ligne modifiée (son ancien texte est écrit à droite, avec son ancien numéro), rouge barré = ligne enlevée ou effacée (tout son texte effacé), avec son ancien numéro. Dans VS Code, les changements pas encore sauvegardés ne sont pas vus par Sloop (il lit le disque) : une note jaune le rappelle, faites Ctrl + S. Le bouton **↩** d'une ligne la remet comme dans le dernier enregistrement ; une copie du fichier va d'abord dans la corbeille de Sloop.",
                       "**Line colours**: green = added line, yellow = modified line (its old text is written on the right, with its old number), red struck-through = removed line (with its old number). A line's **↩** button puts it back as in the last save; a copy of the file goes to Sloop's trash first.",
                       "**Colores de las líneas**: verde = línea añadida, amarillo = línea modificada (su texto antiguo aparece a la derecha, con su número antiguo), rojo tachado = línea quitada (con su número antiguo). El botón **↩** de una línea la deja como en el último guardado; antes, una copia del archivo va a la papelera de Sloop."))],
 }

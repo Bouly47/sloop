@@ -30,5 +30,7 @@
  "cfg.surl.couleurs": "Vert pour les lignes ajoutées, jaune pour les lignes modifiées, rouge pour les lignes enlevées (avec leur texte).",
  "cmd.remettre": "Remettre comme avant",
  "cfg.remettre": "Afficher **↩ Remettre comme avant** au-dessus de chaque changement dans l'éditeur.",
- "cmd.remettreIci": "Sloop : remettre cette ligne comme avant"
+ "cmd.remettreIci": "Sloop : remettre cette ligne comme avant",
+ "vue.historique": "Sloop : derniers enregistrements",
+ "conf.derniers": "Combien de derniers enregistrements montrer dans « Sloop : derniers enregistrements », avec le nom de la personne qui les a faits."
 }

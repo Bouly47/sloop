@@ -1,5 +1,21 @@
 # Nouveautés de Sloop
 
+## 1.10.32 — Les derniers enregistrements et leur auteur dans VS Code
+- **VS Code : « Sloop : derniers enregistrements »**, sous « Sloop : changements ». Les deux derniers enregistrements,
+  avec **le nom de la personne qui les a faits** et la date (« par Alain Boily, le 2026-12-30 21:08 »). Ceux qui ne
+  sont pas encore sur GitHub sont marqués « pas encore envoyé ». Ouvrez un enregistrement pour voir ses fichiers
+  (ajouté, modifié, supprimé, renommé) ; un clic sur un fichier montre ce qui a changé. La bulle montre le message
+  complet. Le nombre d'enregistrements montrés se règle (réglage « sloop.derniersEnregistrements », 2 par défaut).
+- **Correction (1.10.31)** : la note « pas encore sauvegardé » ne marchait pas dans VS Code, et l'extension produisait
+  une erreur toutes les 4 secondes (deux fonctions portaient le même nom).
+
+## 1.10.31 — Texte d'avant dans VS Code, note « pas encore sauvegardé »
+- **VS Code : le texte d'avant des lignes modifiées** est écrit à droite de la ligne jaune (« ◂ avant : « MAX = 200 » »),
+  comme dans l'onglet Changements de Sloop. Plus besoin de passer la souris dessus.
+- **Note « Pas encore sauvegardé dans VS Code »** dans l'application Sloop : Sloop lit les fichiers sur le disque, donc
+  un changement fait dans VS Code mais pas encore sauvegardé n'y apparaît pas. Sloop affiche maintenant le nom de ces
+  fichiers et explique quoi faire (Ctrl + S, ou Fichier › Tout enregistrer). La note disparaît dès la sauvegarde.
+
 ## 1.10.30 — Ligne effacée en rouge
 - **Ligne effacée** : si vous effacez tout le texte d'une ligne (la ligne reste, vide), Sloop ne dit plus
   « modifiée » (jaune). La ligne est en **rouge**, comme une ligne enlevée, avec son ancien texte :

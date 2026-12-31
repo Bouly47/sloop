@@ -1016,6 +1016,13 @@ class TestV11025(unittest.TestCase):
         with self.assertRaises(g.Erreur):
             g.annuler_lignes(str(d), "a.txt", [])
 
+    def test_v11031_non_sauves_vscode(self):
+        d = Path(tempfile.mkdtemp()).resolve()
+        g.api("unsaved", {"files": [str(d / "a.py"), str(d / "sous" / "b.py"), "/ailleurs/c.py", 3]})
+        self.assertEqual(g._non_sauves(str(d)), ["a.py", "sous/b.py"])
+        g.api("unsaved", {"files": []})
+        self.assertEqual(g._non_sauves(str(d)), [])
+
     def test_v11030_ligne_effacee(self):
         # une ligne dont tout le texte est effacé compte comme « enlevée », pas « modifiée »
         self.assertEqual(g._effacees(["@@ -1,4 +1,4 @@\n a\n-VERSION = 1\n+\n b\n-c\n+C\n"]), 1)
