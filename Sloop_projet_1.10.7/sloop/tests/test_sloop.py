@@ -1016,6 +1016,19 @@ class TestV11025(unittest.TestCase):
         with self.assertRaises(g.Erreur):
             g.annuler_lignes(str(d), "a.txt", [])
 
+    def test_v11030_ligne_effacee(self):
+        # une ligne dont tout le texte est effacé compte comme « enlevée », pas « modifiée »
+        self.assertEqual(g._effacees(["@@ -1,4 +1,4 @@\n a\n-VERSION = 1\n+\n b\n-c\n+C\n"]), 1)
+        self.assertEqual(g._effacees(["@@ -1,2 +1,2 @@\n-x\n+y\n"]), 0)
+        d = Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+        run("config", "user.name", "T"); run("config", "user.email", "t@x")
+        (d / "a.txt").write_bytes(b"a\nVERSION = 1\nb\n"); run("add", "."); run("commit", "-qm", "base")
+        (d / "a.txt").write_bytes(b"a\n\nb\n")
+        f = g.decrire(str(d), ["a.txt"])["files"][0]
+        self.assertEqual((f["added"], f["removed"], f["erased"]), (1, 1, 1))
+
     def test_v11028_remettre_des_lignes_crlf(self):
         # Windows : fins de ligne « \r\n », avec ou sans core.autocrlf. Le fichier garde ses fins de ligne.
         for auto in ("true", "false"):

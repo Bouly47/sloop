@@ -1,5 +1,12 @@
 # Nouveautés
 
+## 1.10.30
+- **Ligne effacée** : si vous effacez tout le texte d'une ligne (la ligne reste, vide), Sloop ne dit plus
+  « modifiée » (jaune). La ligne est en **rouge**, comme une ligne enlevée, avec son ancien texte :
+  « ▲ ligne 37 effacée : « VERSION = "1.8.0" » » dans VS Code, « Ligne 37 (effacée) » dans la liste, et
+  « ligne effacée, ancienne ligne 35 » dans l'onglet Changements de Sloop. Le message proposé la compte comme
+  « ligne enlevée ». Le bouton ↩ remet son texte.
+
 ## 1.10.29
 - Le bouton ↩ de Sloop marche avec les fichiers Windows (fins de ligne CRLF).
 

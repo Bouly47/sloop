@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.29"
+VERSION = "1.10.30"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -3388,6 +3388,22 @@ def _quoi(repo, d, lignes, tous=None):
     return []
 
 
+def _effacees(morceaux):
+    """Les lignes dont tout le texte a été effacé (la ligne reste, vide) : une ligne enlevée suivie d'une ligne vide."""
+    n = 0
+    for h in morceaux or []:
+        moins, plus = [], []
+        for l in h.rstrip("\n").split("\n")[1:] + [" "]:
+            if l[:1] == "-" and not plus:
+                moins.append(l[1:])
+            elif l[:1] == "+" and moins:
+                plus.append(l[1:])
+            else:
+                n += sum(1 for a, b in zip(moins, plus) if a.strip() and not b.strip())
+                moins, plus = ([l[1:]] if l[:1] == "-" else []), []
+    return n
+
+
 def decrire(repo, paths, lignes=None):
     """Ce qui a changé dans chaque fichier coché, pour écrire un message détaillé."""
     paths = [p for p in (paths or []) if isinstance(p, str) and p][:300]
@@ -3414,6 +3430,8 @@ def decrire(repo, paths, lignes=None):
         if p in nombres:
             d["added"], d["removed"] = nombres[p]
             d["binary"] = d["added"] is None
+            if tous and p in tous and not (isinstance(lignes, dict) and lignes.get(p)):
+                d["erased"] = _effacees(tous[p])
         if f["state"] == "nouveau" or (f["state"] != "supprime" and p not in nombres):
             fp = Path(repo, p)
             try:
@@ -4902,18 +4920,20 @@ function lnDraw(box,p){box.classList.toggle("split",SPLIT);if(SPLIT){const x=LS.
   const x=LS.get(p),T=lnCount(p,true),n=lnCount(p),tot=T.a+T.d,on=n.a+n.d,bar=el("div","lnbar"),all=el("input");all.type="checkbox";
   all.checked=on===tot;all.indeterminate=on>0&&on<tot;all.onchange=()=>{x.off.clear();if(!all.checked)x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if(l[0]==="+"||l[0]==="-")x.off.add(k+":"+i)}));lnSync(p)};
   const lab=el("label","");lab.append(all," ","Toutes les lignes");bar.title="Décochez les lignes à garder pour plus tard : elles resteront dans « Changements ».";bar.append(lab,el("span","lncount",on+" sur "+tot+" "+(tot>1?"lignes cochées":"ligne cochée")));
-  const rows=[bar],row=(k,ids,c,num,txt,oldNum,oldTxt)=>{const sp=el("span",c+" lck",""),b=el("input");b.type="checkbox";b.checked=ids.every(i=>!x.off.has(k+":"+i));
+  const rows=[bar],row=(k,ids,c,num,txt,oldNum,oldTxt)=>{const sp=el("span",(c==="e"?"d":c)+" lck",""),b=el("input");b.type="checkbox";b.checked=ids.every(i=>!x.off.has(k+":"+i));
       b.setAttribute("aria-label",txt);b.onchange=()=>{for(const i of ids)b.checked?x.off.delete(k+":"+i):x.off.add(k+":"+i);lnSync(p)};
       const back=el("button","lnback","↩");back.type="button";back.title="Remettre comme avant : cette ligne revient comme dans le dernier enregistrement. Une copie du fichier va dans la corbeille de Sloop.";
       back.setAttribute("aria-label","Remettre comme avant");back.onclick=e=>{e.stopPropagation();run(async()=>{const r=await act("unlines",{path:p,lines:ids.map(i=>[k,i])},"Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.");if(r&&r.state){LS.delete(p);diff()}})};
-      sp.append(b,back,lnum(c==="d"?"":num),el("span","ltx",(c==="a"?"+ ":c==="d"?"− ":"± ")+txt));
+      sp.append(b,back,lnum(c==="d"?"":num),el("span","ltx",(c==="a"?"+ ":c==="d"||c==="e"?"− ":"± ")+txt));
+      if(c==="e")sp.append(el("span","lold","ligne effacée, ancienne ligne %d".replace("%d",oldNum)));
       if(c==="m")sp.append(el("span","lold","ancienne ligne %d".replace("%d",oldNum)+" : "+oldTxt));
       if(c==="d")sp.append(el("span","lold","ancienne ligne %d".replace("%d",oldNum)));return sp};
   x.hunks.forEach((h,k)=>{rows.push(el("span","h",h.head));const N=lnums([h.head,...h.rstrip]).slice(1),L=h.rstrip;let i=0;
     while(i<L.length){const l=L[i];
       if(l[0]==="-"){let j=i;while(j<L.length&&L[j][0]==="-")j++;let q=j;while(q<L.length&&L[q][0]==="+")q++;const nm=j-i,np=q-j,pr=Math.min(nm,np);
         // une ligne enlevée suivie d'une ligne ajoutée = une ligne modifiée (jaune), avec son ancien texte
-        for(let t=0;t<pr;t++)rows.push(row(k,[i+t,j+t],"m",N[j+t],L[j+t].slice(1),N[i+t],L[i+t].slice(1)));
+        // une ligne dont tout le texte a été effacé (elle reste, vide) = « effacée » (rouge), comme une ligne enlevée
+        for(let t=0;t<pr;t++){const nv=L[j+t].slice(1),av=L[i+t].slice(1);rows.push(!nv.trim()&&av.trim()?row(k,[i+t,j+t],"e",N[j+t],av,N[i+t]):row(k,[i+t,j+t],"m",N[j+t],nv,N[i+t],av))}
         for(let t=pr;t<nm;t++)rows.push(row(k,[i+t],"d","",L[i+t].slice(1),N[i+t]));
         for(let t=pr;t<np;t++)rows.push(row(k,[j+t],"a",N[j+t],L[j+t].slice(1)));i=q;continue}
       if(l[0]==="+"){rows.push(row(k,[i],"a",N[i],l.slice(1)));i++;continue}
@@ -5506,7 +5526,7 @@ function sugBuild(list){const V={nouveau:"Ajoute ",modifie:"Modifie ",supprime:"
     if(f.state==="renomme"){const o=(f.old||"").split("/").pop();return "- "+"Renomme "+o+" en "+name+(dir?" "+"dans le dossier"+" "+dir:"")+"."}
     if(f.state==="nouveau"){if(f.lines!=null&&!f.binary)det.push(pl(f.lines," ligne"," lignes"));else if(f.size!=null)det.push(kb(f.size))}
     const at=f.at&&f.at.length?(()=>{const n=f.at.reduce((s,r)=>s+r[1]-r[0]+1,0),v=f.at.slice(0,6).map(r=>r[0]===r[1]?String(r[0]):"%d à %d".replace("%d",r[0]).replace("%d",r[1])),t=v.length>1?v.slice(0,-1).join(", ")+" "+"et"+" "+v[v.length-1]:v[0];return" ("+(n>1?"lignes %s":"ligne %s").replace("%s",t+(f.at.length>6?", …":""))+")"})():"";
-    let extra="";if((f.state==="modifie"||f.state==="conflit")&&f.added!=null){const a=[],c=Math.min(f.added,f.removed),ad=f.added-c,rm=f.removed-c;if(c)a.push(pl(c," ligne modifiée"," lignes modifiées"));if(ad)a.push(pl(ad," ligne ajoutée"," lignes ajoutées"));if(rm)a.push(pl(rm," ligne enlevée"," lignes enlevées"));if(a.length)extra=" : "+(a.length>1?a.slice(0,-1).join(", ")+" "+"et"+" "+a[a.length-1]:a[0])}
+    let extra="";if((f.state==="modifie"||f.state==="conflit")&&f.added!=null){const a=[],ef=Math.min(f.erased||0,f.added,f.removed),c=Math.min(f.added,f.removed)-ef,ad=f.added-c-ef,rm=f.removed-c;if(c)a.push(pl(c," ligne modifiée"," lignes modifiées"));if(ad)a.push(pl(ad," ligne ajoutée"," lignes ajoutées"));if(rm)a.push(pl(rm," ligne enlevée"," lignes enlevées"));if(a.length)extra=" : "+(a.length>1?a.slice(0,-1).join(", ")+" "+"et"+" "+a[a.length-1]:a[0])}
     else if(f.state==="modifie"&&f.binary)extra=" : "+"nouvelle version du fichier";
     return "- "+V[f.state]+name+" ("+det.join(", ")+")"+(dir?" "+"dans le dossier"+" "+dir:"")+extra+(extra?at:"")+"."+quoiTxt(f.what)});
   return head+"\n\n"+lines.join("\n")}
@@ -6795,6 +6815,7 @@ Aucune ligne à remettre.⇒No line to put back.
 Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒These lines cannot be put back alone. Choose the whole part, or “Undo my changes”.
 Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒This repository is not linked to GitHub yet, so Sloop does not know where to send to or get from.\n\nDo you want to link it now? (GitHub link)
 Ce dépôt n'est pas encore relié à GitHub, alors Sloop ne sait pas où envoyer ou d'où récupérer.\n\nVoulez-vous le relier maintenant ? (Lien GitHub)⇒Este repositorio aún no está vinculado a GitHub, así que Sloop no sabe adónde enviar ni de dónde recibir.\n\n¿Quiere vincularlo ahora? (Vínculo GitHub)
+ligne effacée, ancienne ligne %d⇒line erased, old line %d
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -8015,6 +8036,7 @@ Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.⇒Dejado
 Choisissez une ligne d'un fichier modifié.⇒Elija una línea de un archivo modificado.
 Aucune ligne à remettre.⇒Ninguna línea que restaurar.
 Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒Estas líneas no pueden restaurarse solas. Elija toda la parte, o «Deshacer mis cambios».
+ligne effacée, ancienne ligne %d⇒línea borrada, antigua línea %d
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -8330,7 +8352,7 @@ _IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
 
 
 _AJOUTS = {  # textes ajoutés au guide : section -> [(position, (fr, en, es))]
- "changements": [(3, ("**Les couleurs des lignes** : vert = ligne ajoutée, jaune = ligne modifiée (son ancien texte est écrit à droite, avec son ancien numéro), rouge barré = ligne enlevée (avec son ancien numéro). Le bouton **↩** d'une ligne la remet comme dans le dernier enregistrement ; une copie du fichier va d'abord dans la corbeille de Sloop.",
+ "changements": [(3, ("**Les couleurs des lignes** : vert = ligne ajoutée, jaune = ligne modifiée (son ancien texte est écrit à droite, avec son ancien numéro), rouge barré = ligne enlevée ou effacée (tout son texte effacé), avec son ancien numéro. Le bouton **↩** d'une ligne la remet comme dans le dernier enregistrement ; une copie du fichier va d'abord dans la corbeille de Sloop.",
                       "**Line colours**: green = added line, yellow = modified line (its old text is written on the right, with its old number), red struck-through = removed line (with its old number). A line's **↩** button puts it back as in the last save; a copy of the file goes to Sloop's trash first.",
                       "**Colores de las líneas**: verde = línea añadida, amarillo = línea modificada (su texto antiguo aparece a la derecha, con su número antiguo), rojo tachado = línea quitada (con su número antiguo). El botón **↩** de una línea la deja como en el último guardado; antes, una copia del archivo va a la papelera de Sloop."))],
 }
