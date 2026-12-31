@@ -1,5 +1,47 @@
 # Nouveautés de Sloop
 
+## 1.10.27 — Ligne enlevée : le bon numéro
+- **Ligne enlevée : le bon numéro dans VS Code**. Le numéro affiché est maintenant celui de la ligne dans votre
+  fichier, là où vous l'avez enlevée (exemple : « ▲ ligne 58 enlevée : « # ---------- Git ---------- » » et, dans la
+  liste, « Ligne 58 (enlevée) »). Avant, Sloop montrait son numéro dans le dernier enregistrement (47), ce qui ne
+  correspondait pas à ce qu'on voit à l'écran. Ce numéro d'avant reste dans la bulle d'aide. Le texte n'est plus barré.
+  Plusieurs lignes enlevées l'une après l'autre ont chacune leur numéro (58, 59, 60…).
+
+## 1.10.25 — Les mêmes couleurs dans Sloop, et ↩ par ligne
+- **Onglet Changements de Sloop** : les lignes ont maintenant les mêmes couleurs que dans VS Code. Vert = ajoutée ;
+  **jaune = modifiée**, une seule ligne avec son ancien texte écrit à droite (« ancienne ligne 4 : MAX = 200 ») ;
+  **rouge barré = enlevée**, avec son ancien numéro (« ancienne ligne 2 »). Avant, une ligne modifiée apparaissait deux
+  fois (en rouge puis en vert). La case d'une ligne modifiée coche ses deux moitiés ensemble.
+- **Bouton ↩ sur chaque ligne** : remet cette ligne comme dans le dernier enregistrement, sans toucher au reste du
+  fichier. Une copie du fichier va d'abord dans la corbeille de Sloop.
+- Nouvelle action du serveur « unlines » et nouveau test (remettre des lignes choisies).
+- Aide (F1) : les couleurs et le bouton ↩ sont expliqués dans « Écran Changements ».
+
+## 1.10.24 — Bonne ligne marquée, et « Remettre » facile à trouver (VS Code)
+- Une ligne enlevée est maintenant marquée **à l'endroit où elle était** : trait rouge au-dessus de la ligne qui suit,
+  et son texte avec son ancien numéro sur cette ligne. Avant, la marque tombait sur la ligne d'avant (par exemple
+  « class Erreur » au lieu de l'endroit où était « pass »).
+- **Remettre comme avant**, trois façons : la souris sur une ligne verte, jaune ou rouge, puis **↩ Remettre comme
+  avant** dans la bulle ; clic droit › **Sloop : remettre cette ligne comme avant** ; ou **Ctrl + Alt + Z**.
+- L'arborescence « Sloop : changements » suit le texte de l'éditeur même avant Ctrl + S, avec l'ancien numéro des
+  lignes enlevées.
+
+## 1.10.23 — Ancien numéro de ligne et « Remettre comme avant » (VS Code)
+- Le texte d'une ligne enlevée s'écrit maintenant **dans une colonne à part**, à droite et aligné, avec son **ancien
+  numéro** : « − ancienne ligne 42 : MAX_DIFF = 200_000 ». La bulle d'une ligne modifiée (jaune) donne aussi l'ancien
+  numéro et l'ancien texte.
+- **↩ Remettre comme avant** au-dessus de chaque changement : un clic remet les lignes exactement comme dans le dernier
+  enregistrement (ligne enlevée remise, ligne modifiée rétablie, ligne ajoutée retirée). Ctrl + Z défait.
+- Dans l'arborescence « Sloop : changements », un bouton ↩ à côté de chaque ligne fait la même chose pour cette ligne.
+
+## 1.10.22 — Vert, jaune, rouge dans l'éditeur de VS Code
+- Les lignes changées depuis le dernier enregistrement ont maintenant trois couleurs : **vert** = ajoutée,
+  **jaune** = modifiée (la souris montre l'ancien texte), **rouge** = enlevée (un trait rouge, et le texte enlevé est
+  réécrit en rouge, barré, au bout de la ligne d'avant ; la souris montre toutes les lignes enlevées).
+- L'arborescence « Sloop : changements » prend les mêmes couleurs, et une ligne modifiée n'y compte plus qu'une fois
+  (une seule case, son ancien texte dans la bulle).
+- Réglage « Surlignage » : couleurs (par défaut), rouge, vert, petites barres ou rien.
+
 ## 1.10.21 — Message proposé qui ne restait plus figé (VS Code)
 - VS Code garde le texte de la case « Qu'avez-vous changé ? » quand on le ferme. Au redémarrage, l'extension ne
   reconnaissait plus son propre message et le prenait pour le vôtre : il ne se mettait plus à jour. Elle retient

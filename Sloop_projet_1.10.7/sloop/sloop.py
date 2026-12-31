@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.21"
+VERSION = "1.10.27"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -557,6 +557,56 @@ def annuler_fichiers(repo, paths):
         except OSError as e:
             raise Erreur("Impossible de retirer « %s ». Il est peut-être ouvert dans un autre programme.\n%s" % (p, e))
     return {"state": etat(repo), "trash": str(base) if copies else "", "count": len(paths)}
+
+
+def _garder_inverse(morceau, garder):
+    """Le même morceau, vu depuis le fichier actuel : seules les lignes choisies (+ ou -) seront remises comme avant."""
+    lignes = morceau.rstrip("\n").split("\n")
+    sortie, change, garde_prec = [lignes[0]], False, True
+    for i, l in enumerate(lignes[1:]):
+        if l.startswith("+"):
+            sortie.append(l if i in garder else " " + l[1:])
+            change = change or i in garder
+            garde_prec = True
+        elif l.startswith("-"):
+            if i in garder:
+                sortie.append(l)
+                change = True
+                garde_prec = True
+            else:
+                garde_prec = False
+        elif l.startswith("\\"):
+            if garde_prec:
+                sortie.append(l)
+        else:
+            sortie.append(l)
+            garde_prec = True
+    return ("\n".join(sortie) + "\n") if change else ""
+
+
+def annuler_lignes(repo, chemin, lignes):
+    """Remet seulement les lignes choisies comme au dernier enregistrement. Le fichier est d'abord copié dans la corbeille."""
+    chemin = _chemin(repo, chemin)
+    actuels = {f["path"]: f for f in fichiers(repo)}
+    if chemin not in actuels or actuels[chemin]["state"] != "modifie":
+        raise Erreur("Choisissez une ligne d'un fichier modifié.")
+    tete, m = _morceaux(repo, chemin)
+    par = {}
+    for x in lignes if isinstance(lignes, list) else []:
+        if isinstance(x, list) and len(x) == 2 and all(isinstance(v, int) and v >= 0 for v in x) and x[0] < len(m):
+            par.setdefault(x[0], set()).add(x[1])
+    corps = "".join(_garder_inverse(m[h], par[h]) for h in sorted(par))
+    if not corps:
+        raise Erreur("Aucune ligne à remettre.")
+    base = CORBEILLE / (time.strftime("%Y-%m-%d %Hh%M %S") + " " + secrets.token_hex(2)) / Path(repo).name
+    cible = base / chemin
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(str(Path(repo, chemin)), str(cible))
+    code, _, err = git(repo, "apply", "-R", "--recount", "--whitespace=nowarn", "-", data=(tete + corps).encode("utf-8", "surrogateescape"), check=False)
+    if code:
+        raise Erreur("Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».\n" + err.strip())
+    _toucher(Path(repo, chemin))
+    return {"state": etat(repo), "trash": str(base)}
 
 
 def ouvrir_fichier(repo, chemin, mode):
@@ -4210,6 +4260,8 @@ def _api(action, d):
         return regler_conflit(repo, d.get("path"), d.get("choice"))
     if action == "hunks":
         return parties_fichier(repo, d.get("path"))
+    if action == "unlines":
+        return annuler_lignes(repo, d.get("path"), d.get("lines"))
     if action == "commitparts":
         return enregistrer_parties(repo, d.get("path"), d.get("message"), bool(d.get("push")), d.get("lines"))
     if action == "search":
@@ -4535,7 +4587,9 @@ option{background:var(--panel);color:var(--ink)}
 .lnum{display:inline-block;min-width:4ch;margin-right:12px;text-align:right;color:var(--mute);font-style:normal;opacity:.8;user-select:none;-webkit-user-select:none}
 #diff .h .lnum{display:none}pre.num{counter-reset:ln}pre.num>span{display:block;counter-increment:ln;white-space:pre-wrap;padding-left:calc(var(--w,3ch) + 18px);text-indent:calc(-1 * (var(--w,3ch) + 18px))}
 pre.num>span::before{content:counter(ln);display:inline-block;width:var(--w,3ch);margin-right:18px;text-align:right;color:var(--mute);text-indent:0;user-select:none;-webkit-user-select:none}
-#diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .h{color:var(--mute)}
+#diff .a{background:var(--addbg);color:var(--add)}#diff .d{background:var(--delbg);color:var(--del)}#diff .m{background:rgba(214,160,20,.18);color:inherit}:root[data-theme=dark] #diff .m{background:rgba(214,160,20,.22)}
+#diff.lines span.lck span.ltx,#diff.lines span.lck span.lold,#diff span.lck span.ltx,#diff span.lck span.lold{display:inline;padding:0;margin-top:0;background:none;white-space:pre}#diff .d .ltx{text-decoration:line-through}#diff .lold{margin-left:2.5em;color:var(--del);font-style:italic;opacity:.9}#diff .m .lold{color:var(--mute)}
+#diff .lnback{all:unset;cursor:pointer;display:inline-block;width:1.4em;text-align:center;border-radius:4px;color:var(--mute);margin:0 2px 0 4px}#diff .lnback:hover,#diff .lnback:focus-visible{background:var(--sel);color:var(--accent);outline:none}#diff .h{color:var(--mute)}
 .commit{display:flex;gap:12px;align-items:flex-end;padding:0 20px 12px}.commit button{height:36px;padding:0 16px}.commit label{flex:1}
 .commit textarea{resize:vertical;min-height:48px;max-height:40vh;display:block;margin-top:4px}
 .commit div{display:flex;flex-direction:column;gap:6px}
@@ -4809,9 +4863,23 @@ function lnDraw(box,p){box.classList.toggle("split",SPLIT);if(SPLIT){const x=LS.
   const x=LS.get(p),T=lnCount(p,true),n=lnCount(p),tot=T.a+T.d,on=n.a+n.d,bar=el("div","lnbar"),all=el("input");all.type="checkbox";
   all.checked=on===tot;all.indeterminate=on>0&&on<tot;all.onchange=()=>{x.off.clear();if(!all.checked)x.hunks.forEach((h,k)=>h.rstrip.forEach((l,i)=>{if(l[0]==="+"||l[0]==="-")x.off.add(k+":"+i)}));lnSync(p)};
   const lab=el("label","");lab.append(all," ","Toutes les lignes");bar.title="Décochez les lignes à garder pour plus tard : elles resteront dans « Changements ».";bar.append(lab,el("span","lncount",on+" sur "+tot+" "+(tot>1?"lignes cochées":"ligne cochée")));
-  const rows=[bar];x.hunks.forEach((h,k)=>{rows.push(el("span","h",h.head));const N=lnums([h.head,...h.rstrip]).slice(1);h.rstrip.forEach((l,i)=>{const c=l[0]==="+"?"a":l[0]==="-"?"d":"",sp=el("span",c+(c?" lck":""),"");
-    if(c){const b=el("input");b.type="checkbox";b.checked=!x.off.has(k+":"+i);b.setAttribute("aria-label",l);b.onchange=()=>{b.checked?x.off.delete(k+":"+i):x.off.add(k+":"+i);lnSync(p)};sp.append(b)}
-    sp.append(lnum(N[i]),l);rows.push(sp)})});box.classList.remove("nums");box.classList.add("lines");box.replaceChildren(dhead(p),...rows)}
+  const rows=[bar],row=(k,ids,c,num,txt,oldNum,oldTxt)=>{const sp=el("span",c+" lck",""),b=el("input");b.type="checkbox";b.checked=ids.every(i=>!x.off.has(k+":"+i));
+      b.setAttribute("aria-label",txt);b.onchange=()=>{for(const i of ids)b.checked?x.off.delete(k+":"+i):x.off.add(k+":"+i);lnSync(p)};
+      const back=el("button","lnback","↩");back.type="button";back.title="Remettre comme avant : cette ligne revient comme dans le dernier enregistrement. Une copie du fichier va dans la corbeille de Sloop.";
+      back.setAttribute("aria-label","Remettre comme avant");back.onclick=e=>{e.stopPropagation();run(async()=>{const r=await act("unlines",{path:p,lines:ids.map(i=>[k,i])},"Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.");if(r&&r.state){LS.delete(p);diff()}})};
+      sp.append(b,back,lnum(c==="d"?"":num),el("span","ltx",(c==="a"?"+ ":c==="d"?"− ":"± ")+txt));
+      if(c==="m")sp.append(el("span","lold","ancienne ligne %d".replace("%d",oldNum)+" : "+oldTxt));
+      if(c==="d")sp.append(el("span","lold","ancienne ligne %d".replace("%d",oldNum)));return sp};
+  x.hunks.forEach((h,k)=>{rows.push(el("span","h",h.head));const N=lnums([h.head,...h.rstrip]).slice(1),L=h.rstrip;let i=0;
+    while(i<L.length){const l=L[i];
+      if(l[0]==="-"){let j=i;while(j<L.length&&L[j][0]==="-")j++;let q=j;while(q<L.length&&L[q][0]==="+")q++;const nm=j-i,np=q-j,pr=Math.min(nm,np);
+        // une ligne enlevée suivie d'une ligne ajoutée = une ligne modifiée (jaune), avec son ancien texte
+        for(let t=0;t<pr;t++)rows.push(row(k,[i+t,j+t],"m",N[j+t],L[j+t].slice(1),N[i+t],L[i+t].slice(1)));
+        for(let t=pr;t<nm;t++)rows.push(row(k,[i+t],"d","",L[i+t].slice(1),N[i+t]));
+        for(let t=pr;t<np;t++)rows.push(row(k,[j+t],"a",N[j+t],L[j+t].slice(1)));i=q;continue}
+      if(l[0]==="+"){rows.push(row(k,[i],"a",N[i],l.slice(1)));i++;continue}
+      const sp=el("span","","");sp.append(lnum(N[i]),l);rows.push(sp);i++}});
+  box.classList.remove("nums");box.classList.add("lines");box.replaceChildren(dhead(p),...rows)}
 function lnSync(p){const n=lnCount(p);if(n.a+n.d)sel.add(p);else{sel.delete(p);LS.get(p).off.clear()}files();if(cur===p)lnDraw($("diff"),p);updSug()}
 async function diff(){const box=$("diff"),p=cur,r=repo;if(!p){DHP="";box.classList.remove("lines","nums","split");box.replaceChildren(el("span","h","Vos changements s'afficheront ici."));return}
   const f=(S.files||[]).find(x=>x.path===p);if(DHP!==p){box.classList.remove("lines","nums");box.replaceChildren(el("span","h","Chargement de « "+p+" »…"))}
@@ -6678,6 +6746,13 @@ Préférences de Sloop⇒Sloop preferences
 Préférences de Sloop (pour tous vos projets)⇒Sloop preferences (for all your projects)
 Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒These boxes take effect right away, without “Save”.
 Ouvrir les préférences de Sloop : fenêtres guide, nouvelles versions, nouveautés sur GitHub.⇒Open Sloop's preferences: guide windows, new versions, news on GitHub.
+ancienne ligne %d⇒old line %d
+Remettre comme avant⇒Put back as before
+Remettre comme avant : cette ligne revient comme dans le dernier enregistrement. Une copie du fichier va dans la corbeille de Sloop.⇒Put back as before: this line goes back to how it was in the last save. A copy of the file goes to Sloop's trash.
+Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.⇒Put back as before. A copy of the file is in Sloop's trash.
+Choisissez une ligne d'un fichier modifié.⇒Choose a line of a modified file.
+Aucune ligne à remettre.⇒No line to put back.
+Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒These lines cannot be put back alone. Choose the whole part, or “Undo my changes”.
 """.strip("\n").split("\n")]
 
 # ---------- Espagnol : même principe que l'anglais ----------
@@ -7891,6 +7966,13 @@ Préférences de Sloop⇒Preferencias de Sloop
 Préférences de Sloop (pour tous vos projets)⇒Preferencias de Sloop (para todos sus proyectos)
 Ces cases s'appliquent tout de suite, sans « Enregistrer ».⇒Estas casillas se aplican enseguida, sin «Guardar».
 Ouvrir les préférences de Sloop : fenêtres guide, nouvelles versions, nouveautés sur GitHub.⇒Abrir las preferencias de Sloop: ventanas de guía, nuevas versiones, novedades en GitHub.
+ancienne ligne %d⇒antigua línea %d
+Remettre comme avant⇒Dejar como antes
+Remettre comme avant : cette ligne revient comme dans le dernier enregistrement. Une copie du fichier va dans la corbeille de Sloop.⇒Dejar como antes: esta línea vuelve a estar como en el último guardado. Una copia del archivo va a la papelera de Sloop.
+Remis comme avant. Une copie du fichier est dans la corbeille de Sloop.⇒Dejado como antes. Hay una copia del archivo en la papelera de Sloop.
+Choisissez une ligne d'un fichier modifié.⇒Elija una línea de un archivo modificado.
+Aucune ligne à remettre.⇒Ninguna línea que restaurar.
+Ces lignes ne peuvent pas être remises seules. Choisissez toute la partie, ou « Annuler mes changements ».⇒Estas líneas no pueden restaurarse solas. Elija toda la parte, o «Deshacer mis cambios».
 """.strip("\n").split("\n")]
 # Phrases assemblées par morceaux dans la page
 ANGLAIS_CODE = [
@@ -8205,6 +8287,13 @@ _IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
 }
 
 
+_AJOUTS = {  # textes ajoutés au guide : section -> [(position, (fr, en, es))]
+ "changements": [(3, ("**Les couleurs des lignes** : vert = ligne ajoutée, jaune = ligne modifiée (son ancien texte est écrit à droite, avec son ancien numéro), rouge barré = ligne enlevée (avec son ancien numéro). Le bouton **↩** d'une ligne la remet comme dans le dernier enregistrement ; une copie du fichier va d'abord dans la corbeille de Sloop.",
+                      "**Line colours**: green = added line, yellow = modified line (its old text is written on the right, with its old number), red struck-through = removed line (with its old number). A line's **↩** button puts it back as in the last save; a copy of the file goes to Sloop's trash first.",
+                      "**Colores de las líneas**: verde = línea añadida, amarillo = línea modificada (su texto antiguo aparece a la derecha, con su número antiguo), rojo tachado = línea quitada (con su número antiguo). El botón **↩** de una línea la deja como en el último guardado; antes, una copia del archivo va a la papelera de Sloop."))],
+}
+
+
 def _avec_images(sections, lg):
     """Ajoute les schémas aux bons endroits du guide (même place dans les trois langues)."""
     i = _SLI.get(lg, 0)
@@ -8213,6 +8302,8 @@ def _avec_images(sections, lg):
         blocs = list(blocs)
         for nom, pos, leg in sorted(_IMAGES.get(cle, []), key=lambda x: -x[1]):
             blocs.insert(min(pos, len(blocs)), ("img", nom, leg[i]))
+        for pos, txt in sorted(_AJOUTS.get(cle, []), key=lambda x: -x[0]):
+            blocs.insert(min(pos, len(blocs)), txt[i])
         out.append((cle, tit, blocs))
     return out
 
@@ -8256,7 +8347,7 @@ GFR = [
   ["**Git**, installé sur l'ordinateur (gratuit, sur git-scm.com). Vous n'aurez jamais à l'utiliser vous-même : Sloop s'en occupe.",
    "Un **compte GitHub** (gratuit), pour envoyer vos fichiers en ligne.",
    "Sloop s'ouvre dans votre navigateur, mais tout se passe sur votre ordinateur : personne d'autre n'y a accès. Fermer l'onglet arrête Sloop."],
-  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**. Dans « Contrôle de code source », Sloop a aussi sa liste : fichiers changés, message proposé, Enregistrer et envoyer ; et des lettres en couleur à côté des fichiers dans l'Explorateur. Dans l'éditeur, les lignes changées sont surlignées en rouge."),
+  ("!", "**Vous utilisez Visual Studio Code ?** L'extension Sloop (fichier Sloop-x.y.z.vsix) ouvre Sloop dans un onglet de VS Code, sur votre dossier : l'icône **Sloop** dans la barre de gauche, le bouton **Sloop** dans la barre du bas, ou **Ctrl + Alt + S**. Dans « Contrôle de code source », Sloop a aussi sa liste : fichiers changés, message proposé, Enregistrer et envoyer ; et des lettres en couleur à côté des fichiers dans l'Explorateur. Dans l'éditeur, les lignes changées sont surlignées : vert ajoutée, jaune modifiée, rouge enlevée."),
   "**Pour vous aider en chemin** :",
   ["Les **fenêtres guide** expliquent chaque page la première fois que vous l'ouvrez (voir « Vos préférences »).",
    "Passez la souris sur un bouton : une **info-bulle** dit ce qu'il fait.",
@@ -8518,7 +8609,7 @@ GEN = [
   ["**Git**, installed on the computer (free, at git-scm.com). You will never use it yourself: Sloop takes care of it.",
    "A **GitHub account** (free), to put your files online.",
    "Sloop opens in your browser, but everything happens on your computer: nobody else can reach it. Closing the tab stops Sloop."],
-  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**. In “Source Control”, Sloop also has its list: changed files, the proposed message, Save and push; and coloured letters next to files in the Explorer. In the editor, changed lines are highlighted in red."),
+  ("!", "**Do you use Visual Studio Code?** The Sloop extension (file Sloop-x.y.z.vsix) opens Sloop in a VS Code tab, on your folder: the **Sloop** icon in the left bar, the **Sloop** button in the status bar, or **Ctrl + Alt + S**. In “Source Control”, Sloop also has its list: changed files, the proposed message, Save and push; and coloured letters next to files in the Explorer. In the editor, changed lines are highlighted: green added, yellow modified, red removed."),
   "**Help along the way**:",
   ["**Guide windows** explain each page the first time you open it (see “Your preferences”).",
    "Hover over a button: a **tooltip** says what it does.",
@@ -8780,7 +8871,7 @@ GES = [
   ["**Git**, instalado en el ordenador (gratis, en git-scm.com). Nunca tendrá que usarlo usted: Sloop se encarga.",
    "Una **cuenta de GitHub** (gratis), para subir sus archivos.",
    "Sloop se abre en su navegador, pero todo ocurre en su ordenador: nadie más tiene acceso. Cerrar la pestaña detiene Sloop."],
-  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**. En «Control de código fuente», Sloop también tiene su lista: archivos cambiados, mensaje propuesto, Guardar y enviar; y letras de color junto a los archivos en el Explorador. En el editor, las líneas cambiadas se resaltan en rojo."),
+  ("!", "**¿Usa Visual Studio Code?** La extensión Sloop (archivo Sloop-x.y.z.vsix) abre Sloop en una pestaña de VS Code, en su carpeta: el icono **Sloop** de la barra izquierda, el botón **Sloop** de la barra inferior, o **Ctrl + Alt + S**. En «Control de código fuente», Sloop también tiene su lista: archivos cambiados, mensaje propuesto, Guardar y enviar; y letras de color junto a los archivos en el Explorador. En el editor, las líneas cambiadas se resaltan: verde añadida, amarillo modificada, rojo quitada."),
   "**Ayuda por el camino**:",
   ["Las **ventanas de guía** explican cada página la primera vez que la abre (vea «Sus preferencias»).",
    "Pase el ratón sobre un botón: una **información emergente** dice lo que hace.",

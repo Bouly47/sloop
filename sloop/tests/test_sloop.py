@@ -994,3 +994,24 @@ class TestV11012(unittest.TestCase):
         r = subprocess.run([noeud, str(js)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("a.txt", r.stdout)
+
+
+class TestV11025(unittest.TestCase):
+    def test_v11025_remettre_des_lignes(self):
+        d = Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+        run("config", "user.name", "T"); run("config", "user.email", "t@x")
+        (d / "a.txt").write_text("".join("%d\n" % i for i in range(1, 13)), encoding="utf-8")
+        run("add", "."); run("commit", "-qm", "base")
+        (d / "a.txt").write_text("1\nDEUX\nNOUVELLE\n3\n5\n6\n7\n8\n9\n10\nONZE\n12\n", encoding="utf-8")
+        m = g.parties_fichier(str(d), "a.txt")["hunks"]
+        choix = []
+        for k, h in enumerate(m):
+            for i, l in enumerate(h.rstrip("\n").split("\n")[1:]):
+                if l in ("-2", "+DEUX", "-4"):
+                    choix.append([k, i])
+        g.annuler_lignes(str(d), "a.txt", choix)
+        self.assertEqual((d / "a.txt").read_text(encoding="utf-8"), "1\n2\nNOUVELLE\n3\n4\n5\n6\n7\n8\n9\n10\nONZE\n12\n")
+        with self.assertRaises(g.Erreur):
+            g.annuler_lignes(str(d), "a.txt", [])

@@ -26,5 +26,9 @@
  "cfg.surl.aucun": "Nothing.",
  "vue.changements": "Sloop: changes",
  "cmd.allerLigne": "Show the line",
- "cmd.toutCocher": "Tick everything"
+ "cmd.toutCocher": "Tick everything",
+ "cfg.surl.couleurs": "Green for added lines, yellow for modified lines, red for removed lines (with their text).",
+ "cmd.remettre": "Put back as before",
+ "cfg.remettre": "Show **↩ Put back as before** above each change in the editor.",
+ "cmd.remettreIci": "Sloop: put this line back as before"
 }

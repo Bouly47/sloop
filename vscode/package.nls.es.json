@@ -26,5 +26,9 @@
  "cfg.surl.aucun": "Nada.",
  "vue.changements": "Sloop: cambios",
  "cmd.allerLigne": "Mostrar la línea",
- "cmd.toutCocher": "Marcar todo"
+ "cmd.toutCocher": "Marcar todo",
+ "cfg.surl.couleurs": "Verde para las líneas añadidas, amarillo para las modificadas, rojo para las quitadas (con su texto).",
+ "cmd.remettre": "Dejar como antes",
+ "cfg.remettre": "Mostrar **↩ Dejar como antes** encima de cada cambio en el editor.",
+ "cmd.remettreIci": "Sloop: dejar esta línea como antes"
 }

@@ -26,5 +26,9 @@
  "cfg.surl.aucun": "Rien.",
  "vue.changements": "Sloop : changements",
  "cmd.allerLigne": "Montrer la ligne",
- "cmd.toutCocher": "Tout cocher"
+ "cmd.toutCocher": "Tout cocher",
+ "cfg.surl.couleurs": "Vert pour les lignes ajoutées, jaune pour les lignes modifiées, rouge pour les lignes enlevées (avec leur texte).",
+ "cmd.remettre": "Remettre comme avant",
+ "cfg.remettre": "Afficher **↩ Remettre comme avant** au-dessus de chaque changement dans l'éditeur.",
+ "cmd.remettreIci": "Sloop : remettre cette ligne comme avant"
 }

@@ -1,5 +1,40 @@
 # Nouveautés
 
+## 1.10.27
+- **Ligne enlevée : le bon numéro dans VS Code**. Le numéro affiché est maintenant celui de la ligne dans votre
+  fichier, là où vous l'avez enlevée (exemple : « ▲ ligne 58 enlevée : « # ---------- Git ---------- » » et, dans la
+  liste, « Ligne 58 (enlevée) »). Avant, Sloop montrait son numéro dans le dernier enregistrement (47), ce qui ne
+  correspondait pas à ce qu'on voit à l'écran. Ce numéro d'avant reste dans la bulle d'aide. Le texte n'est plus barré.
+  Plusieurs lignes enlevées l'une après l'autre ont chacune leur numéro (58, 59, 60…).
+
+## 1.10.25
+- L'onglet Sloop dans VS Code montre maintenant les mêmes couleurs que l'éditeur : voir les nouveautés de Sloop 1.10.25.
+
+## 1.10.24
+- Correction : le trait rouge d'une ligne enlevée se mettait sur la ligne d'avant (par exemple sur « class Erreur »
+  au lieu de l'endroit où était « pass »). Il se met maintenant **juste au-dessus de la ligne qui suit l'endroit
+  enlevé**, et le texte enlevé s'écrit sur cette ligne, avec son ancien numéro.
+- **Remettre une ligne, plus facile à trouver** : passez la souris sur une ligne verte, jaune ou rouge, puis cliquez
+  sur **↩ Remettre comme avant** dans la bulle ; ou clic droit sur la ligne › **Sloop : remettre cette ligne comme
+  avant** ; ou **Ctrl + Alt + Z**. Les liens au-dessus des changements et le bouton ↩ de l'arborescence restent.
+- L'arborescence suit maintenant le texte de l'éditeur **avant Ctrl + S** (lignes, numéros et anciens numéros).
+
+## 1.10.23
+- **Texte enlevé dans une colonne à part** : il s'écrit à droite, aligné, avec son **ancien numéro de ligne**
+  (« − ancienne ligne 42 : MAX_DIFF = 200_000 »). La bulle d'une ligne jaune donne aussi son ancien numéro.
+- **↩ Remettre comme avant** : au-dessus de chaque changement, un lien remet les lignes comme dans le dernier
+  enregistrement (« Remettre la ligne enlevée (ancienne ligne 42) »). Ctrl + Z défait si vous changez d'avis.
+- Dans l'arborescence, un bouton ↩ à côté de chaque ligne fait la même chose pour cette ligne.
+- Réglage « Remettre » pour cacher ces liens.
+
+## 1.10.22
+- **Trois couleurs dans l'éditeur** : ligne ajoutée en **vert**, ligne modifiée en **jaune** (passez la souris pour voir
+  l'ancien texte), ligne enlevée en **rouge** : un trait rouge et son texte réécrit en rouge, barré, au bout de la ligne
+  d'avant (passez la souris pour voir toutes les lignes enlevées).
+- **Mêmes couleurs dans l'arborescence** : « Ligne 2 (modifiée) » en jaune, « Ligne 3 » ajoutée en vert, « Ligne 5
+  (enlevée) » en rouge. Une ligne modifiée n'apparaît plus deux fois (enlevée puis ajoutée) : une seule case.
+- Réglage « Surlignage » : couleurs (par défaut), rouge, vert, petites barres ou rien.
+
 ## 1.10.21
 - Correction : le message proposé restait figé. VS Code garde le texte de la case quand on le ferme ; au
   redémarrage, Sloop ne reconnaissait plus son propre message et le prenait pour le vôtre. Sloop retient maintenant

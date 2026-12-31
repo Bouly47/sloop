@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.21",
+  "version": "1.10.27",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -119,6 +119,23 @@
         "title": "%cmd.toutCocher%",
         "category": "Sloop",
         "icon": "$(check-all)"
+      },
+      {
+        "command": "sloop.scm.remettre",
+        "title": "%cmd.remettre%",
+        "category": "Sloop"
+      },
+      {
+        "command": "sloop.scm.remettreLigne",
+        "title": "%cmd.remettre%",
+        "category": "Sloop",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "sloop.scm.remettreIci",
+        "title": "%cmd.remettreIci%",
+        "category": "Sloop",
+        "icon": "$(discard)"
       }
     ],
     "menus": {
@@ -182,6 +199,14 @@
         {
           "command": "sloop.scm.allerLigne",
           "when": "false"
+        },
+        {
+          "command": "sloop.scm.remettre",
+          "when": "false"
+        },
+        {
+          "command": "sloop.scm.remettreLigne",
+          "when": "false"
         }
       ],
       "scm/resourceState/inline": [
@@ -240,6 +265,23 @@
           "command": "sloop.scm.annuler",
           "when": "view == sloop.changements && viewItem == sloopFichier",
           "group": "1@2"
+        },
+        {
+          "command": "sloop.scm.remettreLigne",
+          "when": "view == sloop.changements && viewItem == sloopLigne",
+          "group": "inline@1"
+        },
+        {
+          "command": "sloop.scm.remettreLigne",
+          "when": "view == sloop.changements && viewItem == sloopLigne",
+          "group": "1@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "sloop.scm.remettreIci",
+          "when": "resourceScheme == file",
+          "group": "1_modification@99"
         }
       ]
     },
@@ -248,6 +290,12 @@
         "command": "sloop.ouvrir",
         "key": "ctrl+alt+s",
         "mac": "cmd+alt+s"
+      },
+      {
+        "command": "sloop.scm.remettreIci",
+        "key": "ctrl+alt+z",
+        "mac": "cmd+alt+z",
+        "when": "editorTextFocus"
       }
     ],
     "configuration": {
@@ -280,20 +328,27 @@
         },
         "sloop.surlignage": {
           "type": "string",
-          "default": "rouge",
+          "default": "couleurs",
           "enum": [
+            "couleurs",
             "rouge",
             "vert",
             "barres",
             "aucun"
           ],
           "enumDescriptions": [
+            "%cfg.surl.couleurs%",
             "%cfg.surl.rouge%",
             "%cfg.surl.vert%",
             "%cfg.surl.barres%",
             "%cfg.surl.aucun%"
           ],
           "markdownDescription": "%cfg.surl%"
+        },
+        "sloop.remettre": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.remettre%"
         }
       }
     },

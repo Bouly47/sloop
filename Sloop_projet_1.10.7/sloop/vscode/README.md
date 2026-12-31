@@ -34,9 +34,13 @@ Dans la vue **Contrôle de code source** (Ctrl + Maj + G), Sloop a sa propre lis
   **Annuler mes changements** (une copie va dans la corbeille de Sloop).
 
 Dans l'**Explorateur**, une lettre en couleur s'affiche à côté de chaque fichier changé (N nouveau, M modifié,
-R renommé, C conflit), et les dossiers qui en contiennent prennent la couleur. Dans l'éditeur, les lignes ajoutées ou
-changées depuis le dernier enregistrement sont **surlignées en rouge sur toute la ligne**, comme avec un marqueur ; un
-trait rouge montre où des lignes ont été enlevées. Réglage **Surlignage** : rouge, vert, petites barres ou rien.
+R renommé, C conflit), et les dossiers qui en contiennent prennent la couleur. Dans l'éditeur, les lignes changées depuis
+le dernier enregistrement sont surlignées sur toute la ligne : **vert** pour une ligne ajoutée, **jaune** pour une ligne
+modifiée (la souris montre l'ancien texte), **rouge** pour une ligne enlevée (un trait rouge, et son texte réécrit en
+rouge, dans une colonne à part, avec son ancien numéro de ligne). Pour **remettre une ligne** comme dans le dernier
+enregistrement : passez la souris dessus et cliquez sur **↩ Remettre comme avant** dans la bulle, ou clic droit ›
+**Sloop : remettre cette ligne comme avant**, ou **Ctrl + Alt + Z** (Ctrl + Z défait). Réglage **Surlignage** : couleurs, rouge, vert,
+petites barres ou rien.
 
 C'est vraiment Sloop qui enregistre et envoie : même message, même corbeille, et la dernière action se défait dans
 Sloop (Ctrl + Z). Pour les branches, l'historique, les outils et les conflits : **Ouvrir Sloop**.
@@ -57,7 +61,7 @@ Sloop (Ctrl + Z). Pour les branches, l'historique, les outils et les conflits : 
 | Programme | Le chemin de Sloop-Windows.exe, pour se passer de Python. |
 | Dans VS Code | Décochez pour ouvrir Sloop dans votre navigateur plutôt que dans un onglet. |
 | Barre du bas | Afficher ou masquer le bouton Sloop. |
-| Surlignage | Rouge (par défaut), vert, petites barres dans la marge, ou rien. |
+| Surlignage | Couleurs (vert, jaune, rouge ; par défaut), tout en rouge, tout en vert, petites barres dans la marge, ou rien. |
 | Contrôle de code source | Afficher ou non la liste de Sloop dans « Contrôle de code source ». |
 
 ## Bon à savoir
