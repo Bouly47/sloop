@@ -12,6 +12,7 @@ const vm = require("vm");
 
 const TXT = {
   fr: {
+    aideTitre: "Aide de Sloop pour VS Code",
     introuvable: "Ce fichier n'est plus sur votre ordinateur :",
     ouvrir: "Ouvrir Sloop",
     tip: "Sloop : enregistrer et envoyer vos fichiers sur GitHub (Ctrl + Alt + S)",
@@ -34,6 +35,7 @@ const TXT = {
     gitRemis: "Le Git de VS Code est de nouveau actif.",
   },
   en: {
+    aideTitre: "Sloop help for VS Code",
     introuvable: "This file is no longer on your computer:",
     ouvrir: "Open Sloop",
     tip: "Sloop: save and push your files to GitHub (Ctrl + Alt + S)",
@@ -56,6 +58,7 @@ const TXT = {
     gitRemis: "VS Code's Git is active again.",
   },
   es: {
+    aideTitre: "Ayuda de Sloop para VS Code",
     introuvable: "Este archivo ya no está en su ordenador:",
     ouvrir: "Abrir Sloop",
     tip: "Sloop: guardar y enviar sus archivos a GitHub (Ctrl + Alt + S)",
@@ -329,12 +332,13 @@ async function dossierActuel(uri) {
   return "";      // aucun dossier : l'accueil de Sloop
 }
 
-async function adresse(srv, dossier) {
+async function adresse(srv, dossier, aide) {
   const base = await vscode.env.asExternalUri(vscode.Uri.parse("http://127.0.0.1:" + srv.port + "/"));
   const k = vscode.window.activeColorTheme.kind;
   const theme = k === vscode.ColorThemeKind.Dark || k === vscode.ColorThemeKind.HighContrast ? "dark" : "light";
   const q = ["vscode=1", "theme=" + theme];
   if (dossier) q.push("ouvrir=" + encodeURIComponent(dossier));
+  if (aide) q.push("aide=" + encodeURIComponent(aide));
   return base.toString(true).replace(/\/?$/, "/") + "?" + q.join("&");
 }
 
@@ -347,15 +351,15 @@ function page(url, origine) {
 <style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--vscode-editor-background)}iframe{display:block;border:0;width:100%;height:100vh}</style>
 </head><body><iframe id="s" src="${url.replace(/"/g, "&quot;")}" title="Sloop" allow="clipboard-read; clipboard-write"></iframe>
 <script nonce="${n}">const v=acquireVsCodeApi();const f=document.getElementById("s");
-window.addEventListener("message",e=>{if(e.source===f.contentWindow&&e.data&&e.data.sloop)v.postMessage(e.data)});
+window.addEventListener("message",e=>{if(!e.data||!e.data.sloop)return;if(e.source===f.contentWindow)v.postMessage(e.data);else if(e.data.sloop==="aide")f.contentWindow.postMessage(e.data,"*")});
 window.addEventListener("focus",()=>{try{f.focus()}catch(x){}});</script></body></html>`;
 }
 
-async function ouvrir(dossier) {
+async function ouvrir(dossier, aide) {
   const srv = await demarrer();
   if (!srv) return;
   DOSSIER = dossier || "";
-  const url = await adresse(srv, DOSSIER);
+  const url = await adresse(srv, DOSSIER, aide);
   if (!reglage("dansVSCode")) {
     vscode.env.openExternal(vscode.Uri.parse(url, true));
     return;
@@ -417,6 +421,22 @@ async function remettreGit() {
   vscode.window.showInformationMessage(t("gitRemis"));
 }
 
+// L'aide : la partie « Sloop dans VS Code » de l'aide F1 de Sloop (dans la langue choisie), ou l'aide de l'écran affiché
+async function aide(section) {
+  if (PANEL) {
+    PANEL.reveal(vscode.ViewColumn.Active);
+    PANEL.webview.postMessage({ sloop: "aide", section });
+    return;
+  }
+  const d = await dossierActuel();
+  if (d !== null) await ouvrir(d, section);
+}
+
+// Le guide illustré complet, dans un onglet, ouvert à la partie liée au bouton « ? » choisi
+function guide(partie) {
+  require("./aide").ouvrirAide(CTX, partie || "", t("aideTitre"));
+}
+
 function activate(context) {
   CTX = context;
   context.subscriptions.push(
@@ -436,6 +456,12 @@ function activate(context) {
     }),
     vscode.commands.registerCommand("sloop.arreter", () => arreter(false)),
     vscode.commands.registerCommand("sloop.remettreGit", () => remettreGit()),
+    vscode.commands.registerCommand("sloop.aide", () => guide("")),
+    vscode.commands.registerCommand("sloop.guide", () => guide("")),
+    vscode.commands.registerCommand("sloop.aideSloop", () => aide("vscode")),
+    vscode.commands.registerCommand("sloop.aideEcran", () => aide("contexte")),
+    ...["changements", "derniers", "enregistrer", "ouvrir", "couleurs", "installer", "reglages", "problemes"].map((k) =>
+      vscode.commands.registerCommand("sloop.aide." + k, () => guide(k))),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("sloop.barreDuBas")) barre(); }),
     { dispose: () => arreter(true) }
   );
@@ -459,6 +485,7 @@ function activate(context) {
     c("sloop.scm.remettre", (u, v, i) => SCM.remettre(u, v, i));
     c("sloop.scm.remettreIci", (u, n) => SCM.remettreIci(u, n));
     c("sloop.scm.remettreLigne", (el) => SCM.remettreLigne(el));
+    c("sloop.hist.nombre", () => SCM.choisirNombre());
     c("sloop.scm.toutCocher", () => { SCM.off.clear(); SCM.evArbre.fire(); for (const d of SCM.depots.values()) SCM.proposer(d).catch(() => {}); });
     SCM.depart().catch(() => {});
   }

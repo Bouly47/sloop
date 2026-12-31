@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.10.34"
+VERSION = "1.10.38"
 AUTONOME = bool(getattr(sys, "frozen", False))    # application fabriquée avec PyInstaller
 CONFIG = Path(os.environ.get("DEPOT_GIT_CONFIG", Path.home() / ".depot-git.json"))
 CORBEILLE = CONFIG.parent / "Corbeille Depot Git"
@@ -4832,6 +4832,10 @@ function pgAuto(){if(!pgOn()||busy||$("helpd").open||$("pgd").open)return;const 
 function pgSet(on){GD.pages=on;api("guide",{pages:on}).catch(()=>{});pgDraw();if(!on&&$("pgd").open)$("pgd").close();say(on?"Les fenêtres guide sont affichées : un bouton « ? » en haut de chaque fenêtre et « Guide de cette page », juste avant « Enregistrer sur mon ordinateur » (sur l'écran des dépôts : en bas à gauche).":"Les fenêtres guide sont masquées. Pour les revoir : le bouton « Fenêtres guide » à droite de la ligne des onglets, ou la case dans ⚙ Réglages du projet.","ok")}
 function pgDraw(){const on=pgOn();document.body.classList.toggle("nopg",!on);if($("gpages"))$("gpages").checked=on;if($("ptoggle"))$("ptoggle").setAttribute("aria-pressed",on)}
 /* Ouverture depuis Visual Studio Code : ?vscode=1&ouvrir=<dossier> */
+// ?aide=vscode : ouvre l'aide à cette partie ; VS Code peut aussi la demander (bouton ? de ses listes, F1)
+const AIDE=(()=>{try{return new URLSearchParams(location.search).get("aide")||""}catch(e){return ""}})();
+if(AIDE)setTimeout(()=>{try{hopen(GS("gs-"+AIDE))}catch(e){}},900);
+window.addEventListener("message",e=>{if(e.source===window.parent&&e.data&&e.data.sloop==="aide"){try{const k=e.data.section||"vscode";hopen(k==="contexte"?gsection():GS("gs-"+k))}catch(x){}}});
 let OUVRIR=(()=>{try{return new URLSearchParams(location.search).get("ouvrir")||""}catch(e){return ""}})();
 if(document.documentElement.classList.contains("vscode"))document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||!/^https?:/i.test(a.href)||a.href.startsWith(location.origin))return;e.preventDefault();api("web",{url:a.href}).catch(x=>say(x.message,"err"))},true);
 async function ouvrirDemande(p){let r=await api("add",{path:p});
@@ -8113,6 +8117,16 @@ def _g(texte):
 # ---------- Images du guide (schémas dessinés, dans les 3 langues, aux couleurs du thème) ----------
 
 _SL = {  # textes des schémas : (français, anglais, espagnol)
+    "v1": ("1. Vous tapez", "1. You type", "1. Escribe"),
+    "v1b": ("les couleurs apparaissent", "the colours appear", "aparecen los colores"),
+    "v2": ("2. Vous sauvegardez", "2. File saved", "2. Lo guarda"),
+    "v2b": ("sur le disque", "on the disk", "en el disco"),
+    "v3": ("3. Vous enregistrez", "3. You save", "3. Al historial"),
+    "v3b": ("avec votre nom", "with your name", "con su nombre"),
+    "v4": ("4. Vous envoyez", "4. You push", "4. Envía"),
+    "v4b": ("sur GitHub", "to GitHub", "a GitHub"),
+    "vk2": ("Ctrl + S", "Ctrl + S", "Ctrl + S"),
+    "vk34": ("le bouton ✓ fait 3 et 4 d'un clic", "the ✓ button does 3 and 4 in one click", "el botón ✓ hace 3 y 4 de un clic"),
     "dossier": ("Votre dossier", "Your folder", "Su carpeta"),
     "dossier2": ("les fichiers où vous travaillez", "the files you work on", "sus archivos de trabajo"),
     "enreg": ("Vos enregistrements", "Your saves", "Sus guardados"),
@@ -8220,6 +8234,17 @@ def _schema(nom, lg):
               fleche(407, 58, 455, 58), txt(431, 22, "b_envoyer", "k", "middle", "700", 12),
               '<path d="M545 112 C545 165 95 165 95 116" class="z-ln2" marker-end="url(#gfa-%s)"/>' % nom,
               txt(320, 178, "b_recup", "k", "middle", "700", 12)]
+    elif nom == "vscode":
+        H = 165
+        for n, (k1, k2) in enumerate((("v1", "v1b"), ("v2", "v2b"), ("v3", "v3b"), ("v4", "v4b"))):
+            x = 6 + n * 159
+            p += [boite(x, 20, 138, 70, "a" if n == 3 else "b"), txt(x + 69, 50, k1, a="middle", w="700", s=13),
+                  txt(x + 69, 71, k2, "m", "middle", s=11)]
+            if n < 3:
+                p.append(fleche(x + 140, 55, x + 157, 55))
+        p += [txt(234, 108, "vk2", "k", "middle", "700", 12),
+              '<path d="M324 100 L324 116 L622 116 L622 100" class="z-ln2" fill="none"/>',
+              txt(473, 140, "vk34", "k", "middle", "700", 12)]
     elif nom == "ecran":
         H = 320
         p += [boite(10, 10, 400, 300, "b", 8), '<rect x="10" y="10" width="400" height="34" rx="8" class="z-bar"/>',
@@ -8362,6 +8387,9 @@ _IMAGES = {  # section : [(schéma, position, (légende fr, en, es))]
  "debut": [("trajet", 4, ("Le trajet de votre travail. « Enregistrer » garde une photo de vos fichiers sur votre ordinateur ; « Envoyer » la met sur GitHub ; « Récupérer » ramène ce qui a changé en ligne.",
                           "How your work travels. “Save” keeps a snapshot of your files on your computer; “Push” puts it on GitHub; “Pull” brings back what changed online.",
                           "El camino de su trabajo. «Guardar» conserva una foto de sus archivos en su ordenador; «Enviar» la pone en GitHub; «Recibir» trae lo que cambió en línea."))],
+ "vscode": [("vscode", 2, ("Le chemin d'un changement dans VS Code : vous tapez, vous sauvegardez, vous enregistrez, vous envoyez.",
+                            "The path of a change in VS Code: you type, you save the file, you save to history, you push.",
+                            "El camino de un cambio en VS Code: escribe, guarda el archivo, guarda en el historial, envía."))],
  "haut": [("ecran", 1, ("Le plan de l'écran. Chaque numéro est une zone : ce guide les explique dans le même ordre.",
                         "The screen map. Each number is an area; this guide explains them in the same order.",
                         "El plano de la pantalla. Cada número es una zona; esta guía las explica en el mismo orden."))],
@@ -8672,6 +8700,21 @@ GFR = [
    ("Langue", "Français, English ou Español, en haut à droite."),
    ("Prévenir quand une nouvelle version de Sloop existe", "Dans les préférences. **Vérifier maintenant** regarde tout de suite."),
    ("Regarder sur GitHub toutes les 20 minutes s'il y a du nouveau", "Dans les préférences. Décochez pour que Sloop ne regarde que lorsque vous cliquez sur « Récupérer » ou « Actualiser ».")]]),
+ ("vscode", "Sloop dans Visual Studio Code", [
+  "L'extension Sloop met Sloop à l'intérieur de VS Code : vous écrivez votre code, et au même endroit vous voyez ce qui a changé, vous choisissez quoi garder et vous l'envoyez sur GitHub. Le même Sloop fait le travail : même message proposé, même corbeille, mêmes réglages.",
+  ("1.", ["**Installer** : sortez Sloop-x.y.z.vsix du fichier Sloop-extension-VSCode.zip. Dans VS Code : **Extensions** (Ctrl + Maj + X) › les trois points **…** › **Installer à partir de VSIX…**, choisissez le fichier, puis **Recharger**.",
+          "**Ouvrir Sloop** : le **voilier** dans la barre de gauche › **Ouvrir Sloop**, ou **Ctrl + Alt + S**, ou **Sloop** dans la barre du bas. Sloop s'ouvre dans un onglet ; tout ce guide s'y applique.",
+          "**Au premier lancement**, Sloop propose de cacher le Git intégré de VS Code pour n'avoir qu'une liste. Pour revenir en arrière : commande **Sloop : Remettre le Git de VS Code** (Ctrl + Maj + P)."]),
+  "**Le chemin d'un changement** : vous tapez (les couleurs apparaissent), vous sauvegardez (Ctrl + S), vous enregistrez, vous envoyez. Le bouton **✓** de « Contrôle de code source » fait les deux dernières étapes d'un seul clic.",
+  [("Contrôle de code source (Ctrl + Maj + G)", "Le message proposé par Sloop, à réécrire si vous voulez, et les boutons : ✓ enregistrer et envoyer ; **…** › Enregistrer seulement, Envoyer, Récupérer."),
+   ("Sloop : Changements", "Chaque fichier et chaque ligne changés, avec une case : coché part dans le prochain enregistrement, décoché attend le suivant. Clic sur une ligne : VS Code la montre. **↩** : la remet comme avant."),
+   ("Les couleurs de l'éditeur", "Vert = ligne ajoutée ; jaune = modifiée, avec « ◂ avant : … » à droite ; trait rouge = une ligne enlevée juste au-dessus ; fond rouge = ligne effacée (vide)."),
+   ("Remettre une ligne", "Le lien **↩ Remettre comme avant** au-dessus de la ligne, la bulle, **Ctrl + Alt + Z**, ou clic droit. Rien n'est sauvegardé : Ctrl + Z l'annule."),
+   ("Sloop : Derniers enregistrements", "Les derniers enregistrements, avec l'auteur et la date. Nuage jaune = pas encore envoyé. Le bouton liste numérotée choisit combien en voir. Clic sur un fichier : maintenant à gauche, l'enregistrement à droite."),
+   ("Les lettres de l'Explorateur", "N nouveau, M modifié, S supprimé, R renommé, C conflit."),
+   ("Ouvrir dans mon éditeur", "Dans VS Code, le fichier s'ouvre dans un onglet de VS Code.")],
+  ("!", "Sloop lit les fichiers **sur le disque**. Un changement pas encore sauvegardé dans VS Code n'apparaît pas dans l'onglet Sloop : une note jaune le rappelle. Faites **Ctrl + S**, puis revenez."),
+  "**Réglages** : Fichier › Préférences › Paramètres, tapez « sloop » (dans VS Code ou dans le navigateur, surlignage, liens ↩, nombre d'enregistrements montrés, Python à utiliser). **Aide dans VS Code** : le bouton **?** de chaque liste Sloop, celui de Contrôle de code source et le lien **? Aide** de la bulle d'une ligne colorée ouvrent le guide illustré complet, directement à la bonne partie ; **F1** dans une liste Sloop fait de même. Cette page-ci : commande **Sloop : Aide de Sloop (F1 dans Sloop)**."]),
  ("probleme", "Si quelque chose ne va pas", [
   "Les messages de Sloop disent toujours quoi faire. Voici les cas les plus fréquents.",
   [("« Pas connecté à GitHub » / « Connexion refusée »", "**Lien GitHub › Se connecter à GitHub**. Si vous avez plusieurs comptes, vérifiez **Compte GitHub pour ce projet** dans les réglages."),
@@ -8934,6 +8977,21 @@ GEN = [
    ("Language", "Français, English or Español, at the top right."),
    ("Tell me when a new version of Sloop exists", "In the preferences. **Check now** looks right away."),
    ("Check GitHub every 20 minutes for anything new", "In the preferences. Untick it so that Sloop only checks when you click “Pull” or “Refresh”.")]]),
+ ("vscode", "Sloop in Visual Studio Code", [
+  "The Sloop extension puts Sloop inside VS Code: you write your code and, in the same place, see what changed, choose what to keep and push it to GitHub. The same Sloop does the work: same suggested message, same trash, same settings.",
+  ("1.", ["**Install**: take Sloop-x.y.z.vsix out of Sloop-extension-VSCode.zip. In VS Code: **Extensions** (Ctrl + Shift + X) › the three dots **…** › **Install from VSIX…**, choose the file, then **Reload**.",
+          "**Open Sloop**: the **sailboat** in the left bar › **Open Sloop**, or **Ctrl + Alt + S**, or **Sloop** in the status bar. Sloop opens in a tab; this whole guide applies there.",
+          "**On first launch**, Sloop offers to hide VS Code's built-in Git so there is only one list. To undo it: command **Sloop: Restore VS Code Git** (Ctrl + Shift + P)."]),
+  "**The path of a change**: you type (the colours appear), you save the file (Ctrl + S), you save to history, you push. The **✓** button in “Source Control” does the last two steps in one click.",
+  [("Source Control (Ctrl + Shift + G)", "The message suggested by Sloop, which you can rewrite, and the buttons: ✓ save and push; **…** › Save only, Push, Pull."),
+   ("Sloop: Changes", "Every changed file and line, with a box: checked goes into the next save, unchecked waits for the following one. Click a line: VS Code shows it. **↩**: puts it back as before."),
+   ("Editor colours", "Green = added line; yellow = modified, with “◂ before: …” on the right; red line = a line removed just above; red background = erased line (empty)."),
+   ("Putting a line back", "The **↩ Put back as before** link above the line, the hover, **Ctrl + Alt + Z**, or right-click. Nothing is saved: Ctrl + Z undoes it."),
+   ("Sloop: Latest saves", "The latest saves, with author and date. Yellow cloud = not pushed yet. The numbered-list button chooses how many to show. Click a file: now on the left, the save on the right."),
+   ("Explorer letters", "A added, M modified, D deleted, R renamed, C conflict."),
+   ("Open in my editor", "In VS Code, the file opens in a VS Code tab.")],
+  ("!", "Sloop reads the files **on the disk**. A change not yet saved in VS Code does not show in the Sloop tab: a yellow note reminds you. Press **Ctrl + S**, then come back."),
+  "**Settings**: File › Preferences › Settings, type “sloop” (in VS Code or in the browser, highlighting, ↩ links, number of saves shown, Python to use). **Help in VS Code**: the **?** button of each Sloop list, the one in Source Control and the **? Help** link in a coloured line's hover open the full illustrated guide right at the matching part; **F1** in a Sloop list does the same. This page: command **Sloop: Sloop help (F1 in Sloop)**."]),
  ("probleme", "If something goes wrong", [
   "Sloop's messages always say what to do. Here are the most frequent cases.",
   [("“Not connected to GitHub” / “Connection refused”", "**GitHub link › Sign in to GitHub**. If you have several accounts, check **GitHub account for this project** in the settings."),
@@ -9196,6 +9254,21 @@ GES = [
    ("Idioma", "Français, English o Español, arriba a la derecha."),
    ("Avisar cuando exista una nueva versión de Sloop", "En las preferencias. **Comprobar ahora** mira enseguida."),
    ("Mirar en GitHub cada 20 minutos si hay novedades", "En las preferencias. Desmárquelo para que Sloop solo mire cuando pulse «Recibir» o «Actualizar».")]]),
+ ("vscode", "Sloop en Visual Studio Code", [
+  "La extensión Sloop pone Sloop dentro de VS Code: escribe su código y, en el mismo sitio, ve lo que cambió, elige qué conservar y lo envía a GitHub. El mismo Sloop hace el trabajo: mismo mensaje propuesto, misma papelera, mismos ajustes.",
+  ("1.", ["**Instalar**: saque Sloop-x.y.z.vsix del archivo Sloop-extension-VSCode.zip. En VS Code: **Extensiones** (Ctrl + Mayús + X) › los tres puntos **…** › **Instalar desde VSIX…**, elija el archivo y luego **Recargar**.",
+          "**Abrir Sloop**: el **velero** de la barra izquierda › **Abrir Sloop**, o **Ctrl + Alt + S**, o **Sloop** en la barra inferior. Sloop se abre en una pestaña; toda esta guía se aplica allí.",
+          "**La primera vez**, Sloop propone ocultar el Git integrado de VS Code para tener una sola lista. Para volver atrás: comando **Sloop: Restaurar el Git de VS Code** (Ctrl + Mayús + P)."]),
+  "**El camino de un cambio**: escribe (aparecen los colores), guarda el archivo (Ctrl + S), guarda en el historial, envía. El botón **✓** de «Control de código fuente» hace los dos últimos pasos de un clic.",
+  [("Control de código fuente (Ctrl + Mayús + G)", "El mensaje propuesto por Sloop, que puede reescribir, y los botones: ✓ guardar y enviar; **…** › Solo guardar, Enviar, Recibir."),
+   ("Sloop: cambios", "Cada archivo y cada línea cambiados, con una casilla: marcado va en el próximo guardado, desmarcado espera al siguiente. Clic en una línea: VS Code la muestra. **↩**: la deja como antes."),
+   ("Colores del editor", "Verde = línea añadida; amarillo = modificada, con «◂ antes: …» a la derecha; raya roja = una línea quitada justo encima; fondo rojo = línea borrada (vacía)."),
+   ("Dejar una línea como antes", "El enlace **↩ Dejar como antes** encima de la línea, la burbuja, **Ctrl + Alt + Z** o clic derecho. No se guarda nada: Ctrl + Z lo deshace."),
+   ("Sloop: últimos guardados", "Los últimos guardados, con autor y fecha. Nube amarilla = aún no enviado. El botón de lista numerada elige cuántos ver. Clic en un archivo: ahora a la izquierda, el guardado a la derecha."),
+   ("Letras del Explorador", "N nuevo, M modificado, E eliminado, R renombrado, C conflicto."),
+   ("Abrir en mi editor", "En VS Code, el archivo se abre en una pestaña de VS Code.")],
+  ("!", "Sloop lee los archivos **del disco**. Un cambio aún sin guardar en VS Code no aparece en la pestaña Sloop: una nota amarilla lo recuerda. Pulse **Ctrl + S** y vuelva."),
+  "**Ajustes**: Archivo › Preferencias › Configuración, escriba «sloop» (en VS Code o en el navegador, resaltado, enlaces ↩, número de guardados mostrados, Python a usar). **Ayuda en VS Code**: el botón **?** de cada lista Sloop, el de Control de código fuente y el enlace **? Ayuda** de la burbuja de una línea coloreada abren la guía ilustrada completa directamente en la parte correspondiente; **F1** en una lista Sloop hace lo mismo. Esta página: comando **Sloop: Ayuda de Sloop (F1 en Sloop)**."]),
  ("probleme", "Si algo va mal", [
   "Los mensajes de Sloop siempre dicen qué hacer. Estos son los casos más frecuentes.",
   [("«No está conectado a GitHub» / «Conexión rechazada»", "**Vínculo GitHub › Iniciar sesión en GitHub**. Si tiene varias cuentas, compruebe **Cuenta de GitHub para este proyecto** en los ajustes."),

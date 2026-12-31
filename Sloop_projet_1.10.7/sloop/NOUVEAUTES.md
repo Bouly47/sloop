@@ -1,5 +1,35 @@
 # Nouveautés de Sloop
 
+## 1.10.38 — Le guide complet dans l'aide de VS Code, ouvert au bon endroit
+- **VS Code : tout le guide illustré dans l'aide**, dans un onglet avec un sommaire, ouvert **à la partie du « ? »
+  choisi** : le ? de « Sloop : Changements » ouvre « Choisir ce qu'on enregistre », celui de « Derniers
+  enregistrements » ouvre « Revoir les derniers enregistrements », celui de Contrôle de code source ouvre
+  « Enregistrer et envoyer », le lien de la vue du voilier ouvre « Ouvrir Sloop », et le lien **? Aide** de la bulle
+  d'une ligne colorée (ou le clic droit dans l'éditeur) ouvre « Les couleurs ». La partie visée est surlignée un
+  instant. **F1** dans une liste Sloop ouvre sa partie. Chaque ? a sa bulle (« Aide : … »).
+
+## 1.10.37 — L'aide de Sloop pour VS Code, dans Sloop et dans VS Code
+- **Aide F1 : nouvelle partie « Sloop dans Visual Studio Code »** (français, anglais, espagnol), avec le schéma du
+  chemin d'un changement : installer, ouvrir, enregistrer et envoyer, les cases, les couleurs, remettre une ligne, les
+  derniers enregistrements, les lettres, la note « pas encore sauvegardé », les réglages.
+- **VS Code : l'aide comme dans Sloop**. Un bouton **?** en haut des listes « Sloop : Changements » et « Sloop :
+  Derniers enregistrements » (et dans le menu … de Contrôle de code source) ouvre cette partie de l'aide. **F1** fait
+  de même quand vous êtes dans une liste Sloop ; dans l'onglet Sloop, F1 ouvre l'aide de l'écran affiché.
+- **VS Code : guide illustré** livré avec l'extension (captures annotées) : commande **Sloop : Guide illustré**, bouton
+  livre dans le menu … des listes, lien dans la vue du voilier. C'est aussi la page de l'extension.
+- **VS Code : bulles d'aide** comme dans Sloop : chaque fichier, ligne, enregistrement et la branche de la barre du
+  bas disent maintenant ce que fait un clic, la case et ↩.
+
+## 1.10.36 — Guide de l'extension VS Code
+- **Guide de Sloop pour VS Code** : un guide complet de l'extension (installation, ouvrir Sloop, enregistrer et
+  envoyer, couleurs, remettre une ligne, derniers enregistrements, réglages, problèmes fréquents), avec captures.
+- Vue Sloop (le voilier) : « **Sloop** » s'affichait avec ses astérisques ; c'est corrigé.
+
+## 1.10.35 — Choisir combien d'enregistrements montrer
+- **Derniers enregistrements : choisir combien en montrer**. Un bouton en haut de la liste « Sloop : derniers
+  enregistrements » (icône de liste numérotée) propose 1, 2, 3, 5, 10 ou 20. Le choix est gardé, et le titre de la
+  liste le rappelle (« 2 derniers »).
+
 ## 1.10.34 — Ouvrir un fichier dans VS Code
 - **VS Code : « Ouvrir dans mon éditeur » ouvre le fichier dans un onglet de VS Code**. Avant, Sloop demandait à
   Windows de l'ouvrir dans un autre programme ; ce programme restait souvent caché derrière VS Code, et on croyait

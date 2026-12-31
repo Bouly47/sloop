@@ -2,7 +2,7 @@
   "name": "sloop",
   "displayName": "Sloop",
   "description": "%description%",
-  "version": "1.10.34",
+  "version": "1.10.38",
   "publisher": "nordily",
   "author": {
     "name": "Nordily",
@@ -136,6 +136,82 @@
         "title": "%cmd.remettreIci%",
         "category": "Sloop",
         "icon": "$(discard)"
+      },
+      {
+        "command": "sloop.hist.nombre",
+        "title": "%cmd.histNombre%",
+        "category": "Sloop",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "sloop.aideEcran",
+        "title": "%cmd.aideEcran%",
+        "category": "Sloop"
+      },
+      {
+        "command": "sloop.aide",
+        "title": "%cmd.aide%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.guide",
+        "title": "%cmd.guide%",
+        "category": "Sloop",
+        "icon": "$(book)"
+      },
+      {
+        "command": "sloop.aideSloop",
+        "title": "%cmd.aideSloop%",
+        "category": "Sloop"
+      },
+      {
+        "command": "sloop.aide.changements",
+        "title": "%cmd.aide.changements%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.derniers",
+        "title": "%cmd.aide.derniers%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.enregistrer",
+        "title": "%cmd.aide.enregistrer%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.ouvrir",
+        "title": "%cmd.aide.ouvrir%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.couleurs",
+        "title": "%cmd.aide.couleurs%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.installer",
+        "title": "%cmd.aide.installer%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.reglages",
+        "title": "%cmd.aide.reglages%",
+        "category": "Sloop",
+        "icon": "$(question)"
+      },
+      {
+        "command": "sloop.aide.problemes",
+        "title": "%cmd.aide.problemes%",
+        "category": "Sloop",
+        "icon": "$(question)"
       }
     ],
     "menus": {
@@ -181,6 +257,16 @@
           "command": "sloop.scm.envoyer",
           "group": "1_sloop@3",
           "when": "scmProvider == sloop"
+        },
+        {
+          "command": "sloop.aide.enregistrer",
+          "when": "scmProvider == sloop",
+          "group": "navigation@4"
+        },
+        {
+          "command": "sloop.guide",
+          "when": "scmProvider == sloop",
+          "group": "2_aide@1"
         }
       ],
       "commandPalette": [
@@ -206,6 +292,10 @@
         },
         {
           "command": "sloop.scm.remettreLigne",
+          "when": "false"
+        },
+        {
+          "command": "sloop.aideEcran",
           "when": "false"
         }
       ],
@@ -243,6 +333,31 @@
           "command": "sloop.scm.actualiser",
           "when": "view == sloop.changements",
           "group": "navigation@2"
+        },
+        {
+          "command": "sloop.hist.nombre",
+          "when": "view == sloop.historique",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sloop.aide.changements",
+          "when": "view == sloop.changements",
+          "group": "navigation@9"
+        },
+        {
+          "command": "sloop.aide.derniers",
+          "when": "view == sloop.historique",
+          "group": "navigation@9"
+        },
+        {
+          "command": "sloop.guide",
+          "when": "view == sloop.changements || view == sloop.historique",
+          "group": "1_aide@1"
+        },
+        {
+          "command": "sloop.aideSloop",
+          "when": "view == sloop.changements || view == sloop.historique",
+          "group": "1_aide@2"
         }
       ],
       "view/item/context": [
@@ -282,6 +397,11 @@
           "command": "sloop.scm.remettreIci",
           "when": "resourceScheme == file",
           "group": "1_modification@99"
+        },
+        {
+          "command": "sloop.aide.couleurs",
+          "when": "resourceScheme == file",
+          "group": "1_modification@100"
         }
       ]
     },
@@ -296,6 +416,31 @@
         "key": "ctrl+alt+z",
         "mac": "cmd+alt+z",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "sloop.aideEcran",
+        "key": "f1",
+        "when": "activeWebviewPanelId == sloop"
+      },
+      {
+        "command": "sloop.aide.changements",
+        "key": "f1",
+        "when": "focusedView == sloop.changements"
+      },
+      {
+        "command": "sloop.aide.derniers",
+        "key": "f1",
+        "when": "focusedView == sloop.historique"
+      },
+      {
+        "command": "sloop.aide.ouvrir",
+        "key": "f1",
+        "when": "focusedView == sloop.accueil"
+      },
+      {
+        "command": "sloop.aide.enregistrer",
+        "key": "f1",
+        "when": "focusedView == workbench.scm && scmProvider == sloop"
       }
     ],
     "configuration": {
